@@ -6,7 +6,8 @@ import Icon from '../../components/icons.jsx'
 import { downloadText } from '../../csv.js'
 
 // Staff dashboard:
-//   headline figures  ->  action required  ->  recent activity / the week ahead / performance
+//   headline figures  ->  recent activity / the week ahead / performance
+//   Action required lives in the top-right corner and only exists while work is waiting.
 //   ->  candidate demographics
 // Blue is the only accent. Green, amber and red appear only where they mean a status.
 
@@ -99,32 +100,50 @@ function Actions({ a }) {
   ].filter(Boolean)
   const order = { high: 0, medium: 1, low: 2 }
   rows.sort((x, y) => order[x.priority] - order[y.priority])
+  // Sits in the top-right corner of the page. Nothing is drawn when no work is waiting.
+  // It opens by itself once per browser session when there is something to do.
+  const [open, setOpen] = useState(() => {
+    try { return sessionStorage.getItem('signhire_actions_seen') !== '1' } catch { return true }
+  })
+  const ref = useRef(null)
+  const close = () => { setOpen(false); try { sessionStorage.setItem('signhire_actions_seen', '1') } catch { /* private mode */ } }
+  useEffect(() => {
+    if (!open) return
+    const out = (e) => { if (!ref.current?.contains(e.target)) close() }
+    const esc = (e) => { if (e.key === 'Escape') close() }
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
+  }, [open])
+  if (rows.length === 0) return null
+  const urgent = rows.some((r) => r.priority === 'high')
   return (
-    <section className="dash-block">
-      <h2 className="dash-title">{t('dash_action_required')}</h2>
-      <div className="card dash-actions">
-        {rows.length === 0 ? (
-          <div className="dash-clear">
-            <span className="dash-clear-ic"><Icon name="check-circle" size={20} /></span>
-            <div><strong>{t('dash_all_clear')}</strong><div className="small dim">{t('dash_all_clear_sub')}</div></div>
+    <div className="dash-act" ref={ref}>
+      <button type="button" className={`btn ghost dash-act-btn${urgent ? ' urgent' : ''}`} aria-haspopup="dialog" aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}>
+        <Icon name="alert" size={15} /> {t('dash_action_required')}
+        <span className="dash-act-badge">{rows.length}</span>
+      </button>
+      {open && (
+        <div className="dash-act-panel" role="dialog" aria-label={t('dash_action_required')}>
+          <div className="dash-act-head">
+            <strong>{t('dash_action_required')}</strong>
+            <button type="button" className="dash-act-x" aria-label={t('close')} onClick={close}><Icon name="x" size={16} /></button>
           </div>
-        ) : (
-          <table>
-            <thead><tr><th>{t('dash_col_priority')}</th><th>{t('dash_col_task')}</th><th>{t('dash_col_due')}</th><th>{t('dash_col_action')}</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td><span className={`dash-prio ${r.priority}`}>{t(`dash_prio_${r.priority}`)}</span></td>
-                  <td><strong>{r.task}</strong> <span className="dash-count">{r.n}</span></td>
-                  <td className={r.due.late ? 'dash-late' : 'dim'}>{r.due.text}</td>
-                  <td><Link to={r.to} className="dash-more">{r.action}</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </section>
+          <ul>
+            {rows.map((r) => (
+              <li key={r.key}>
+                <Link to={r.to} onClick={close}>
+                  <span className={`dash-prio ${r.priority}`}>{t(`dash_prio_${r.priority}`)}</span>
+                  <span className="dash-act-task"><strong>{r.task}</strong><small>{r.action}</small></span>
+                  <span className="dash-count">{r.n}</span>
+                  <span className={`dash-act-due${r.due.late ? ' dash-late' : ''}`}>{r.due.text}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -411,11 +430,11 @@ export default function Dashboard() {
           </div>
           <button type="button" className="btn ghost" onClick={() => exportCsv(data, t)}><Icon name="download" size={15} /> {t('dash_export')}</button>
           <CreateMenu k={data.kpis} />
+          <Actions a={data.attention} />
         </div>
       </div>
 
       <Kpis k={data.kpis} />
-      <Actions a={data.attention} />
 
       <div className="dash-three">
         <Recent recent={data.recent} />
