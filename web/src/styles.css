@@ -1518,3 +1518,23 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
   .tabbar { box-shadow: 0 -6px 20px rgba(6, 4, 46, 0.06); }
 }
 @media print { .login-hero { display: none !important; } }
+
+/* Sidebar groups (staff menu): a small heading above each group */
+.nav-section {
+  margin: 14px 0 4px; padding: 0 12px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--nav-text) 72%, transparent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-section-end { margin: 10px 12px 6px; padding: 0; height: 1px; background: var(--nav-border); }
+@media (max-width: 1024px) {
+  /* icon rail: the heading becomes a thin divider */
+  .nav-section { margin: 8px 8px; padding: 0; height: 1px; background: var(--nav-border); }
+  .nav-section > span { display: none; }
+}
+@media (max-width: 720px) {
+  /* drawer: headings are back */
+  .nav-section { margin: 14px 0 4px; padding: 0 12px; height: auto; background: none; }
+  .nav-section > span { display: inline; }
+  .nav-section-end { margin: 10px 12px 6px; padding: 0; height: 1px; background: var(--nav-border); }
+}

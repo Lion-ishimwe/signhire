@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    nav_assessments: 'Assessments', nav_results: 'Results', nav_recruitment: 'Recruitment', nav_insights: 'Insights',
     login_hero_a: 'Hire with confidence.',
     login_hero_b: 'Assess with integrity.',
     login_hero_sub: 'Exams, interviews, psychometric assessments and recruitment in one secure platform.',

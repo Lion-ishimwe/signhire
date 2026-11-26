@@ -39,40 +39,41 @@ export default function Layout() {
     }
   }, [user.role])
 
+  // Staff menu (admin and assessor): Dashboard first, Settings last, everything
+  // else in named groups. A group with no visible page is left out.
+  const staffGroups = [
+    { title: t('nav_assessments'), items: [
+      { to: '/bank', label: t('item_bank'), icon: 'bank' },
+      { to: '/exams', label: t('exams'), icon: 'exams' },
+      { to: '/monitor', label: t('live'), icon: 'live', end: true },
+      { to: '/attendance', label: t('attendance'), icon: 'attendance' },
+    ] },
+    { title: t('nav_results'), items: [
+      { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
+      { to: '/appeals', label: t('appeals'), icon: 'scale' },
+    ] },
+    { title: t('nav_recruitment'), items: [
+      ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
+      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
+      ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
+    ] },
+    { title: t('nav_insights'), items: [
+      { to: '/reports', label: t('reports'), icon: 'reports' },
+      ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
+      ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
+    ] },
+  ]
+  const staffNav = [
+    { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
+    ...staffGroups.filter((g) => g.items.length).flatMap((g) => [{ section: g.title }, ...g.items]),
+  ]
+
   const NAV = {
     superadmin: [
       { to: '/super', label: t('companies'), icon: 'companies', end: true },
     ],
-    admin: [
-      { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
-      { to: '/bank', label: t('item_bank'), icon: 'bank' },
-      { to: '/exams', label: t('exams'), icon: 'exams' },
-      { to: '/monitor', label: t('live'), icon: 'live', end: true },
-      { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
-      { to: '/appeals', label: t('appeals'), icon: 'submissions' },
-      { to: '/attendance', label: t('attendance'), icon: 'attendance' },
-      { to: '/reports', label: t('reports'), icon: 'reports' },
-      ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
-      ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
-      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
-      ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
-      ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
-    ],
-    assessor: [
-      { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
-      { to: '/bank', label: t('item_bank'), icon: 'bank' },
-      { to: '/exams', label: t('exams'), icon: 'exams' },
-      { to: '/monitor', label: t('live'), icon: 'live', end: true },
-      { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
-      { to: '/appeals', label: t('appeals'), icon: 'submissions' },
-      { to: '/attendance', label: t('attendance'), icon: 'attendance' },
-      { to: '/reports', label: t('reports'), icon: 'reports' },
-      ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
-      ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
-      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
-      ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
-      ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
-    ],
+    admin: staffNav,
+    assessor: staffNav,
     candidate: [
       { to: '/my', label: t('dashboard'), icon: 'dashboard', end: true },
       { to: '/my/exams', label: t('my_exams'), icon: 'exams' },
@@ -99,7 +100,8 @@ export default function Layout() {
   }
 
   const items = NAV[user.role] || []
-  const tabbarItems = [...items, { to: '/settings', label: t('settings'), icon: 'settings' }]
+  const grouped = items.some((i) => i.section)
+  const tabbarItems = [...items.filter((i) => !i.section), { to: '/settings', label: t('settings'), icon: 'settings' }]
   const showTabbar = user.role === 'candidate' || user.role === 'guest'
 
   return (
@@ -122,14 +124,17 @@ export default function Layout() {
           </span>
         </div>
         <nav className="nav-items">
-          {items.map((i) => (
-            <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setNavOpen(false)}
+          {items.map((i) => (i.section ? (
+            <div key={`s-${i.section}`} className="nav-section"><span>{i.section}</span></div>
+          ) : (
+            <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setNavOpen(false)} title={i.label}
               className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
               <span className="ic"><Icon name={i.icon} size={17} /></span>
               <span className="nav-label">{i.label}</span>
             </NavLink>
-          ))}
-          <NavLink to="/settings" onClick={() => setNavOpen(false)}
+          )))}
+          {grouped && <div className="nav-section nav-section-end" />}
+          <NavLink to="/settings" title={t('settings')} onClick={() => setNavOpen(false)}
             className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
             <span className="ic"><Icon name="settings" size={17} /></span>
             <span className="nav-label">{t('settings')}</span>
