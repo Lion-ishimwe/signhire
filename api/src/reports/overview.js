@@ -30,9 +30,25 @@ async function interviewsVisible(user) {
   return p.view_interviews === true || p.manage_interviews === true;
 }
 
-export async function buildOverview(user, daysIn) {
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const dayStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (day, n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return dayStr(d); };
+const MAX_RANGE_DAYS = 366;
+
+// range = { from, to } as YYYY-MM-DD (both inclusive). Without a valid range the
+// period is the last `days` days ending today.
+export async function buildOverview(user, daysIn, range = {}) {
   const cid = user.company_id;
-  const days = PERIODS.includes(Number(daysIn)) ? Number(daysIn) : 30;
+  const [[clock]] = await pool.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS d");
+  let days = PERIODS.includes(Number(daysIn)) ? Number(daysIn) : 30;
+  let to = clock.d, from = addDays(to, -(days - 1));
+  if (isDay(range.from) && isDay(range.to) && range.from <= range.to) {
+    const span = Math.round((new Date(`${range.to}T12:00:00`) - new Date(`${range.from}T12:00:00`)) / 86400000) + 1;
+    if (span <= MAX_RANGE_DAYS) { from = range.from; to = range.to; days = span; }
+  }
+  const prevTo = addDays(from, -1), prevFrom = addDays(from, -days);
+  // a datetime column inside [a, b] (whole days)
+  const within = (col) => `${col} >= ? AND ${col} < DATE_ADD(?, INTERVAL 1 DAY)`;
   const f = examAccess(user);
   const live = "t.status IN ('in_progress','grace')";
 
@@ -212,7 +228,135 @@ export async function buildOverview(user, daysIn) {
     };
   }
 
+  // ---------- Headline figures, recent activity, the week ahead, performance, demographics ----------
+  const [[counts]] = await pool.query(
+    `SELECT
+       (SELECT COUNT(*) FROM exams e WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.status = 'published'
+          AND (e.closes_at IS NULL OR e.closes_at > NOW())${f.sql}) AS active_assessments,
+       (SELECT COUNT(DISTINCT t.candidate_id) FROM attempts t JOIN exams e ON e.id = t.exam_id
+          WHERE e.company_id = ? AND e.deleted_at IS NULL AND ${within('t.started_at')}${f.sql}) AS candidates_now,
+       (SELECT COUNT(DISTINCT t.candidate_id) FROM attempts t JOIN exams e ON e.id = t.exam_id
+          WHERE e.company_id = ? AND e.deleted_at IS NULL AND ${within('t.started_at')}${f.sql}) AS candidates_prev,
+       (SELECT COUNT(*) FROM attempts t JOIN exams e ON e.id = t.exam_id
+          WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.status IN ('submitted','marked') AND ${within('t.submitted_at')}${f.sql}) AS completed_now,
+       (SELECT COUNT(*) FROM attempts t JOIN exams e ON e.id = t.exam_id
+          WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.status IN ('submitted','marked') AND ${within('t.submitted_at')}${f.sql}) AS completed_prev`,
+    [cid, ...f.params, cid, from, to, ...f.params, cid, prevFrom, prevTo, ...f.params, cid, from, to, ...f.params, cid, prevFrom, prevTo, ...f.params]
+  );
+
+  // the week ahead: exams opening or closing, booked live interviews
+  const week = 'DATE_ADD(CURDATE(), INTERVAL 7 DAY)';
+  const [examWeek] = await pool.query(
+    `SELECT 'exam_opens' AS kind, e.title, e.code, e.opens_at AS at, NULL AS people
+       FROM exams e WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.status = 'published'
+        AND e.opens_at >= NOW() AND e.opens_at < ${week}${f.sql}
+     UNION ALL
+     SELECT 'exam_closes', e.title, e.code, e.closes_at, NULL
+       FROM exams e WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.status = 'published'
+        AND e.closes_at >= NOW() AND e.closes_at < ${week}${f.sql}`,
+    [cid, ...f.params, cid, ...f.params]
+  );
+  let interviewWeek = [];
+  if (showInterviews) {
+    [interviewWeek] = await pool.query(
+      `SELECT 'interview' AS kind, i.title, NULL AS code, s.starts_at AS at,
+              (SELECT COUNT(*) FROM interview_invites v WHERE v.slot_id = s.id) AS people
+         FROM interview_slots s JOIN interviews i ON i.id = s.interview_id
+        WHERE i.company_id = ? AND i.deleted_at IS NULL AND s.starts_at >= NOW() AND s.starts_at < ${week}
+          AND EXISTS (SELECT 1 FROM interview_invites v WHERE v.slot_id = s.id)
+       UNION ALL
+       SELECT 'interview', i.title, NULL, v.scheduled_at, COUNT(*)
+         FROM interview_invites v JOIN interviews i ON i.id = v.interview_id
+        WHERE i.company_id = ? AND i.deleted_at IS NULL AND v.slot_id IS NULL
+          AND v.scheduled_at >= NOW() AND v.scheduled_at < ${week}
+        GROUP BY i.id, v.scheduled_at`,
+      [cid, cid]
+    );
+  }
+  const byTime = (a, b) => new Date(a.at) - new Date(b.at);
+  const upcoming = [...examWeek, ...interviewWeek].filter((x) => x.at).sort(byTime);
+  const interviewsAhead = interviewWeek.filter((x) => x.at);
+
+  // what happened lately, newest first
+  const [examNews] = await pool.query(
+    `(SELECT 'submission' AS kind, e.title AS detail, t.submitted_at AS at
+        FROM attempts t JOIN exams e ON e.id = t.exam_id
+       WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.submitted_at IS NOT NULL AND t.status IN ('submitted','marked')${f.sql}
+       ORDER BY t.submitted_at DESC LIMIT 6)
+     UNION ALL
+     (SELECT 'appeal', e.title, a.created_at FROM appeals a JOIN exams e ON e.id = a.exam_id
+       WHERE a.company_id = ? AND e.deleted_at IS NULL${f.sql} ORDER BY a.created_at DESC LIMIT 4)
+     UNION ALL
+     (SELECT 'exam_ended', e.title, t.disqualified_at FROM attempts t JOIN exams e ON e.id = t.exam_id
+       WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.status = 'disqualified' AND t.disqualified_at IS NOT NULL${f.sql}
+       ORDER BY t.disqualified_at DESC LIMIT 3)
+     UNION ALL
+     (SELECT 'exam_created', e.title, e.created_at FROM exams e
+       WHERE e.company_id = ? AND e.deleted_at IS NULL${f.sql} ORDER BY e.created_at DESC LIMIT 3)`,
+    [cid, ...f.params, cid, ...f.params, cid, ...f.params, cid, ...f.params]
+  );
+  let otherNews = [];
+  if (showInterviews) {
+    const [rows] = await pool.query(
+      `SELECT 'interview_done' AS kind, i.title AS detail, v.submitted_at AS at
+         FROM interview_invites v JOIN interviews i ON i.id = v.interview_id
+        WHERE i.company_id = ? AND i.deleted_at IS NULL AND v.submitted_at IS NOT NULL ORDER BY v.submitted_at DESC LIMIT 4`, [cid]);
+    otherNews = otherNews.concat(rows);
+  }
+  if (funnel) {
+    const [rows] = await pool.query(
+      `SELECT 'application' AS kind, j.title AS detail, a.applied_at AS at
+         FROM applicants a JOIN jobs j ON j.id = a.job_id
+        WHERE a.company_id = ? AND j.deleted_at IS NULL AND a.applied_at IS NOT NULL ORDER BY a.applied_at DESC LIMIT 4`, [cid]);
+    otherNews = otherNews.concat(rows);
+  }
+  const recent = [...examNews, ...otherNews].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
+
+  // performance over the period: assessments completed per day, average and pass rate of the marked ones
+  const [doneDaily] = await pool.query(
+    `SELECT DATE_FORMAT(t.submitted_at, '%Y-%m-%d') AS d, COUNT(*) AS n
+     FROM attempts t JOIN exams e ON e.id = t.exam_id
+     WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.status IN ('submitted','marked') AND ${within('t.submitted_at')}${f.sql}
+     GROUP BY d`,
+    [cid, from, to, ...f.params]
+  );
+  const [markedRows] = await pool.query(
+    `SELECT t.total_score, e.pass_mark,
+            (SELECT COALESCE(SUM(q.marks), 0) FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = e.id) AS max_score
+     FROM attempts t JOIN exams e ON e.id = t.exam_id
+     WHERE e.company_id = ? AND e.deleted_at IS NULL AND t.status = 'marked' AND t.total_score IS NOT NULL AND ${within('t.submitted_at')}${f.sql}`,
+    [cid, from, to, ...f.params]
+  );
+  const pcts = markedRows.filter((r) => Number(r.max_score) > 0).map((r) => ({ p: (r.total_score / Number(r.max_score)) * 100, pass: r.pass_mark }));
+  const performance = {
+    completed: Number(counts.completed_now), completed_prev: Number(counts.completed_prev),
+    daily: doneDaily,
+    marked: pcts.length,
+    avg: pcts.length ? Math.round(pcts.reduce((a, r) => a + r.p, 0) / pcts.length) : null,
+    pass_rate: pcts.length ? Math.round((pcts.filter((r) => r.p >= r.pass).length / pcts.length) * 100) : null,
+  };
+
+  // who the candidates are
+  const [genderRows] = await pool.query(
+    "SELECT COALESCE(gender, 'unspecified') AS label, COUNT(*) AS n FROM users WHERE company_id = ? AND deleted_at IS NULL AND role = 'candidate' GROUP BY label", [cid]);
+  const [ageRows] = await pool.query(
+    `SELECT CASE WHEN age IS NULL THEN 'unspecified' WHEN age < 25 THEN '18-24' WHEN age < 35 THEN '25-34'
+                 WHEN age < 45 THEN '35-44' WHEN age < 55 THEN '45-54' ELSE '55+' END AS label, COUNT(*) AS n
+     FROM users WHERE company_id = ? AND deleted_at IS NULL AND role = 'candidate' GROUP BY label`, [cid]);
+  const num = (rows) => rows.map((r) => ({ label: r.label, n: Number(r.n) }));
+  const demographics = { total: genderRows.reduce((a, r) => a + Number(r.n), 0), gender: num(genderRows), ages: num(ageRows) };
+
+  const todayEnd = new Date(`${clock.d}T23:59:59`).getTime();
+  const kpis = {
+    active_assessments: { n: Number(counts.active_assessments), sitting: liveExams.reduce((a, r) => a + Number(r.sitting), 0) },
+    pending_submissions: { n: marking.n, oldest: marking.oldest },
+    upcoming_interviews: showInterviews ? { n: interviewsAhead.length, today: interviewsAhead.filter((x) => new Date(x.at).getTime() <= todayEnd).length } : null,
+    open_roles: funnel ? { n: funnel.open_jobs, applicants: funnel.applicants } : null,
+    active_candidates: { n: Number(counts.candidates_now), prev: Number(counts.candidates_prev) },
+  };
+
   return {
+    from, to, kpis, recent, upcoming: upcoming.slice(0, 6), performance, demographics,
     days, today: today.d,
     attention: {
       marking: { n: marking.n, oldest: marking.oldest },

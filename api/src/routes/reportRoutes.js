@@ -29,7 +29,8 @@ function accessFilter(req) {
 
 // Staff dashboard: needs attention, today, the period (?days=7|30|90)
 router.get('/overview', async (req, res) => {
-  res.json(await buildOverview(req.user, req.query.days));
+  // period: ?from=YYYY-MM-DD&to=YYYY-MM-DD, or ?days=7|30|90 ending today
+  res.json(await buildOverview(req.user, req.query.days, { from: req.query.from, to: req.query.to }));
 });
 
 // Earlier dashboard figures (kept for the AI assistant and older clients)

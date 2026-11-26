@@ -89,6 +89,12 @@ await j(`/users/${gu.id}`, { method: 'DELETE' }, A);
   ok('the hiring pipeline is there only when Careers is switched on', st.d?.enabled ? !!o.d.funnel && Array.isArray(o.d.funnel.steps) : o.d.funnel === null, JSON.stringify({ enabled: st.d?.enabled, funnel: !!o.d.funnel }));
   ok('an unknown period falls back to 30 days', (await j('/reports/overview?days=999', {}, A)).d.days === 30);
   ok('candidates cannot read the staff dashboard', (await j('/reports/overview', {}, devB)).status === 403);
+  const r = await j('/reports/overview?from=2026-01-01&to=2026-01-31', {}, A);
+  ok('a date range is taken as given', r.d.from === '2026-01-01' && r.d.to === '2026-01-31' && r.d.days === 31, JSON.stringify({ from: r.d.from, to: r.d.to, days: r.d.days }));
+  ok('a reversed or oversized range falls back to the last 30 days', (await j('/reports/overview?from=2026-02-01&to=2026-01-01', {}, A)).d.days === 30 && (await j('/reports/overview?from=2020-01-01&to=2026-01-01', {}, A)).d.days === 30);
+  const k = o.d.kpis || {};
+  ok('it gives the headline figures', Number.isInteger(k.active_assessments?.n) && Number.isInteger(k.pending_submissions?.n) && Number.isInteger(k.active_candidates?.n) && Number.isInteger(k.active_candidates?.prev), JSON.stringify(k));
+  ok('it gives recent activity, the week ahead, performance and demographics', Array.isArray(o.d.recent) && Array.isArray(o.d.upcoming) && Number.isInteger(o.d.performance?.completed) && Array.isArray(o.d.performance?.daily) && Array.isArray(o.d.demographics?.gender) && Array.isArray(o.d.demographics?.ages));
 }
 
 // ---- start page: the public "Contact us" form ----
