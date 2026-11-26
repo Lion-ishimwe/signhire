@@ -91,4 +91,13 @@ await j(`/users/${gu.id}`, { method: 'DELETE' }, A);
   ok('candidates cannot read the staff dashboard', (await j('/reports/overview', {}, devB)).status === 403);
 }
 
+// ---- start page: the public "Contact us" form ----
+{
+  const msg = { name: 'Test Visitor', email: 'visitor@test.invalid', organization: 'Test Org', message: 'We would like to assess forty candidates next month.' };
+  ok('a contact message is accepted without signing in', (await j('/public/contact', { method: 'POST', body: msg })).status === 201);
+  ok('a contact message needs a valid email', (await j('/public/contact', { method: 'POST', body: { ...msg, email: 'not-an-email' } })).status === 400);
+  ok('a contact message needs some text', (await j('/public/contact', { method: 'POST', body: { ...msg, message: 'hi' } })).status === 400);
+  ok('a filled-in hidden field is answered but not sent', (await j('/public/contact', { method: 'POST', body: { ...msg, website: 'http://spam.invalid' } })).status === 201);
+}
+
 console.log(out.join('\n'));

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, auth, homeFor } from '../api.js'
 import { useI18n } from '../i18n.jsx'
 import Icon from '../components/icons.jsx'
@@ -63,7 +63,7 @@ export default function Login() {
     <div className="login-solo">
       <aside className="login-hero">
         <div className="login-hero-glow" />
-        <Logo />
+        <Link to="/" aria-label="Signhire"><Logo /></Link>
         <div className="login-hero-copy">
           <h1>{t('login_hero_a')} <em>{t('login_hero_b')}</em></h1>
           <p>{t('login_hero_sub')}</p>
@@ -77,7 +77,7 @@ export default function Login() {
       </aside>
       <main className="login-right">
         <form className="card login-card" onSubmit={submit}>
-          <Logo className="login-mobile-logo" />
+          <Link to="/" aria-label="Signhire" className="login-mobile-logo"><Logo /></Link>
           <h1 className="login-title">{mode === 'forgot' || mode === 'forgot-sent' ? t('forgot_password') : t('sign_in')}</h1>
           <p className="dim login-welcome">{t('login_welcome')}</p>
 

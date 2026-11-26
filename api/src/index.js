@@ -26,6 +26,7 @@ import rtcRoutes from './routes/rtcRoutes.js';
 import careersRoutes from './routes/careersRoutes.js';
 import careersClientRoutes from './routes/careersClientRoutes.js';
 import careersPipelineRoutes from './routes/careersPipelineRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 
 dotenv.config({ quiet: true });
 
@@ -49,6 +50,7 @@ app.use(express.json({ limit: '8mb' })); // profile photos / violation snapshots
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'signhire-api' }));
 // The Candidate Guide (PDF): public, linked from the account email and the Help page
 app.get('/api/help/candidate-guide.pdf', sendGuide);
+app.use('/api/public', publicRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/exams', examRoutes);

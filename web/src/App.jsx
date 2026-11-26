@@ -6,6 +6,7 @@ import { ConfirmProvider } from './components/Confirm.jsx'
 import IdleLogout from './components/IdleLogout.jsx'
 import Layout from './components/Layout.jsx'
 import Login from './pages/Login.jsx'
+import Landing from './pages/public/Landing.jsx'
 
 // Every page after login loads on demand, so a candidate never downloads
 // the admin, marking or superadmin screens (and vice versa).
@@ -97,6 +98,8 @@ export default function App() {
       <IdleLogout />
       <Suspense fallback={<Fallback />}>
       <Routes>
+        {/* Public start page: what Signhire is, sign in, contact us */}
+        <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/reset/:token" element={<ResetPassword />} />
         <Route path="/onboarding" element={<OnboardingRoute />} />
