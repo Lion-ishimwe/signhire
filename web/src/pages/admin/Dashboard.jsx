@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { api, auth } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
-import { downloadText } from '../../csv.js'
 
 // Staff dashboard:
 //   headline figures  ->  recent activity / the week ahead / performance
@@ -17,7 +16,6 @@ const DAY = 86400000
 const pad = (n) => String(n).padStart(2, '0')
 const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
-const defaultRange = () => { const to = new Date(); const from = new Date(to.getTime() - 29 * DAY); return { from: dayStr(from), to: dayStr(to) } }
 
 // "Today", "Tomorrow", a weekday within the week, otherwise a short date
 function useDayLabel() {
@@ -323,91 +321,22 @@ function Ages({ d }) {
   )
 }
 
-// ---------- "Create new" menu ----------
-function CreateMenu({ k }) {
-  const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
-  }, [open])
-  const items = [
-    { to: '/exams', icon: 'exams', label: t('dash_new_exam') },
-    { to: '/bank', icon: 'bank', label: t('dash_new_question') },
-    k.upcoming_interviews && { to: '/interviews', icon: 'interview', label: t('dash_new_interview') },
-    k.open_roles && { to: '/careers', icon: 'briefcase', label: t('dash_new_position') },
-  ].filter(Boolean)
-  return (
-    <div className="dash-create" ref={ref}>
-      <button type="button" className="btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Icon name="plus" size={15} /> {t('dash_create_new')}
-      </button>
-      {open && (
-        <div className="dash-menu" role="menu">
-          {items.map((i) => (
-            <Link key={i.to} to={i.to} role="menuitem"><Icon name={i.icon} size={15} /> {i.label}</Link>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// One CSV of what the page shows
-function exportCsv(d, t) {
-  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const rows = [
-    [t('dashboard'), `${d.from} – ${d.to}`], [],
-    [t('dash_k_active'), d.kpis.active_assessments.n],
-    [t('dash_k_pending'), d.kpis.pending_submissions.n],
-    d.kpis.upcoming_interviews && [t('dash_k_interviews'), d.kpis.upcoming_interviews.n],
-    d.kpis.open_roles && [t('dash_k_roles'), d.kpis.open_roles.n],
-    [t('dash_k_candidates'), d.kpis.active_candidates.n], [],
-    [t('dash_action_required')],
-    [t('dash_t_marking'), d.attention.marking.n], [t('dash_t_appeals'), d.attention.appeals.n],
-    [t('dash_t_flagged'), d.attention.flagged.n], [t('dash_t_ended'), d.attention.ended.n],
-    d.attention.interviews && [t('dash_t_interviews'), d.attention.interviews.n], [],
-    [t('dash_perf')],
-    [t('dash_perf_completed'), d.performance.completed], [t('dash_col_avg'), d.performance.avg == null ? '' : `${d.performance.avg}%`],
-    [t('dash_col_pass'), d.performance.pass_rate == null ? '' : `${d.performance.pass_rate}%`], [],
-    [t('dash_gender')], ...d.demographics.gender.map((g) => [g.label, g.n]), [],
-    [t('dash_ages')], ...d.demographics.ages.map((a) => [a.label, a.n]),
-  ].filter(Boolean)
-  downloadText(`signhire-dashboard-${d.from}_${d.to}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'))
-}
-
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [range, setRange] = useState(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('signhire_dash_range') || 'null')
-      if (saved?.from && saved?.to) return saved
-    } catch { /* no storage */ }
-    return defaultRange()
-  })
   const { t } = useI18n()
 
   useEffect(() => {
-    if (!range.from || !range.to || range.from > range.to) return
     let alive = true
-    const load = () => api(`/reports/overview?from=${range.from}&to=${range.to}`)
+    // the figures cover the last 30 days
+    const load = () => api('/reports/overview?days=30')
       .then((d) => { if (alive) { setData(d); setError('') } })
       .catch((e) => { if (alive) setError(e.message) })
     load()
     const timer = setInterval(load, 20000) // queues and live sessions move during the day
     return () => { alive = false; clearInterval(timer) }
-  }, [range.from, range.to])
+  }, [])
 
-  const pick = (k) => (e) => {
-    const next = { ...range, [k]: e.target.value }
-    setRange(next)
-    try { sessionStorage.setItem('signhire_dash_range', JSON.stringify(next)) } catch { /* private mode */ }
-  }
   const first = (auth.user?.name || '').trim().split(/\s+/)[0]
 
   if (error && !data) return <div className="error-text">{error}</div>
@@ -421,14 +350,6 @@ export default function Dashboard() {
           <div className="dim small">{first ? t('dash_welcome').replace('{name}', first) : t('dash_welcome_plain')}</div>
         </div>
         <div className="dash-tools">
-          <div className="dash-range" role="group" aria-label={t('dash_period')}>
-            <Icon name="calendar" size={15} />
-            <input type="date" value={range.from} max={range.to} onChange={pick('from')} aria-label={t('dash_from')} />
-            <span>–</span>
-            <input type="date" value={range.to} min={range.from} onChange={pick('to')} aria-label={t('dash_to')} />
-          </div>
-          <button type="button" className="btn ghost" onClick={() => exportCsv(data, t)}><Icon name="download" size={15} /> {t('dash_export')}</button>
-          <CreateMenu k={data.kpis} />
           <Actions a={data.attention} />
         </div>
       </div>
@@ -448,7 +369,6 @@ export default function Dashboard() {
           <Ages d={data.demographics} />
         </div>
       </section>
-
     </div>
   )
 }
