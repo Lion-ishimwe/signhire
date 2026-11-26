@@ -22,7 +22,8 @@ const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const wanted = args.filter((a) => !a.startsWith('--'));
 const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 4330}`;
-const ORDER = ['review', 'casestudy', 'misc', 'psych', 'bulkmark', 'superask', 'survey', 'interview'];
+// livemsg expects nobody to be sitting INF-201 yet, so it runs right after review (which needs an exam with no attempts) and before the suites that leave attempts open
+const ORDER = ['review', 'livemsg', 'casestudy', 'misc', 'psych', 'bulkmark', 'superask', 'survey', 'interview'];
 
 const suites = readdirSync(path.join(here, 'e2e')).filter((f) => f.endsWith('.mjs')).map((f) => f.replace(/\.mjs$/, ''))
   .sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99))

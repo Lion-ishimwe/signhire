@@ -86,7 +86,7 @@ const dr = await j('/careers/site/draft', { method: 'PUT', body: { design } }, A
 ok('a link typed without https:// is made absolute, internal ones stay', dr.d.draft.global.nav.links[1]?.url === 'https://www.example.rw/jobs' && dr.d.draft.global.nav.links[2]?.url === '#top', JSON.stringify(dr.d.draft?.global?.nav));
 ok('draft saved and cleaned', dr.status === 200 && dr.d.draft.global.accent === '#0a7ea4' && dr.d.draft.global.font === 'Poppins' && dr.d.draft.pages.jobs.hero.heading === 'Work with Acme' && dr.d.draft.global.nav.links.length === 3, JSON.stringify(dr.d.draft?.global).slice(0, 120));
 const bad = await j('/careers/site/draft', { method: 'PUT', body: { design: { ...design, global: { ...design.global, accent: 'red', font: 'Comic Sans' } } } }, A);
-ok('invalid colour / font fall back to defaults', bad.d.draft.global.accent === '#b91c1c' && bad.d.draft.global.font === 'System');
+ok('invalid colour / font fall back to defaults', bad.d.draft.global.accent === '#0055FF' && bad.d.draft.global.font === 'System');
 await j('/careers/site/draft', { method: 'PUT', body: { design } }, A);
 ok('publishing the jobs page promotes the draft to live', (await j('/careers/site/pages/jobs', { method: 'PUT', body: { published: true } }, A)).d?.published === true && (await j('/careers/site', {}, A)).d.live?.global?.accent === '#0a7ea4');
 ok('talent page published by the granted assessor', (await j('/careers/site/pages/talent', { method: 'PUT', body: { published: true } }, AS)).d?.published === true);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, auth } from '../api.js'
 import { useI18n } from '../i18n.jsx'
 import Icon from './icons.jsx'
@@ -26,6 +26,11 @@ export default function Layout() {
   const [interview, setInterview] = useState({ can_view: false, show_my: false }) // interview module rights
   const [careers, setCareers] = useState({})
   const hasGuide = useGuideAvailable()
+  const { pathname } = useLocation()
+  // Which menu groups are open. The viewer's own choices are remembered on this device.
+  const [openGroups, setOpenGroups] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('signhire_nav_groups') || '{}') } catch { return {} }
+  })
 
   useEffect(() => { applyTheme(theme) }, [theme])
   useEffect(() => { api('/company/brand').then(setBrand).catch(() => {}) }, [])
@@ -42,31 +47,44 @@ export default function Layout() {
   // Staff menu (admin and assessor): Dashboard first, Settings last, everything
   // else in named groups. A group with no visible page is left out.
   const staffGroups = [
-    { title: t('nav_assessments'), items: [
+    { id: 'assessments', title: t('nav_assessments'), items: [
       { to: '/bank', label: t('item_bank'), icon: 'bank' },
       { to: '/exams', label: t('exams'), icon: 'exams' },
       { to: '/monitor', label: t('live'), icon: 'live', end: true },
       { to: '/attendance', label: t('attendance'), icon: 'attendance' },
     ] },
-    { title: t('nav_results'), items: [
+    { id: 'results', title: t('nav_results'), items: [
       { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
       { to: '/appeals', label: t('appeals'), icon: 'scale' },
     ] },
-    { title: t('nav_recruitment'), items: [
+    { id: 'recruitment', title: t('nav_recruitment'), items: [
       ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
       ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
       ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
     ] },
-    { title: t('nav_insights'), items: [
+    { id: 'insights', title: t('nav_insights'), items: [
       { to: '/reports', label: t('reports'), icon: 'reports' },
       ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
       ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
     ] },
   ]
+  const visibleGroups = staffGroups.filter((g) => g.items.length)
   const staffNav = [
     { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
-    ...staffGroups.filter((g) => g.items.length).flatMap((g) => [{ section: g.title }, ...g.items]),
+    ...visibleGroups.map((g) => ({ group: g })),
   ]
+  const onPage = (i) => (i.end ? pathname === i.to : pathname === i.to || pathname.startsWith(i.to + '/'))
+  // The group that holds the current page; a deeper link wins (/monitor/marking over /monitor)
+  const activeGroup = visibleGroups.find((g) => g.items.some((i) => i.end && pathname === i.to))?.id
+    || visibleGroups.filter((g) => g.items.some(onPage))
+      .sort((a, b) => Math.max(...b.items.filter(onPage).map((i) => i.to.length)) - Math.max(...a.items.filter(onPage).map((i) => i.to.length)))[0]?.id
+  // Open unless the viewer closed it; the group of the current page is open by default, the others closed
+  const isOpen = (id) => (id in openGroups ? openGroups[id] : id === activeGroup)
+  const toggleGroup = (id) => setOpenGroups((o) => {
+    const next = { ...o, [id]: !(id in o ? o[id] : id === activeGroup) }
+    try { localStorage.setItem('signhire_nav_groups', JSON.stringify(next)) } catch { /* private mode */ }
+    return next
+  })
 
   const NAV = {
     superadmin: [
@@ -100,8 +118,15 @@ export default function Layout() {
   }
 
   const items = NAV[user.role] || []
-  const grouped = items.some((i) => i.section)
-  const tabbarItems = [...items.filter((i) => !i.section), { to: '/settings', label: t('settings'), icon: 'settings' }]
+  const grouped = items.some((i) => i.group)
+  const tabbarItems = [...items.filter((i) => !i.group), { to: '/settings', label: t('settings'), icon: 'settings' }]
+  const navLink = (i) => (
+    <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setNavOpen(false)} title={i.label}
+      className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+      <span className="ic"><Icon name={i.icon} size={17} /></span>
+      <span className="nav-label">{i.label}</span>
+    </NavLink>
+  )
   const showTabbar = user.role === 'candidate' || user.role === 'guest'
 
   return (
@@ -124,16 +149,17 @@ export default function Layout() {
           </span>
         </div>
         <nav className="nav-items">
-          {items.map((i) => (i.section ? (
-            <div key={`s-${i.section}`} className="nav-section"><span>{i.section}</span></div>
-          ) : (
-            <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setNavOpen(false)} title={i.label}
-              className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
-              <span className="ic"><Icon name={i.icon} size={17} /></span>
-              <span className="nav-label">{i.label}</span>
-            </NavLink>
-          )))}
-          {grouped && <div className="nav-section nav-section-end" />}
+          {items.map((i) => (i.group ? (
+            <div key={i.group.id} className={`nav-group${isOpen(i.group.id) ? ' open' : ''}${activeGroup === i.group.id ? ' has-active' : ''}`}>
+              <button type="button" className="nav-group-head" aria-expanded={isOpen(i.group.id)}
+                onClick={() => toggleGroup(i.group.id)}>
+                <span>{i.group.title}</span>
+                <Icon name="chevron-down" size={15} />
+              </button>
+              <div className="nav-group-items">{i.group.items.map(navLink)}</div>
+            </div>
+          ) : navLink(i)))}
+          {grouped && <div className="nav-section-end" />}
           <NavLink to="/settings" title={t('settings')} onClick={() => setNavOpen(false)}
             className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
             <span className="ic"><Icon name="settings" size={17} /></span>
