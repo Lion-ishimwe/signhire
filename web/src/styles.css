@@ -1781,3 +1781,17 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
 .lp-phone small { display: block; font-size: 12px; font-weight: 700; color: #5C6584; letter-spacing: 0.02em; }
 .lp-phone strong { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .lp-contact-note { margin-top: 18px; }
+
+/* Sign-in page: logo and form centred on a soft brand background (no side panel) */
+.login-solo .login-right {
+  background:
+    radial-gradient(760px 420px at 100% 0%, rgba(10, 213, 161, 0.13), transparent 62%),
+    radial-gradient(820px 480px at 0% 100%, rgba(0, 85, 255, 0.11), transparent 62%),
+    var(--bg);
+}
+.login-solo .login-card {
+  width: 430px; max-width: 100%; padding: clamp(24px, 4vh, 38px) clamp(22px, 3vw, 36px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--pop-shadow);
+}
+.login-foot-mobile { display: block; margin-top: 6px; }
+@media (max-width: 520px) { .login-solo .login-card { border-radius: 16px; } }

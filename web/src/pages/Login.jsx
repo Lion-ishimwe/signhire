@@ -61,20 +61,6 @@ export default function Login() {
 
   return (
     <div className="login-solo">
-      <aside className="login-hero">
-        <div className="login-hero-glow" />
-        <Link to="/" aria-label="Signhire"><Logo /></Link>
-        <div className="login-hero-copy">
-          <h1>{t('login_hero_a')} <em>{t('login_hero_b')}</em></h1>
-          <p>{t('login_hero_sub')}</p>
-          <ul className="login-points">
-            <li><span><Icon name="shield" size={15} /></span>{t('login_point_1')}</li>
-            <li><span><Icon name="interview" size={15} /></span>{t('login_point_2')}</li>
-            <li><span><Icon name="reports" size={15} /></span>{t('login_point_3')}</li>
-          </ul>
-        </div>
-        <div className="login-hero-foot">{t('login_rights').replace('{y}', new Date().getFullYear())}</div>
-      </aside>
       <main className="login-right">
         <form className="card login-card" onSubmit={submit}>
           <Link to="/" aria-label="Signhire" className="login-form-logo"><Logo /></Link>
