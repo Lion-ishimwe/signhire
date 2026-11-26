@@ -198,6 +198,21 @@ export default function Companies({ flash, setError }) {
                 <span className="slider" />
               </label>
             </div>
+            <div className="toggle-row">
+              <span className="small">Documents (send contracts and documents for signature, in order)</span>
+              <label className="switch">
+                <input type="checkbox" checked={!!detail.company.documents_enabled}
+                  onChange={async (e) => {
+                    const enabled = e.target.checked
+                    try {
+                      await api.post(`/super/companies/${detail.company.id}/documents`, { enabled })
+                      setDetail((d) => ({ ...d, company: { ...d.company, documents_enabled: enabled ? 1 : 0 } }))
+                      flash(`Documents ${enabled ? 'enabled' : 'disabled'} for ${detail.company.name}.`)
+                    } catch (err) { setError(err.message) }
+                  }} />
+                <span className="slider" />
+              </label>
+            </div>
             <div className="row" style={{ flexWrap: 'wrap', marginTop: 14 }}>
               <button className="btn sm" onClick={() => impersonate(detail.company)}><Icon name="life-buoy" size={14} /> Enter workspace</button>
               <button className="btn ghost sm" onClick={() => addAdmin(detail.company)}>+ Add admin</button>

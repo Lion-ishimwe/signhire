@@ -27,6 +27,8 @@ import careersRoutes from './routes/careersRoutes.js';
 import careersClientRoutes from './routes/careersClientRoutes.js';
 import careersPipelineRoutes from './routes/careersPipelineRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
+import documentRoutes from './routes/documentRoutes.js';
+import signRoutes from './routes/signRoutes.js';
 
 dotenv.config({ quiet: true });
 
@@ -51,6 +53,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'signhire-ap
 // The Candidate Guide (PDF): public, linked from the account email and the Help page
 app.get('/api/help/candidate-guide.pdf', sendGuide);
 app.use('/api/public', publicRoutes);
+app.use('/api/sign', signRoutes); // signing by private link, with or without an account
+app.use('/api/documents', documentRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/exams', examRoutes);

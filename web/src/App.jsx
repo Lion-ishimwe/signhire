@@ -53,6 +53,10 @@ const CandidateInterviewRoom = lazy(() => import('./pages/candidate/InterviewRoo
 const InterviewRoom = lazy(() => import('./pages/interviews/InterviewRoom.jsx'))
 const Help = lazy(() => import('./pages/Help.jsx'))
 const Careers = lazy(() => import('./pages/careers/Careers.jsx'))
+const Documents = lazy(() => import('./pages/documents/Documents.jsx'))
+const DocumentEditor = lazy(() => import('./pages/documents/DocumentEditor.jsx'))
+const MyDocuments = lazy(() => import('./pages/documents/MyDocuments.jsx'))
+const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
 const PositionPage = lazy(() => import('./pages/careers/Position.jsx'))
 const CareersJobs = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersJobs })))
@@ -101,6 +105,8 @@ export default function App() {
         {/* Public start page: what Signhire is, sign in, contact us */}
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
+        {/* Signing a document from its private link: with or without an account */}
+        <Route path="/sign/:token" element={<SignPage />} />
         <Route path="/reset/:token" element={<ResetPassword />} />
         <Route path="/onboarding" element={<OnboardingRoute />} />
         {/* Public careers pages: shared by link, no login */}
@@ -136,6 +142,8 @@ export default function App() {
           <Route path="/surveys" element={<Surveys />} />
           <Route path="/surveys/:id" element={<SurveyEditor />} />
           <Route path="/careers" element={<Careers />} />
+          <Route path="/documents" element={<Documents />} />
+          <Route path="/documents/:id" element={<DocumentEditor />} />
           <Route path="/careers/clients/:id" element={<ClientPage />} />
           <Route path="/careers/positions/:id" element={<PositionPage />} />
         </Route>
@@ -196,6 +204,7 @@ export default function App() {
 
         <Route element={<RequireRole roles={['superadmin', 'admin', 'assessor', 'candidate', 'guest']}><Layout /></RequireRole>}>
           <Route path="/settings" element={<Settings />} />
+          <Route path="/my/documents" element={<MyDocuments />} />
           <Route path="/help" element={<Help />} />
         </Route>
 

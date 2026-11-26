@@ -25,6 +25,7 @@ const ASSESSOR_PERM_KEYS = {
   second_chance_interviews: 'perm_second_chance_interviews',
   second_chance_exams: 'perm_second_chance_exams',
   manage_careers: 'perm_manage_careers',
+  manage_documents: 'perm_manage_documents',
 }
 const GUEST_PERM_KEYS = {
   view_marks: 'perm_view_marks',
@@ -34,7 +35,7 @@ const GUEST_PERM_KEYS = {
 }
 // Most permissions default ON (off only when explicitly disabled); these are
 // sensitive and start OFF until explicitly granted.
-const DEFAULT_OFF = new Set(['view_live', 'view_surveys', 'manage_surveys', 'view_interviews', 'manage_interviews', 'second_chance_interviews', 'second_chance_exams', 'manage_careers'])
+const DEFAULT_OFF = new Set(['view_live', 'view_surveys', 'manage_surveys', 'view_interviews', 'manage_interviews', 'second_chance_interviews', 'manage_documents', 'second_chance_exams', 'manage_careers'])
 const permLabels = (role, t) => Object.fromEntries(
   Object.entries(role === 'guest' ? GUEST_PERM_KEYS : ASSESSOR_PERM_KEYS).map(([k, key]) => [k, t(key)]))
 

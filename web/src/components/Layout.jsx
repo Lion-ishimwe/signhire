@@ -25,6 +25,7 @@ export default function Layout() {
   const [survey, setSurvey] = useState({ can_view: false, show_my: false }) // survey module rights
   const [interview, setInterview] = useState({ can_view: false, show_my: false }) // interview module rights
   const [careers, setCareers] = useState({})
+  const [docs, setDocs] = useState({}) // documents to sign: may I send, is anything addressed to me
   const hasGuide = useGuideAvailable()
   const { pathname } = useLocation()
   // Which menu groups are open. The viewer's own choices are remembered on this device.
@@ -37,6 +38,7 @@ export default function Layout() {
   useEffect(() => {
     if (user.role === 'superadmin') return
     api('/psychometric/status').then((s) => setPsych(!!s?.enabled)).catch(() => {})
+    api('/documents/status').then((d) => setDocs(d || {})).catch(() => {})
     api('/interviews/status').then((s) => setInterview(s || {})).catch(() => {}) // guests: only when on a panel
     if (user.role !== 'guest') {
       api('/surveys/status').then((s) => setSurvey(s || {})).catch(() => {})
@@ -44,6 +46,8 @@ export default function Layout() {
     }
   }, [user.role])
 
+  // "My documents" appears for anyone who has been sent something to sign
+  const myDocs = docs.has_mine ? [{ to: '/my/documents', label: t('my_documents') + (docs.waiting ? ` (${docs.waiting})` : ''), icon: 'edit' }] : []
   // Staff menu (admin and assessor): Dashboard first, Settings last, everything
   // else in named groups. A group with no visible page is left out.
   const staffGroups = [
@@ -61,6 +65,8 @@ export default function Layout() {
       ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
       ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
       ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
+      ...(docs.can_send ? [{ to: '/documents', label: t('documents'), icon: 'file-text' }] : []),
+      ...myDocs,
     ] },
     { id: 'insights', title: t('nav_insights'), items: [
       { to: '/reports', label: t('reports'), icon: 'reports' },
@@ -99,6 +105,7 @@ export default function Layout() {
       ...(psych ? [{ to: '/my/assessments', label: t('assessments'), icon: 'psych' }] : []),
       ...(survey.show_my ? [{ to: '/my/surveys', label: t('surveys'), icon: 'survey' }] : []),
       // Interviews are surfaced on the candidate dashboard (email -> card -> full-screen), not the nav.
+      ...myDocs,
       { to: '/my-card', label: t('my_card'), icon: 'card' },
       ...(hasGuide ? [{ to: '/help', label: t('help'), icon: 'help' }] : []),
     ],
@@ -112,6 +119,7 @@ export default function Layout() {
       ...(user.permissions?.view_report === true
         ? [{ to: '/guest/appeals', label: t('appeals'), icon: 'submissions' }]
         : []),
+      ...myDocs,
       // Interviews whose panel this guest sits on
       ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
     ],

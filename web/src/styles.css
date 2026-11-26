@@ -1966,3 +1966,121 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
   .main td { padding: 10px 8px; font-size: 13.5px; }
   .main .card > table, .main .card > .scroll-box > table { table-layout: auto; }
 }
+
+/* ==========================================================================
+   Documents to sign: list, field editor, signing page, signature pad
+   ========================================================================== */
+.doc-empty { text-align: center; padding: 34px 16px; }
+.doc-empty > span { display: inline-grid; place-items: center; width: 50px; height: 50px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); margin-bottom: 12px; }
+.doc-empty strong { display: block; font-size: 16px; }
+.doc-empty p { margin-top: 4px; }
+.doc-progress { display: flex; align-items: center; gap: 10px; min-width: 120px; }
+.doc-progress span { font-size: 12.5px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.doc-note { display: flex; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: color-mix(in srgb, var(--success) 10%, var(--surface)); color: var(--success); font-weight: 600; font-size: 13.5px; }
+
+.doc-editor .main, .doc-editor { max-width: none; }
+.doc-layout, .sign-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.doc-side { display: grid; gap: 14px; position: sticky; top: 78px; max-height: calc(100vh - 96px); overflow-y: auto; padding-bottom: 4px; }
+.doc-canvas { position: relative; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; min-width: 0; }
+.doc-canvas.placing .pdf-layer { cursor: crosshair; }
+.doc-placing-tip { position: sticky; top: 70px; z-index: 6; margin: 0 auto 12px; width: fit-content; max-width: 100%; padding: 8px 14px; border-radius: 99px; background: var(--brand-navy); color: #fff; font-size: 13px; font-weight: 600; box-shadow: var(--pop-shadow); }
+
+.pdf-pages { display: grid; gap: 16px; justify-items: center; }
+.pdf-page { position: relative; background: #fff; box-shadow: 0 2px 14px rgba(6, 4, 46, 0.14); border-radius: 3px; overflow: hidden; }
+.pdf-page canvas { display: block; }
+.pdf-layer { position: absolute; inset: 0; }
+.pdf-page-no { position: absolute; right: 8px; bottom: 6px; font-size: 11px; font-weight: 700; color: #5C6584; background: rgba(255, 255, 255, 0.85); padding: 1px 7px; border-radius: 99px; pointer-events: none; }
+
+/* a field on the page, tinted with its signer's colour (--c) */
+.doc-field, .sign-field { position: absolute; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--c, #0055FF); background: color-mix(in srgb, var(--c, #0055FF) 14%, rgba(255, 255, 255, 0.82)); border-radius: 5px; color: #06042E; font-size: 11px; font-weight: 700; overflow: hidden; user-select: none; }
+.doc-field.editable { cursor: move; touch-action: none; }
+.doc-field.selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); overflow: visible; z-index: 3; }
+.doc-field-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; pointer-events: none; }
+.doc-field-x { position: absolute; top: -10px; right: -10px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--error); color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.doc-field-grip { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--c) 50%); border-bottom-right-radius: 3px; touch-action: none; }
+
+.doc-signer { border: 1px solid var(--border); border-left: 4px solid var(--c); border-radius: 10px; padding: 9px 10px; margin-bottom: 8px; display: grid; gap: 6px; cursor: pointer; }
+.doc-signer.on { background: color-mix(in srgb, var(--c) 6%, var(--surface)); border-color: color-mix(in srgb, var(--c) 45%, var(--border)); border-left-color: var(--c); }
+.doc-signer-top { display: grid; grid-template-columns: 10px 50px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.doc-signer input { padding: 7px 9px; font-size: 13.5px; }
+.doc-level { text-align: center; font-weight: 800; padding-left: 4px !important; padding-right: 2px !important; }
+.doc-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.doc-icon-btn { background: none; border: 0; padding: 5px; border-radius: 7px; color: var(--text-dim); cursor: pointer; display: grid; place-items: center; }
+.doc-icon-btn:hover { background: var(--surface-2); color: var(--error); }
+.doc-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.doc-palette button { display: flex; align-items: center; gap: 7px; padding: 9px 10px; border: 1px solid var(--border); border-left: 3px solid var(--c); border-radius: 9px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.doc-palette button:hover { background: var(--surface-2); }
+.doc-palette button.on { background: color-mix(in srgb, var(--c) 12%, var(--surface)); border-color: var(--c); }
+.doc-selected { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13.5px; }
+.doc-selected select, .doc-selected input[type='text'], .doc-selected input:not([type]) { padding: 7px 9px; font-size: 13.5px; }
+.doc-check { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-weight: 500; color: var(--text); font-size: 13.5px; cursor: pointer; }
+.doc-check input { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; padding: 0; }
+
+.doc-level-block + .doc-level-block { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.doc-level-head { font-size: 11.5px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 8px; }
+.doc-level-head.now { color: var(--accent); }
+.doc-person { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.doc-person strong { font-size: 13.5px; }
+.doc-state { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--surface-2); color: var(--text-dim); }
+.doc-state.signed { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+.doc-state.declined { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error); }
+.doc-state.notified { background: color-mix(in srgb, var(--warn) 17%, transparent); color: var(--warn); }
+
+/* signature pad */
+.sigpad { width: 560px; }
+.sigpad-area { position: relative; border: 1.5px dashed var(--border); border-radius: 12px; background: #fff; height: 180px; overflow: hidden; }
+.sigpad-area canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.sigpad-hint { position: absolute; inset: 0; display: grid; place-items: center; color: #9AA3B8; font-size: 14px; pointer-events: none; }
+.sigpad-typed { display: grid; place-items: center; margin-top: 10px; }
+.sigpad-typed span { font-family: "Segoe Script", "Brush Script MT", "Lucida Handwriting", cursive; font-style: italic; font-size: 44px; color: #06042E; white-space: nowrap; }
+
+/* signing page (public) */
+.sign-page { min-height: 100vh; background: var(--bg); color: var(--text); }
+.sign-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; height: 62px; padding: 0 22px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.sign-top .sh-logo { font-size: 21px; }
+.sign-org { font-size: 13.5px; font-weight: 600; color: var(--text-dim); padding-left: 14px; border-left: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sign-main { max-width: 520px; margin: 0 auto; padding: 40px 16px 60px; }
+.sign-main.wide { max-width: 1260px; padding-top: 24px; }
+.sign-card { text-align: center; padding: 32px 28px; border-radius: 20px; box-shadow: var(--pop-shadow); }
+.sign-card h1 { font-size: 22px; margin-bottom: 6px; }
+.sign-ic { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); margin-bottom: 14px; }
+.sign-ic.bad { background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error); }
+.sign-who { display: inline-flex; align-items: center; gap: 8px; margin: 16px 0; padding: 8px 14px; border-radius: 99px; background: var(--surface-2); font-size: 13.5px; font-weight: 600; max-width: 100%; }
+.sign-wide { width: 100%; justify-content: center; padding-top: 12px; padding-bottom: 12px; }
+.sign-card p.small { margin-bottom: 14px; }
+.sign-code { text-align: center; font-size: 26px; letter-spacing: 0.4em; font-weight: 700; padding: 12px; margin-bottom: 12px; }
+.sign-link { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--text-dim); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.sign-link:hover { color: var(--text); }
+.sign-safe { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 18px; font-size: 12.5px; color: var(--text-dim); }
+.sign-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.sign-message { padding: 12px 16px; margin-bottom: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; white-space: pre-wrap; }
+.sign-banner { display: flex; align-items: center; gap: 10px; padding: 12px 16px; margin-bottom: 14px; border-radius: 12px; font-weight: 600; font-size: 14px; background: var(--surface-2); color: var(--text-dim); }
+.sign-banner.signed, .sign-banner.completed { background: color-mix(in srgb, var(--success) 11%, var(--surface)); color: var(--success); }
+.sign-banner.declined, .sign-banner.cancelled { background: color-mix(in srgb, var(--error) 9%, var(--surface)); color: var(--error); }
+.sign-field span { display: inline-flex; align-items: center; gap: 4px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sign-field.other { border-style: dashed; opacity: 0.75; font-weight: 600; }
+.sign-field.other.done { border-style: solid; border-color: var(--success); background: color-mix(in srgb, var(--success) 12%, rgba(255, 255, 255, 0.82)); }
+.sign-field.mine { cursor: pointer; font-family: inherit; padding: 0; animation: sign-pulse 1.8s ease-in-out infinite; }
+.sign-field.mine.done { animation: none; background: rgba(255, 255, 255, 0.55); }
+.sign-field.mine.auto { cursor: default; font-weight: 600; justify-content: flex-start; }
+.sign-field.mine img { max-width: 100%; max-height: 100%; object-fit: contain; }
+input.sign-field.text { width: auto; padding: 0 5px; font-size: 12px; font-weight: 600; cursor: text; justify-content: flex-start; box-shadow: none; }
+input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+@keyframes sign-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 28%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .sign-field.mine { animation: none; } }
+
+@media (max-width: 1000px) {
+  .doc-layout, .sign-layout { grid-template-columns: minmax(0, 1fr); }
+  .doc-side { position: static; max-height: none; }
+  .sign-layout .doc-side { order: -1; }
+}
+@media (max-width: 720px) {
+  .doc-canvas { padding: 8px; }
+  .sign-top { padding: 0 12px; }
+  .sign-org { display: none; }
+  .sign-main.wide { padding: 14px 10px 40px; }
+}
+/* the side panel never scrolls sideways: long names and emails wrap */
+.doc-side { overflow-x: hidden; }
+.doc-side .dash-list-main strong, .doc-person strong, .doc-person .small { overflow-wrap: anywhere; white-space: normal; }
+.doc-person > .small.dim:last-child { white-space: normal !important; text-align: right; max-width: 96px; }

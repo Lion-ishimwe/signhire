@@ -56,6 +56,20 @@ Without SMTP settings every email is only stored in the in-app outbox. To send
 real email set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and
 `SMTP_FROM` in `api/.env` (see `deploy/env.production.example`).
 
+## Documents to sign
+
+A module switched on per organisation by the superadmin. A sender uploads a PDF,
+adds the signers with their order (people with the same number sign at the same
+time), places each signer's fields on the pages and sends it. Each level is
+emailed a private link when the level before it has finished. Someone signed in
+to the account with the same email signs straight away; anyone else confirms a
+one-time code sent to that address. When everyone has signed, the signed PDF is
+produced with a certificate page. Files are kept under `UPLOAD_DIR`
+(`documents/` and `documents-signed/`), so that folder must be backed up.
+Code: `api/src/documents/`, `api/src/routes/documentRoutes.js`,
+`api/src/routes/signRoutes.js`, `web/src/pages/documents/`,
+`web/src/pages/public/SignPage.jsx`.
+
 ## Brand
 
 Blue `#0055FF`, green `#0AD5A1`, navy `#06042E`, typeface Plus Jakarta Sans.
