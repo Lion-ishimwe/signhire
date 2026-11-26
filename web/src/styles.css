@@ -1886,3 +1886,5 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
   .dash-range { flex: 1; }
 }
 .dash-actions .dash-more, .dash-title-row .dash-more { color: var(--accent); height: auto; min-height: 0; padding: 0; line-height: 1.4; }
+/* cards in one dashboard row share the height of the tallest */
+.dash-three, .dash .dash-two { align-items: stretch; }
