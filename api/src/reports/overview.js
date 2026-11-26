@@ -310,7 +310,7 @@ export async function buildOverview(user, daysIn, range = {}) {
         WHERE a.company_id = ? AND j.deleted_at IS NULL AND a.applied_at IS NOT NULL ORDER BY a.applied_at DESC LIMIT 4`, [cid]);
     otherNews = otherNews.concat(rows);
   }
-  const recent = [...examNews, ...otherNews].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
+  const recent = [...examNews, ...otherNews].filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 5);
 
   // performance over the period: assessments completed per day, average and pass rate of the marked ones
   const [doneDaily] = await pool.query(

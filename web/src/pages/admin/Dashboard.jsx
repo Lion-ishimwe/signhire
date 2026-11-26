@@ -137,7 +137,7 @@ function Recent({ recent }) {
       <h2 className="dash-card-title">{t('dash_recent')}</h2>
       {recent.length === 0 ? <div className="muted-note">{t('dash_recent_none')}</div> : (
         <ul className="dash-list">
-          {recent.map((r, i) => (
+          {recent.slice(0, 5).map((r, i) => (
             <li key={i}>
               <i className="dash-bullet" />
               <span className="dash-list-main"><strong>{t(`dash_ev_${r.kind}`)}</strong><small>{r.detail}</small></span>
