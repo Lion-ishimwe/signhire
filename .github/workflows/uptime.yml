@@ -1,0 +1,26 @@
+# External uptime check, independent of the server: every 30 minutes GitHub
+# probes the live login endpoint. A wrong answer fails the run, and GitHub
+# emails the repository owner about failed scheduled workflows.
+name: Uptime probe
+
+# The 30-minute schedule is switched off until Signhire is live on its domain.
+# After the first deployment, set the domain below and restore:
+#   schedule:
+#     - cron: '*/30 * * * *'
+on:
+  workflow_dispatch: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe https://signhire.rw
+        run: |
+          code=$(curl -s -m 20 -o /dev/null -w "%{http_code}" -X POST https://signhire.rw/api/auth/login \
+            -H "Content-Type: application/json" -d '{"email":"x@x.x","password":"x"}')
+          echo "login probe: $code"
+          [ "$code" = "401" ] || { echo "::error::signhire.rw API probe returned $code (expected 401)"; exit 1; }
+          page=$(curl -s -m 20 -o /dev/null -w "%{http_code}" https://signhire.rw/)
+          echo "page: $page"
+          [ "$page" = "200" ] || { echo "::error::signhire.rw page returned $page"; exit 1; }

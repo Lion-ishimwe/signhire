@@ -1,0 +1,90 @@
+// Recruitment pipeline: ordered stages per company (two of them terminal:
+// one "hired", one "rejected"), each applicant sits in one stage, every move
+// is kept in a history with who, when and a note (a drop reason when rejected).
+import { pool } from '../db.js';
+import { ensureCandidateAccount } from './candidates.js';
+
+export const DEFAULT_STAGES = [
+  { name: 'New', kind: 'open' }, { name: 'Screening', kind: 'open' }, { name: 'Shortlisted', kind: 'open' },
+  { name: 'Assessment', kind: 'open', creates_account: 1 }, { name: 'Interview', kind: 'open', creates_account: 1 }, { name: 'Client submission', kind: 'open' },
+  { name: 'Offered', kind: 'open' }, { name: 'Hired', kind: 'hired' }, { name: 'Rejected', kind: 'rejected' },
+];
+export const KINDS = ['open', 'hired', 'rejected'];
+// Key milestones an admin maps to one stage each (never the rejected stage)
+export const KEY_FLAGS = ['key_guests', 'key_interview', 'key_offer'];
+
+export async function listStages(companyId) {
+  // creates_account NULL (never set by an admin) falls back to the default: on for Assessment and Interview
+  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Interview')) AS UNSIGNED) AS creates_account, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
+  return rows;
+}
+
+// Seed the defaults once; give a stage to applicants that still have none
+// (their old status decides where they land).
+export async function ensureStages(companyId) {
+  let stages = await listStages(companyId);
+  if (!stages.length) {
+    for (const [i, s] of DEFAULT_STAGES.entries()) await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, creates_account) VALUES (?, ?, ?, ?, ?)', [companyId, s.name, s.kind, i, s.creates_account ? 1 : 0]);
+    stages = await listStages(companyId);
+  }
+  const first = stages.find((s) => s.kind === 'open') || stages[0];
+  const hired = stages.find((s) => s.kind === 'hired');
+  const rejected = stages.find((s) => s.kind === 'rejected');
+  const shortlisted = stages.find((s) => /shortlist/i.test(s.name) && s.kind === 'open') || first;
+  const map = [['hired', hired], ['rejected', rejected], ['shortlisted', shortlisted], ['new', first]];
+  for (const [status, stage] of map) {
+    if (stage) await pool.query('UPDATE applicants SET stage_id = ?, stage_changed_at = COALESCE(stage_changed_at, applied_at, NOW()) WHERE company_id = ? AND stage_id IS NULL AND status = ?', [stage.id, companyId, status]);
+  }
+  return stages;
+}
+
+// The legacy status column follows the stage kind, so older screens keep working
+export const statusForStage = (stage, stages) => stage.kind === 'hired' ? 'hired' : stage.kind === 'rejected' ? 'rejected' : stage.id === (stages.find((s) => s.kind === 'open') || stages[0])?.id ? 'new' : 'shortlisted';
+
+// Built-in drop reasons: always offered, cannot be edited. "Other" stays last
+// (the dialog asks for details then). Custom reasons sit between the two.
+export const DEFAULT_DROP_REASONS = ['Does not meet the requirements', 'Not enough experience', 'Salary expectations', 'Withdrew', 'Did not respond', 'No show', 'Position filled'];
+export const OTHER_REASON = 'Other';
+export async function listDropReasons(companyId) {
+  const [custom] = await pool.query('SELECT id, label FROM drop_reasons WHERE company_id = ? ORDER BY position, id', [companyId]);
+  return { defaults: DEFAULT_DROP_REASONS, custom, all: [...DEFAULT_DROP_REASONS, ...custom.map((r) => r.label), OTHER_REASON] };
+}
+
+export async function moveApplicant({ applicant, stageId, user, note = '', dropReason = '' }) {
+  const stages = await ensureStages(applicant.company_id);
+  const to = stages.find((s) => s.id === Number(stageId));
+  if (!to) throw Object.assign(new Error('Unknown stage'), { status: 400 });
+  const status = statusForStage(to, stages);
+  const reason = to.kind === 'rejected' ? String(dropReason || '').trim().slice(0, 200) : null;
+  await pool.query('UPDATE applicants SET stage_id = ?, stage_changed_at = NOW(), status = ?, drop_reason = ? WHERE id = ?', [to.id, status, reason, applicant.id]);
+  if (applicant.stage_id !== to.id) {
+    await pool.query('INSERT INTO applicant_stage_history (applicant_id, from_stage_id, to_stage_id, by_user_id, note) VALUES (?, ?, ?, ?, ?)',
+      [applicant.id, applicant.stage_id || null, to.id, user?.id || null, String(note || reason || '').slice(0, 500) || null]);
+  }
+  const out = { stage: to, status };
+  // Entering an Assessment / Interview stage: the candidate account exists from that moment
+  // (exams and interviews need it). A refused account never blocks the move.
+  if (to.creates_account) {
+    try { out.account = await ensureCandidateAccount({ applicant, actor: user }); }
+    catch (e) { out.account_warning = e.message; }
+  }
+  return out;
+}
+
+// Old status values (new / shortlisted / rejected / hired) map onto stages
+export async function stageForStatus(companyId, status) {
+  const stages = await ensureStages(companyId);
+  if (status === 'hired') return stages.find((s) => s.kind === 'hired');
+  if (status === 'rejected') return stages.find((s) => s.kind === 'rejected');
+  if (status === 'shortlisted') return stages.find((s) => /shortlist/i.test(s.name) && s.kind === 'open') || stages.find((s) => s.kind === 'open');
+  return stages.find((s) => s.kind === 'open') || stages[0];
+}
+
+export async function historyOf(applicantId) {
+  const [rows] = await pool.query(
+    `SELECT h.id, h.from_stage_id, f.name AS from_name, h.to_stage_id, t.name AS to_name, t.kind AS to_kind, h.note, h.created_at, u.name AS by_name
+     FROM applicant_stage_history h LEFT JOIN pipeline_stages f ON f.id = h.from_stage_id LEFT JOIN pipeline_stages t ON t.id = h.to_stage_id LEFT JOIN users u ON u.id = h.by_user_id
+     WHERE h.applicant_id = ? ORDER BY h.created_at DESC, h.id DESC`, [applicantId]
+  );
+  return rows;
+}

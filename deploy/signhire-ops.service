@@ -1,0 +1,19 @@
+# systemd unit for the Signhire operations page (release switcher).
+# Install: sudo cp signhire-ops.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now signhire-ops
+
+[Unit]
+Description=Signhire operations page
+After=network.target
+
+[Service]
+Type=simple
+User=signhire-ops
+ExecStart=/usr/bin/node /opt/signhire/deploy/ops/server.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

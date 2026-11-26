@@ -1,0 +1,200 @@
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { api, auth } from '../api.js'
+import { useI18n } from '../i18n.jsx'
+import Icon from './icons.jsx'
+import NotificationBell from './NotificationBell.jsx'
+import AskAI from './AskAI.jsx'
+import SurveyPrompt from './SurveyPrompt.jsx'
+import Logo from './Logo.jsx'
+import { useGuideAvailable } from '../lib/useGuide.js'
+
+export function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme
+  localStorage.setItem('signhire_theme', theme)
+}
+
+export default function Layout() {
+  const user = auth.user
+  const navigate = useNavigate()
+  const { t, lang, setLang } = useI18n()
+  const [theme, setTheme] = useState(localStorage.getItem('signhire_theme') || 'light')
+  const [navOpen, setNavOpen] = useState(false)
+  const [brand, setBrand] = useState(null)
+  const [psych, setPsych] = useState(false) // psychometric module on for this company
+  const [survey, setSurvey] = useState({ can_view: false, show_my: false }) // survey module rights
+  const [interview, setInterview] = useState({ can_view: false, show_my: false }) // interview module rights
+  const [careers, setCareers] = useState({})
+  const hasGuide = useGuideAvailable()
+
+  useEffect(() => { applyTheme(theme) }, [theme])
+  useEffect(() => { api('/company/brand').then(setBrand).catch(() => {}) }, [])
+  useEffect(() => {
+    if (user.role === 'superadmin') return
+    api('/psychometric/status').then((s) => setPsych(!!s?.enabled)).catch(() => {})
+    api('/interviews/status').then((s) => setInterview(s || {})).catch(() => {}) // guests: only when on a panel
+    if (user.role !== 'guest') {
+      api('/surveys/status').then((s) => setSurvey(s || {})).catch(() => {})
+      api('/careers/status').then((s) => setCareers(s || {})).catch(() => {})
+    }
+  }, [user.role])
+
+  const NAV = {
+    superadmin: [
+      { to: '/super', label: t('companies'), icon: 'companies', end: true },
+    ],
+    admin: [
+      { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
+      { to: '/bank', label: t('item_bank'), icon: 'bank' },
+      { to: '/exams', label: t('exams'), icon: 'exams' },
+      { to: '/monitor', label: t('live'), icon: 'live', end: true },
+      { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
+      { to: '/appeals', label: t('appeals'), icon: 'submissions' },
+      { to: '/attendance', label: t('attendance'), icon: 'attendance' },
+      { to: '/reports', label: t('reports'), icon: 'reports' },
+      ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
+      ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
+      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
+      ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
+      ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
+    ],
+    assessor: [
+      { to: '/admin', label: t('dashboard'), icon: 'dashboard', end: true },
+      { to: '/bank', label: t('item_bank'), icon: 'bank' },
+      { to: '/exams', label: t('exams'), icon: 'exams' },
+      { to: '/monitor', label: t('live'), icon: 'live', end: true },
+      { to: '/monitor/marking', label: t('submissions'), icon: 'submissions' },
+      { to: '/appeals', label: t('appeals'), icon: 'submissions' },
+      { to: '/attendance', label: t('attendance'), icon: 'attendance' },
+      { to: '/reports', label: t('reports'), icon: 'reports' },
+      ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
+      ...(survey.can_view ? [{ to: '/surveys', label: t('surveys'), icon: 'survey' }] : []),
+      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
+      ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
+      ...(survey.show_my ? [{ to: '/my/surveys', label: t('my_surveys'), icon: 'survey' }] : []),
+    ],
+    candidate: [
+      { to: '/my', label: t('dashboard'), icon: 'dashboard', end: true },
+      { to: '/my/exams', label: t('my_exams'), icon: 'exams' },
+      { to: '/my/appeals', label: t('my_appeals'), icon: 'submissions' },
+      ...(psych ? [{ to: '/my/assessments', label: t('assessments'), icon: 'psych' }] : []),
+      ...(survey.show_my ? [{ to: '/my/surveys', label: t('surveys'), icon: 'survey' }] : []),
+      // Interviews are surfaced on the candidate dashboard (email -> card -> full-screen), not the nav.
+      { to: '/my-card', label: t('my_card'), icon: 'card' },
+      ...(hasGuide ? [{ to: '/help', label: t('help'), icon: 'help' }] : []),
+    ],
+    guest: [
+      { to: '/guest', label: t('guest_portal'), icon: 'guest', end: true },
+      // Live wall appears only when the guest was explicitly granted it
+      ...(user.permissions?.view_live === true
+        ? [{ to: '/guest/live', label: t('live'), icon: 'live' }]
+        : []),
+      // Appeals are readable by guests who may view reports
+      ...(user.permissions?.view_report === true
+        ? [{ to: '/guest/appeals', label: t('appeals'), icon: 'submissions' }]
+        : []),
+      // Interviews whose panel this guest sits on
+      ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
+    ],
+  }
+
+  const items = NAV[user.role] || []
+  const tabbarItems = [...items, { to: '/settings', label: t('settings'), icon: 'settings' }]
+  const showTabbar = user.role === 'candidate' || user.role === 'guest'
+
+  return (
+    <div className={`shell${navOpen ? ' nav-open' : ''}`}>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
+
+      <aside className="sidebar">
+        <div className="brand">
+          {/* A company with its own name or logo shows that; otherwise the Signhire logo */}
+          <span className="brand-full">
+            {brand?.logo || brand?.name ? (
+              <>
+                {brand?.logo ? <img className="brand-logo" src={brand.logo} alt="" /> : <Logo markOnly />}
+                {brand?.name && <span className="brand-name">{brand.name}</span>}
+              </>
+            ) : <Logo />}
+          </span>
+          <span className="brand-mini">
+            {brand?.logo ? <img className="brand-logo" src={brand.logo} alt="" /> : <Logo markOnly />}
+          </span>
+        </div>
+        <nav className="nav-items">
+          {items.map((i) => (
+            <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setNavOpen(false)}
+              className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+              <span className="ic"><Icon name={i.icon} size={17} /></span>
+              <span className="nav-label">{i.label}</span>
+            </NavLink>
+          ))}
+          <NavLink to="/settings" onClick={() => setNavOpen(false)}
+            className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+            <span className="ic"><Icon name="settings" size={17} /></span>
+            <span className="nav-label">{t('settings')}</span>
+          </NavLink>
+        </nav>
+      </aside>
+
+      <div className="shell-right">
+        {auth.impersonating && (
+          <div className="imp-banner">
+            <span><Icon name="life-buoy" size={14} /> Support mode: viewing <strong>{user.name || user.email}</strong> as an admin.</span>
+            <button onClick={() => { auth.endImpersonation(); navigate('/super') }}>Return to superadmin</button>
+          </div>
+        )}
+        <header className="topbar">
+          <button className="hamburger" aria-label="Menu" onClick={() => setNavOpen((o) => !o)}>
+            <Icon name="menu" size={20} />
+          </button>
+          <div className="spacer" />
+          {['admin', 'assessor', 'superadmin'].includes(user.role) && <AskAI />}
+          {['admin', 'assessor'].includes(user.role) && <NotificationBell />}
+          <select
+            className="lang-select" value={lang} aria-label={t('language')}
+            onChange={(e) => setLang(e.target.value)}
+          >
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+          </select>
+          <button
+            className="topbar-btn" title={theme === 'dark' ? t('light_mode') : t('dark_mode')}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+          </button>
+          <div className="topbar-user">
+            <div className="avatar">{(user.name || user.email)[0]?.toUpperCase()}</div>
+            <div className="who-block">
+              <span className="who-name">{user.name || user.email}</span>
+              <span className="who-role">{user.role}</span>
+            </div>
+          </div>
+          <button className="topbar-btn signout" title={t('sign_out')}
+            onClick={() => { auth.logout(); navigate('/login') }}>
+            <Icon name="logout" size={17} />
+            <span className="signout-label">{t('sign_out')}</span>
+          </button>
+        </header>
+
+        <main className={`main${showTabbar ? ' has-tabbar' : ''}`}>
+          <Outlet />
+        </main>
+        {['admin', 'assessor', 'candidate'].includes(user.role) && !auth.impersonating && <SurveyPrompt />}
+      </div>
+
+      {showTabbar && (
+        <nav className="tabbar">
+          {tabbarItems.map((i) => (
+            <NavLink key={i.to} to={i.to} end={i.end}
+              className={({ isActive }) => `tab-item${isActive ? ' active' : ''}`}>
+              <span className="ic"><Icon name={i.icon} size={19} /></span>
+              <span>{i.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
+    </div>
+  )
+}

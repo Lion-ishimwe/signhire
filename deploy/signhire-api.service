@@ -1,0 +1,24 @@
+# systemd unit for the Signhire API.
+# Install: sudo cp signhire-api.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now signhire-api
+
+[Unit]
+Description=Signhire API
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=signhire
+# "current" is a symlink to the live release (see deploy/switch.sh)
+WorkingDirectory=/opt/signhire/current/api
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=3
+# .env is loaded by the app itself (dotenv) from the working directory.
+# Keep memory in check on a small instance:
+Environment=NODE_ENV=production
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

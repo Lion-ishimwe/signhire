@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Environment secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# Builds
+dist/
+release/
+
+# Logs & OS noise
+*.log
+.DS_Store
+Thumbs.db
+
+# Local tooling
+.claude/
+backups/
+
+# MediaPipe WASM runtime is copied from node_modules before dev/build (scripts/copy-mediapipe.mjs)
+web/public/mediapipe/wasm/
+web/public/pyodide/
+web/public/sqljs/
+
+# CVs and attachments from the careers pages (local runs without UPLOAD_DIR)
+api/uploads/

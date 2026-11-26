@@ -1,0 +1,65 @@
+# Continuous integration: on every push and pull request, build the web app,
+# check the translations, then seed a fresh MySQL, start the API and run
+# every end-to-end suite. AI-dependent checks skip themselves when no AI key
+# is configured (none is, in CI).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: signhire_ci
+          MYSQL_USER: signhire
+          MYSQL_PASSWORD: signhire
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            web/package-lock.json
+
+      - name: Web, install and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run check:i18n
+          npm run build
+
+      - name: API, install
+        working-directory: api
+        run: npm ci
+
+      - name: API, environment for the test database
+        working-directory: api
+        run: |
+          cat > .env <<'EOF'
+          PORT=4330
+          DB_HOST=127.0.0.1
+          DB_PORT=3306
+          DB_USER=signhire
+          DB_PASSWORD=signhire
+          DB_NAME=signhire_ci
+          JWT_SECRET=ci-only-secret-not-used-anywhere-else
+          APP_URL=http://localhost:5350
+          EOF
+
+      - name: End-to-end suites
+        working-directory: api
+        run: npm test -- --seed --start-api
