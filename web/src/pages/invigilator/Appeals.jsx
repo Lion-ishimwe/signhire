@@ -11,6 +11,13 @@ const DECISION = { upheld: ['green', 'Upheld'], partly: ['amber', 'Partly upheld
 const STATUS = { open: ['amber', 'Open'], answered: ['blue', 'Replied'], closed: ['gray', 'Closed'] }
 const MERIT = { yes: ['green', 'Has merit'], partly: ['amber', 'Partly'], no: ['red', 'No merit'] }
 const when = (d) => (d ? new Date(d).toLocaleString() : '')
+// A written answer is stored as rich text: show its words only
+// (parsed in an inert document, so nothing in it can load or run)
+const plainText = (html) => {
+  if (!html) return ''
+  const doc = new DOMParser().parseFromString(String(html).replace(/<(br|\/p|\/li|\/div)\s*\/?>/gi, '$&\n'), 'text/html')
+  return (doc.body.textContent || '').trim()
+}
 
 export function AppealsList({ base = '/appeals' }) {
   const [sp, setSp] = useSearchParams()
@@ -110,6 +117,30 @@ export function AppealDetail({ base = '/appeals' }) {
                 <div style={{ whiteSpace: 'pre-wrap' }}>{a.answers[f.key] || <span className="dim">—</span>}</div>
               </div>
             ))}
+          </div>
+          {/* What the candidate disputes: the question, their answer, the mark and feedback they were given */}
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>Disputed questions <span className="dim small" style={{ fontWeight: 400 }}>({a.questions.length})</span></h2>
+            {a.questions.length === 0 && <div className="muted-note">The candidate did not point to a particular question.</div>}
+            {a.questions.map((q) => {
+              const text = q.selected_labels?.length ? q.selected_labels.join(', ') : plainText(q.body)
+              return (
+                <div key={q.id} className="appeal-q">
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <strong>Q{q.q_label ?? q.position}</strong>
+                    <span className={`badge ${q.score == null ? 'gray' : q.score >= q.marks ? 'green' : q.score > 0 ? 'amber' : 'red'}`}>
+                      {q.score == null ? 'Not marked' : `${Number(q.score)} / ${q.marks}`}
+                    </span>
+                  </div>
+                  <div style={{ margin: '4px 0 8px' }}>{qText(q)}</div>
+                  <div className="small dim">Candidate's answer</div>
+                  <div style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{text || <span className="dim">No answer given</span>}</div>
+                  {q.correct_labels?.length > 0 && (<><div className="small dim">Correct answer</div><div style={{ marginBottom: 8 }}>{q.correct_labels.join(', ')}</div></>)}
+                  {q.feedback && (<><div className="small dim">Feedback given</div><div style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{q.feedback}</div></>)}
+                  {q.marking_guide && (<><div className="small dim">Marking guide</div><div style={{ whiteSpace: 'pre-wrap' }}>{q.marking_guide}</div></>)}
+                </div>
+              )
+            })}
           </div>
           {ai.available && (
             <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--accent) 35%, var(--border))' }}>

@@ -13,6 +13,7 @@ import { pool, initSchema } from './db.js';
 import { ensureStages } from './careers/pipeline.js';
 import { ensureDefaultClient } from './careers/access.js';
 import { DEFAULT_FIELDS } from './appeals/form.js';
+import { backfillDemoAnswers } from './demoAnswers.js';
 
 // small deterministic generator: the same demo data on every machine
 let seedN = 20261126;
@@ -137,8 +138,11 @@ async function main() {
   }
   for (let k = 0; k < 18; k++) await assign(xls, people[k].id);
 
+  // every finished attempt gets real answers; its mark becomes the sum of their marks
+  await backfillDemoAnswers(cid);
+
   // ---------- appeals: two awaiting a reply, the older one for four days ----------
-  const form = JSON.stringify({ fields: DEFAULT_FIELDS });
+  const form = JSON.stringify(DEFAULT_FIELDS); // the form as the candidate saw it: the list of fields
   let n = 0;
   for (const [examId, hours] of [[inf.id, 98], [inf.id, 7]]) {
     const a = markedByExam.get(examId)[n++];
