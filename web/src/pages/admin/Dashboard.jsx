@@ -89,7 +89,7 @@ function Actions({ a }) {
     const d = fixed ? { text: t('dash_today'), late: false } : due(oldest)
     return { key, n, task, action, to, due: d, priority: fixed || (d.late ? 'high' : 'medium') }
   }
-  const rows = [
+  const allRows = [
     row('flagged', a.flagged.n, null, t('dash_t_flagged'), t('dash_a_review'), '/monitor/marking', 'high'),
     row('marking', a.marking.n, a.marking.oldest, t('dash_t_marking'), t('dash_a_review'), '/monitor/marking'),
     row('appeals', a.appeals.n, a.appeals.oldest, t('dash_t_appeals'), t('dash_a_appeals'), '/appeals'),
@@ -97,12 +97,25 @@ function Actions({ a }) {
     row('ended', a.ended.n, null, t('dash_t_ended'), t('dash_a_review'), '/monitor/marking', 'low'),
   ].filter(Boolean)
   const order = { high: 0, medium: 1, low: 2 }
-  rows.sort((x, y) => order[x.priority] - order[y.priority])
+  allRows.sort((x, y) => order[x.priority] - order[y.priority])
   // Sits in the top-right corner of the page. Nothing is drawn when no work is waiting.
   // A round button that pulses to catch the eye; its list opens only when clicked.
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const close = () => setOpen(false)
+  // An action that was opened leaves the list. It comes back only when more
+  // work of that kind arrives (its count rises above what was seen).
+  const seenKey = `signhire_actions_opened_${auth.user?.id || ''}`
+  const [seen, setSeen] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(seenKey) || '{}') || {} } catch { return {} }
+  })
+  const markOpened = (r) => {
+    const next = { ...seen, [r.key]: r.n }
+    setSeen(next)
+    try { localStorage.setItem(seenKey, JSON.stringify(next)) } catch { /* private mode */ }
+    close()
+  }
+  const rows = allRows.filter((r) => !(seen[r.key] >= r.n))
   useEffect(() => {
     if (!open) return
     const out = (e) => { if (!ref.current?.contains(e.target)) close() }
@@ -129,7 +142,7 @@ function Actions({ a }) {
           <ul>
             {rows.map((r) => (
               <li key={r.key}>
-                <Link to={r.to} onClick={close}>
+                <Link to={r.to} onClick={() => markOpened(r)}>
                   <span className={`dash-prio ${r.priority}`}>{t(`dash_prio_${r.priority}`)}</span>
                   <span className="dash-act-task"><strong>{r.task}</strong><small>{r.action}</small></span>
                   <span className="dash-count">{r.n}</span>
