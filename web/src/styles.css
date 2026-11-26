@@ -1888,3 +1888,23 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
 .dash-actions .dash-more, .dash-title-row .dash-more { color: var(--accent); height: auto; min-height: 0; padding: 0; line-height: 1.4; }
 /* cards in one dashboard row share the height of the tallest */
 .dash-three, .dash .dash-two { align-items: stretch; }
+
+/* demographics pies: a blue ramp from dark to light, grey for "not given" */
+.dash-pie { display: flex; align-items: center; gap: 28px; }
+.dash-pie svg { width: 150px; height: 150px; flex-shrink: 0; }
+.dash-pie path, .dash-pie circle { stroke: var(--surface); stroke-width: 1.5; stroke-linejoin: round; }
+.dash-pie .dash-legend-list { flex: 1; margin-top: 0; min-width: 0; }
+.dash-pie .dash-legend-list li.zero { opacity: 0.5; }
+.dash-pie .p0, .dash-legend-list i.p0 { fill: #0038A8; background: #0038A8; }
+.dash-pie .p1, .dash-legend-list i.p1 { fill: #0055FF; background: #0055FF; }
+.dash-pie .p2, .dash-legend-list i.p2 { fill: #5B93FF; background: #5B93FF; }
+.dash-pie .p3, .dash-legend-list i.p3 { fill: #9DBEFF; background: #9DBEFF; }
+.dash-pie .p4, .dash-legend-list i.p4 { fill: #CFDFFF; background: #CFDFFF; }
+.dash-pie .px, .dash-legend-list i.px { fill: #C3C9D6; background: #C3C9D6; }
+:root:not([data-theme='light']) .dash-pie .p0, :root:not([data-theme='light']) .dash-legend-list i.p0 { fill: #2F6BF2; background: #2F6BF2; }
+:root:not([data-theme='light']) .dash-pie .p1, :root:not([data-theme='light']) .dash-legend-list i.p1 { fill: #5B93FF; background: #5B93FF; }
+:root:not([data-theme='light']) .dash-pie .p2, :root:not([data-theme='light']) .dash-legend-list i.p2 { fill: #8FB5FF; background: #8FB5FF; }
+:root:not([data-theme='light']) .dash-pie .p3, :root:not([data-theme='light']) .dash-legend-list i.p3 { fill: #BFD5FF; background: #BFD5FF; }
+:root:not([data-theme='light']) .dash-pie .p4, :root:not([data-theme='light']) .dash-legend-list i.p4 { fill: #E4EDFF; background: #E4EDFF; }
+:root:not([data-theme='light']) .dash-pie .px, :root:not([data-theme='light']) .dash-legend-list i.px { fill: #5A6388; background: #5A6388; }
+@media (max-width: 520px) { .dash-pie { flex-direction: column; align-items: stretch; gap: 16px; } .dash-pie svg { align-self: center; } }

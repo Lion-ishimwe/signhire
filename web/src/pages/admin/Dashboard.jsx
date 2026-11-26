@@ -237,24 +237,49 @@ function Performance({ p, from, to }) {
   )
 }
 
-// ---------- demographics ----------
+// ---------- demographics: one pie per question, slices listed beside it ----------
+// rows = [{ key, label, n, tone }]; tone picks the slice colour (p0..p4 = blue ramp, px = not given)
+function Pie({ rows, total, title }) {
+  const R = 60, C = 64
+  const shown = rows.filter((r) => r.n > 0)
+  const slices = shown.map((r, i) => {
+    const before = shown.slice(0, i).reduce((sum, x) => sum + x.n, 0)
+    const from = before / total, to = (before + r.n) / total
+    const pt = (f) => [C + R * Math.sin(2 * Math.PI * f), C - R * Math.cos(2 * Math.PI * f)]
+    const [x1, y1] = pt(from), [x2, y2] = pt(to)
+    return { ...r, d: `M${C} ${C} L${x1} ${y1} A${R} ${R} 0 ${to - from > 0.5 ? 1 : 0} 1 ${x2} ${y2} Z` }
+  })
+  const pct = (n) => Math.round((n / total) * 100)
+  return (
+    <div className="dash-pie">
+      <svg viewBox="0 0 128 128" role="img" aria-label={title}>
+        {slices.length === 1
+          ? <circle cx={C} cy={C} r={R} className={slices[0].tone}><title>{`${slices[0].label}: ${slices[0].n} (100%)`}</title></circle>
+          : slices.map((sl) => <path key={sl.key} d={sl.d} className={sl.tone}><title>{`${sl.label}: ${sl.n} (${pct(sl.n)}%)`}</title></path>)}
+      </svg>
+      <ul className="dash-legend-list">
+        {rows.map((r) => (
+          <li key={r.key} className={r.n === 0 ? 'zero' : ''}><i className={r.tone} /><span>{r.label}</span><strong>{r.n}</strong><em>{pct(r.n)}%</em></li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Gender({ d }) {
   const { t } = useI18n()
   const name = { female: t('dash_g_female'), male: t('dash_g_male'), other: t('dash_g_other'), unspecified: t('dash_g_unspecified') }
-  const order = ['female', 'male', 'other', 'unspecified']
-  const rows = order.map((k) => ({ k, n: d.gender.find((g) => g.label === k)?.n || 0 })).filter((r) => r.n > 0)
+  const tone = { female: 'p0', male: 'p2', other: 'p4', unspecified: 'px' }
+  const rows = ['female', 'male', 'other', 'unspecified']
+    .map((k) => ({ key: k, label: name[k], tone: tone[k], n: d.gender.find((g) => g.label === k)?.n || 0 }))
+    .filter((r) => r.n > 0)
   return (
     <div className="card">
       <h2 className="dash-card-title">{t('dash_gender')}</h2>
       {d.total === 0 ? <div className="muted-note">{t('no_data_yet')}</div> : (
         <>
-          <div className="small dim" style={{ marginBottom: 8 }}>{t('dash_n_people').replace('{n}', d.total)}</div>
-          <div className="dash-stack">{rows.map((r, i) => <div key={r.k} className={`s${i}`} style={{ width: `${(r.n / d.total) * 100}%` }} />)}</div>
-          <ul className="dash-legend-list">
-            {rows.map((r, i) => (
-              <li key={r.k}><i className={`s${i}`} /><span>{name[r.k]}</span><strong>{r.n}</strong><em>{Math.round((r.n / d.total) * 100)}%</em></li>
-            ))}
-          </ul>
+          <div className="small dim" style={{ marginBottom: 10 }}>{t('dash_n_people').replace('{n}', d.total)}</div>
+          <Pie rows={rows} total={d.total} title={t('dash_gender')} />
         </>
       )}
     </div>
@@ -263,25 +288,17 @@ function Gender({ d }) {
 
 function Ages({ d }) {
   const { t } = useI18n()
-  const order = ['18-24', '25-34', '35-44', '45-54', '55+']
-  const rows = order.map((k) => ({ k, n: d.ages.find((a) => a.label === k)?.n || 0 }))
-  const unknown = d.ages.find((a) => a.label === 'unspecified')?.n || 0
-  const max = Math.max(1, ...rows.map((r) => r.n))
+  const groups = ['18-24', '25-34', '35-44', '45-54', '55+']
+  const rows = groups.map((k, i) => ({ key: k, label: k.replace('-', '–'), tone: `p${i}`, n: d.ages.find((x) => x.label === k)?.n || 0 }))
+  const unknown = d.ages.find((x) => x.label === 'unspecified')?.n || 0
+  if (unknown > 0) rows.push({ key: 'unspecified', label: t('dash_g_unspecified'), tone: 'px', n: unknown })
   return (
     <div className="card">
       <h2 className="dash-card-title">{t('dash_ages')}</h2>
       {d.total === 0 ? <div className="muted-note">{t('no_data_yet')}</div> : (
         <>
-          <div className="dash-bars">
-            {rows.map((r) => (
-              <div key={r.k} className="dash-bar-row">
-                <span>{r.k.replace('-', '–')}</span>
-                <div className="dash-bar"><div style={{ width: `${(r.n / max) * 100}%` }} /></div>
-                <strong>{r.n}</strong>
-              </div>
-            ))}
-          </div>
-          {unknown > 0 && <div className="small dim" style={{ marginTop: 8 }}>{t('dash_age_unknown').replace('{n}', unknown)}</div>}
+          <div className="small dim" style={{ marginBottom: 10 }}>{t('dash_n_people').replace('{n}', d.total)}</div>
+          <Pie rows={rows} total={d.total} title={t('dash_ages')} />
         </>
       )}
     </div>
