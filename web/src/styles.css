@@ -1941,3 +1941,18 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
   .dash-act-panel li a { grid-template-columns: 70px minmax(0, 1fr) auto; }
   .dash-act-due { display: none; }
 }
+
+/* Action required: round, pulsing button; the list opens on click */
+.dash-act-btn, .dash-act-btn.urgent {
+  position: relative; width: 42px; height: 42px; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); color: var(--warn);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.dash-act-btn.urgent { border-color: color-mix(in srgb, var(--error) 55%, var(--border)); background: color-mix(in srgb, var(--error) 10%, var(--surface)); color: var(--error); }
+.dash-act-btn:hover, .dash-act-btn.urgent:hover { transform: scale(1.06); }
+.dash-act-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.dash-act-btn::after { content: ''; position: absolute; inset: -1px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; pointer-events: none; animation: dash-act-pop 1.8s ease-out infinite; }
+.dash-act-btn.open::after { animation: none; }
+@keyframes dash-act-pop { 0% { transform: scale(1); opacity: 0.55; } 70%, 100% { transform: scale(1.55); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dash-act-btn::after { animation: none; } }
+.dash-act-btn .dash-act-badge, .dash-act-btn.urgent .dash-act-badge { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; font-size: 11px; border: 2px solid var(--bg); box-sizing: content-box; }

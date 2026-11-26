@@ -101,12 +101,10 @@ function Actions({ a }) {
   const order = { high: 0, medium: 1, low: 2 }
   rows.sort((x, y) => order[x.priority] - order[y.priority])
   // Sits in the top-right corner of the page. Nothing is drawn when no work is waiting.
-  // It opens by itself once per browser session when there is something to do.
-  const [open, setOpen] = useState(() => {
-    try { return sessionStorage.getItem('signhire_actions_seen') !== '1' } catch { return true }
-  })
+  // A round button that pulses to catch the eye; its list opens only when clicked.
+  const [open, setOpen] = useState(false)
   const ref = useRef(null)
-  const close = () => { setOpen(false); try { sessionStorage.setItem('signhire_actions_seen', '1') } catch { /* private mode */ } }
+  const close = () => setOpen(false)
   useEffect(() => {
     if (!open) return
     const out = (e) => { if (!ref.current?.contains(e.target)) close() }
@@ -118,9 +116,10 @@ function Actions({ a }) {
   const urgent = rows.some((r) => r.priority === 'high')
   return (
     <div className="dash-act" ref={ref}>
-      <button type="button" className={`btn ghost dash-act-btn${urgent ? ' urgent' : ''}`} aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}>
-        <Icon name="alert" size={15} /> {t('dash_action_required')}
+      <button type="button" className={`dash-act-btn${urgent ? ' urgent' : ''}${open ? ' open' : ''}`} aria-haspopup="dialog" aria-expanded={open}
+        aria-label={`${t('dash_action_required')}: ${rows.length}`} title={t('dash_action_required')}
+        onClick={() => setOpen((o) => !o)}>
+        <Icon name="alert" size={18} />
         <span className="dash-act-badge">{rows.length}</span>
       </button>
       {open && (
