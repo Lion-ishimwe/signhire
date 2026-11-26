@@ -98,7 +98,7 @@ export function NewAppeal() {
             {f.type === 'questions' && (
               <div style={{ display: 'grid', gap: 6 }}>
                 {info.questions.map((q) => (
-                  <label key={q.id} className="row" style={{ gap: 10, alignItems: 'flex-start', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: picked.includes(q.id) ? 'rgba(220,47,54,0.08)' : 'var(--bg)', cursor: 'pointer', fontWeight: 400 }}>
+                  <label key={q.id} className="row" style={{ gap: 10, alignItems: 'flex-start', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: picked.includes(q.id) ? 'var(--accent-soft)' : 'var(--bg)', cursor: 'pointer', fontWeight: 400 }}>
                     <input type="checkbox" style={{ width: 16, marginTop: 3 }} checked={picked.includes(q.id)} onChange={() => toggle(q.id)} />
                     <span><strong>Q{q.q_label ?? q.position}.</strong> {qText(q)}{info.show_marks && <span className="dim"> · {q.score ?? 0}/{q.marks}</span>}{info.show_marks && q.feedback && <div className="small dim">Feedback: {q.feedback}</div>}</span>
                   </label>
@@ -169,7 +169,7 @@ export function MyAppealDetail() {
           <h2 style={{ marginTop: 0 }}>Replies</h2>
           {a.messages.length === 0 && <div className="muted-note">No reply yet. You will be notified by email when an assessor replies.</div>}
           {a.messages.map((m) => (
-            <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, marginBottom: 8, background: m.author_role === 'staff' ? 'rgba(220,47,54,0.06)' : 'var(--bg-soft,#f6f7f9)', border: '1px solid var(--border)' }}>
+            <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, marginBottom: 8, background: m.author_role === 'staff' ? 'var(--accent-soft)' : 'var(--bg-soft,#f6f7f9)', border: '1px solid var(--border)' }}>
               <div className="small dim">{m.author_role === 'staff' ? m.author_name || 'Assessor' : 'You'} · {when(m.created_at)}</div>
               <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{m.body}</div>
             </div>

@@ -24,11 +24,11 @@ const PDFDocument = require('pdfkit');
 const SITE = 'signhire.rw';
 const OUT = path.join(ROOT, 'api', 'src', 'assets', 'candidate-guide.pdf');
 const SHOT = (n) => path.join(HERE, 'shots', n + '.png');
-const LOGO = path.join(HERE, 'logo.jpg');
+const LOGO = path.join(HERE, 'logo.png'); // docs/brand/signhire-logo.png, cropped to the artwork
 
-// Signhire colours
-const RED = '#0055FF', RED_SOFT = '#EAF1FF', INK = '#20242E', TEXT = '#333843', MUTED = '#6B7280';
-const TAUPE = '#B5A99A', SAND = '#F5F2EC', LINE = '#DDD7CD', WHITE = '#FFFFFF', GREEN = '#15803D';
+// Signhire colours: blue #0055FF, green #0AD5A1, navy #06042E, on cool neutrals
+const BLUE = '#0055FF', BLUE_SOFT = '#EAF1FF', BLUE_PALE = '#D6E4FF', INK = '#06042E', TEXT = '#333843', MUTED = '#6B7280';
+const STEEL = '#8FA3C4', MIST = '#F3F6FB', LINE = '#D9E0EC', EDGE = '#C5CEDD', WHITE = '#FFFFFF', GREEN = '#0AD5A1', GREEN_INK = '#078A68';
 
 const PW = 595.28, PH = 841.89, M = 46, CW = PW - 2 * M;
 const TOP = 78, BOTTOM = PH - 56;
@@ -64,7 +64,7 @@ function section(title, intro, need = 300) {
   if (y > TOP + 10) { if (BOTTOM - y < need) newPage(); else gap(16); }
   const n = toc.length + 1;
   toc.push({ n, title, page: doc.bufferedPageRange().count });
-  doc.roundedRect(M, y, 26, 26, 6).fill(RED);
+  doc.roundedRect(M, y, 26, 26, 6).fill(BLUE);
   doc.font(B).fontSize(13).fillColor(WHITE).text(String(n), M, y + 7, { width: 26, align: 'center' });
   doc.font(B).fontSize(17).fillColor(INK).text(title, M + 36, y + 4, { width: CW - 36 });
   y += 34;
@@ -76,7 +76,7 @@ function sub(title, need = 150) { ensure(need); gap(2); doc.font(B).fontSize(11.
 
 function badge(n, cx, cy, r = 7.6) {
   doc.circle(cx, cy, r + 1.3).fill(WHITE);
-  doc.circle(cx, cy, r).fill(RED);
+  doc.circle(cx, cy, r).fill(BLUE);
   const s = String(n); doc.font(B).fontSize(s.length > 1 ? 7.4 : 8.6).fillColor(WHITE).text(s, cx - r, cy - (s.length > 1 ? 2.7 : 3.1), { width: 2 * r, align: 'center', lineBreak: false });
 }
 
@@ -85,7 +85,7 @@ function stepsH(steps, width) { let h = 0; for (const [, t] of steps) h += Math.
 function drawSteps(steps, x, yy, width) {
   for (const [n, t] of steps) {
     const h = Math.max(18, richH(t, width - 24) + 5);
-    if (n != null) badge(n, x + 8, yy + 7.5); else doc.circle(x + 8, yy + 7, 2.2).fill(TAUPE);
+    if (n != null) badge(n, x + 8, yy + 7.5); else doc.circle(x + 8, yy + 7, 2.2).fill(STEEL);
     rich(t, x + 24, yy + 1.5, width - 24);
     yy += h;
   }
@@ -97,10 +97,10 @@ function callout(kind, title, text) {
   const pad = 10, w = CW - 2 * pad - 4;
   const h = richH(text, w) + 16 + 2 * pad - 6;
   ensure(h + 6);
-  const bg = kind === 'warn' ? RED_SOFT : SAND, bar = kind === 'warn' ? RED : TAUPE;
+  const bg = kind === 'warn' ? BLUE_SOFT : MIST, bar = kind === 'warn' ? BLUE : GREEN;
   doc.roundedRect(M, y, CW, h, 5).fill(bg);
   doc.rect(M, y, 4, h).fill(bar);
-  doc.font(B).fontSize(9.2).fillColor(kind === 'warn' ? RED : '#6F6354').text(title.toUpperCase(), M + pad + 4, y + pad - 1, { characterSpacing: 0.6 });
+  doc.font(B).fontSize(9.2).fillColor(kind === 'warn' ? BLUE : GREEN_INK).text(title.toUpperCase(), M + pad + 4, y + pad - 1, { characterSpacing: 0.6 });
   rich(text, M + pad + 4, y + pad + 13, w);
   y += h + 10;
 }
@@ -118,10 +118,10 @@ function drawFig(f, x, yy) {
   doc.rect(x, yy, f.w, h).fill('#F4F6FA');
   doc.image(SHOT(f.shot), x - cx * s, yy - cy * s, { width: (f.full || 1280) * s });
   doc.restore();
-  doc.roundedRect(x, yy, f.w, h, 7).lineWidth(0.9).strokeColor('#C9C3B8').stroke();
+  doc.roundedRect(x, yy, f.w, h, 7).lineWidth(0.9).strokeColor(EDGE).stroke();
   for (const m of f.marks || []) {
     const [bx, by, bw, bh] = m.box; const px = x + (bx - cx) * s, py = yy + (by - cy) * s, pw = bw * s, ph = bh * s;
-    if (m.outline !== false) doc.roundedRect(px - 2, py - 2, pw + 4, ph + 4, 4).lineWidth(1.3).strokeColor(RED).stroke();
+    if (m.outline !== false) doc.roundedRect(px - 2, py - 2, pw + 4, ph + 4, 4).lineWidth(1.3).strokeColor(BLUE).stroke();
     const at = m.at || 'left'; const d = 10.5;
     let mx = px - d, my = py + ph / 2;
     if (at === 'right') { mx = px + pw + d; } else if (at === 'top') { mx = px + pw / 2; my = py - d; } else if (at === 'bottom') { mx = px + pw / 2; my = py + ph + d; } else if (at === 'tl') { mx = px - 2; my = py - 2; } else if (at === 'tr') { mx = px + pw + 2; my = py - 2; } else if (at === 'center') { mx = px + pw / 2; my = py + ph / 2; }
@@ -163,7 +163,7 @@ function btn(x, yy, w, h, label, primary) {
   doc.font(B).fontSize(7.6).fillColor(primary ? WHITE : '#1A73E8').text(label, x, yy + h / 2 - 3, { width: w, align: 'center', lineBreak: false });
 }
 function drawCameraPrompt(x, yy, w, h) {
-  doc.roundedRect(x, yy, w, h, 7).fillAndStroke('#EEF1F5', '#C9C3B8');
+  doc.roundedRect(x, yy, w, h, 7).fillAndStroke('#EEF1F5', EDGE);
   // address bar
   doc.roundedRect(x + 10, yy + 9, w - 20, 18, 9).fill(WHITE);
   doc.circle(x + 22, yy + 18, 3.2).lineWidth(1).strokeColor('#5F6368').stroke();
@@ -181,11 +181,11 @@ function drawCameraPrompt(x, yy, w, h) {
   const bw2 = (bw - 30) / 2;
   btn(bx + 10, by + bh - 24, bw2, 16, 'Block', false);
   btn(bx + 20 + bw2, by + bh - 24, bw2, 16, 'Allow', true);
-  doc.roundedRect(bx + 18 + bw2, by + bh - 26, bw2 + 4, 20, 10).lineWidth(1.3).strokeColor(RED).stroke();
+  doc.roundedRect(bx + 18 + bw2, by + bh - 26, bw2 + 4, 20, 10).lineWidth(1.3).strokeColor(BLUE).stroke();
   badge(1, bx + 20 + bw2 + bw2 + 12, by + bh - 16);
 }
 function drawSharePrompt(x, yy, w, h) {
-  doc.roundedRect(x, yy, w, h, 7).fillAndStroke('#EEF1F5', '#C9C3B8');
+  doc.roundedRect(x, yy, w, h, 7).fillAndStroke('#EEF1F5', EDGE);
   const bx = x + 12, by = yy + 10, bw = w - 24, bh = h - 20;
   doc.roundedRect(bx + 1, by + 2, bw, bh, 8).fillOpacity(0.12).fill('#000').fillOpacity(1);
   doc.roundedRect(bx, by, bw, bh, 8).fillAndStroke(WHITE, '#DADCE0');
@@ -198,7 +198,7 @@ function drawSharePrompt(x, yy, w, h) {
     if (on) doc.rect(bx + 10 + i * tw + 8, ty + 11, tw - 16, 1.6).fill('#1A73E8');
   });
   doc.moveTo(bx + 10, ty + 12.6).lineTo(bx + bw - 10, ty + 12.6).lineWidth(0.5).strokeColor('#DADCE0').stroke();
-  doc.roundedRect(bx + 10 + 2 * tw + 4, ty - 4, tw - 8, 18, 4).lineWidth(1.3).strokeColor(RED).stroke();
+  doc.roundedRect(bx + 10 + 2 * tw + 4, ty - 4, tw - 8, 18, 4).lineWidth(1.3).strokeColor(BLUE).stroke();
   badge(1, bx + 10 + 2 * tw - 4, ty + 5);
   // screen thumbnail
   const sw = 80, sh = 44, sx = bx + (bw - sw) / 2, sy = ty + 24;
@@ -208,7 +208,7 @@ function drawSharePrompt(x, yy, w, h) {
   badge(2, sx + sw + 6, sy + 6);
   btn(bx + bw - 118, by + bh - 23, 50, 16, 'Cancel', false);
   btn(bx + bw - 60, by + bh - 23, 50, 16, 'Share', true);
-  doc.roundedRect(bx + bw - 62, by + bh - 25, 54, 20, 10).lineWidth(1.3).strokeColor(RED).stroke();
+  doc.roundedRect(bx + bw - 62, by + bh - 25, 54, 20, 10).lineWidth(1.3).strokeColor(BLUE).stroke();
   badge(3, bx + bw - 66, by + bh - 15);
 }
 function twoDrawings(capA, capB) {
@@ -225,7 +225,7 @@ function table(rows, colA = 170) {
     const h = Math.max(richH(a, colA - 16, { size: 9.8 }), richH(b, colB - 16, { size: 9.8 })) + 14;
     ensure(h);
     doc.rect(M, y, CW, h).fill(WHITE);
-    doc.rect(M, y, colA, h).fill(SAND);
+    doc.rect(M, y, colA, h).fill(MIST);
     doc.rect(M, y, CW, h).lineWidth(0.6).strokeColor(LINE).stroke();
     doc.font(B).fontSize(9.8).fillColor(INK).text(plain(a), M + 8, y + 7, { width: colA - 16, lineGap: 3.2 });
     rich(b, M + colA + 8, y + 7, colB - 16, { size: 9.8 });
@@ -236,7 +236,7 @@ function table(rows, colA = 170) {
 function checklist(items) {
   for (const t of items) {
     const h = Math.max(19, richH(t, CW - 26) + 6); ensure(h);
-    doc.roundedRect(M + 1, y + 1, 12, 12, 3).lineWidth(1).strokeColor(RED).stroke();
+    doc.roundedRect(M + 1, y + 1, 12, 12, 3).lineWidth(1).strokeColor(BLUE).stroke();
     doc.moveTo(M + 3.8, y + 7.2).lineTo(M + 6.2, y + 9.8).lineTo(M + 10.4, y + 4.2).lineWidth(1.5).strokeColor(GREEN).stroke();
     rich(t, M + 24, y + 1.5, CW - 26);
     y += h;
@@ -249,21 +249,21 @@ function checklist(items) {
 // =====================================================================================
 doc.addPage({ size: 'A4', margin: 0 });
 doc.rect(0, 0, PW, PH).fill(WHITE);
-doc.rect(0, 0, PW, 10).fill(RED);
+doc.rect(0, 0, PW, 10).fill(BLUE);
 doc.image(LOGO, (PW - 250) / 2, 70, { width: 250 });
 doc.font(B).fontSize(38).fillColor(INK).text('Candidate Guide', 0, 196, { width: PW, align: 'center' });
 doc.font(R).fontSize(14).fillColor(MUTED).text('How to take your exams and interviews on Signhire', 0, 244, { width: PW, align: 'center' });
-doc.rect((PW - 60) / 2, 276, 60, 3).fill(RED);
+doc.rect((PW - 60) / 2, 276, 60, 3).fill(BLUE);
 { // hero screenshot
   const f = { shot: '04-dashboard', crop: [0, 0, 1280, 800], w: 430 }; const x = (PW - f.w) / 2;
   drawFig(f, x, 316);
 }
 doc.font(R).fontSize(11).fillColor(TEXT).text('Signing in  ·  Exams with camera and screen sharing', 60, 610, { width: PW - 120, align: 'center' });
 doc.font(R).fontSize(11).fillColor(TEXT).text('Recorded and live interviews  ·  Your candidate card', 60, 628, { width: PW - 120, align: 'center' });
-doc.rect(0, PH - 118, PW, 118).fill(RED);
+doc.rect(0, PH - 118, PW, 118).fill(BLUE);
 doc.font(B).fontSize(12).fillColor(WHITE).text('Need help?', 0, PH - 96, { width: PW, align: 'center' });
 doc.font(B).fontSize(17).fillColor(WHITE).text('Contact the organisation that invited you', 0, PH - 75, { width: PW, align: 'center' });
-doc.font(R).fontSize(10.5).fillColor('#F3D9DA').text(`Signhire  ·  ${SITE}`, 0, PH - 42, { width: PW, align: 'center' });
+doc.font(R).fontSize(10.5).fillColor(BLUE_PALE).text(`Signhire  ·  ${SITE}`, 0, PH - 42, { width: PW, align: 'center' });
 
 // CONTENTS page (filled in at the end, when the page numbers are known)
 doc.addPage({ size: 'A4', margin: 0 });
@@ -301,18 +301,18 @@ sub('Your journey at a glance', 190);
   items.forEach(([t, d, ref], i) => {
     const x = M + (i % 3) * (w + g), yy = y + Math.floor(i / 3) * (h + g);
     doc.roundedRect(x, yy, w, h, 7).fillAndStroke(WHITE, LINE);
-    doc.rect(x, yy + 8, 3, h - 16).fill(RED);
+    doc.rect(x, yy + 8, 3, h - 16).fill(BLUE);
     badge(i + 1, x + 20, yy + 18, 9);
     doc.font(B).fontSize(10.6).fillColor(INK).text(t, x + 36, yy + 12, { width: w - 44, lineBreak: false });
     doc.font(R).fontSize(8.9).fillColor(TEXT).text(d, x + 14, yy + 33, { width: w - 26, lineGap: 2.2 });
-    doc.font(B).fontSize(7.8).fillColor(RED).text(ref.toUpperCase(), x + 14, yy + h - 15, { characterSpacing: 0.5, lineBreak: false });
+    doc.font(B).fontSize(7.8).fillColor(BLUE).text(ref.toUpperCase(), x + 14, yy + h - 15, { characterSpacing: 0.5, lineBreak: false });
   });
   y += 2 * h + g + 12;
 }
 
 section('Signing in', `Open **${SITE}** in Chrome or Edge, or click the link in the email you received when your account was created.`);
-figSide({ shot: '01-login', crop: [430, 125, 420, 517], w: 205, marks: [
-  { n: 1, box: [471, 367, 338, 39] }, { n: 2, box: [471, 445, 338, 39] }, { n: 3, box: [471, 531, 338, 37] }, { n: 4, box: [702, 498, 107, 20], at: 'top' },
+figSide({ shot: '01-login', crop: [754, 185, 460, 430], w: 205, marks: [
+  { n: 1, box: [794, 322, 380, 44] }, { n: 2, box: [794, 409, 380, 44] }, { n: 3, box: [794, 507, 380, 45] }, { n: 4, box: [1059, 469, 115, 20], at: 'right' },
 ] }, [
   [1, 'Type the **email address** your account was created with. It is the address that received the account email.'],
   [2, 'Type your **password**. The first time, use the temporary password from the email. Click the eye to check what you typed.'],
@@ -323,8 +323,8 @@ figSide({ shot: '01-login', crop: [430, 125, 420, 517], w: 205, marks: [
 
 section('Your first sign-in', 'The first time you sign in, Signhire asks you for two things before showing your dashboard: a password of your own, and a few details about you.', 296);
 sub('A. Choose your own password', 232);
-figSide({ shot: '02-password', crop: [390, 107, 500, 586], w: 172, marks: [
-  { n: 1, box: [431, 409, 418, 39] }, { n: 2, box: [431, 487, 418, 39] }, { n: 3, box: [431, 564, 418, 39] }, { n: 4, box: [431, 617, 418, 37] },
+figSide({ shot: '02-password', crop: [390, 147, 500, 505], w: 172, marks: [
+  { n: 1, box: [441, 349, 398, 40] }, { n: 2, box: [441, 431, 398, 40] }, { n: 3, box: [441, 514, 398, 40] }, { n: 4, box: [441, 570, 398, 38] },
 ] }, [
   [1, '**Current password:** the temporary password from your account email.'],
   [2, '**New password:** at least 8 characters. Choose one that only you know.'],
@@ -333,8 +333,8 @@ figSide({ shot: '02-password', crop: [390, 107, 500, 586], w: 172, marks: [
   [null, 'Keep your new password safe. The temporary password stops working from now on.'],
 ]);
 sub('B. Complete your profile', 340);
-figSide({ shot: '03-profile', crop: [390, 22, 500, 756], w: 205, marks: [
-  { n: 1, box: [431, 324, 418, 39] }, { n: 2, box: [431, 402, 418, 41] }, { n: 3, box: [431, 481, 418, 39] }, { n: 4, box: [431, 559, 418, 39] }, { n: 5, box: [431, 632, 418, 55] }, { n: 6, box: [431, 702, 418, 37] },
+figSide({ shot: '03-profile', crop: [390, 52, 500, 696], w: 205, marks: [
+  { n: 1, box: [441, 274, 398, 40] }, { n: 2, box: [441, 356, 398, 42] }, { n: 3, box: [441, 440, 398, 40] }, { n: 4, box: [441, 523, 398, 40] }, { n: 5, box: [441, 605, 398, 44] }, { n: 6, box: [441, 665, 398, 38] },
 ] }, [
   [1, '**Full names,** exactly as on your ID.'],
   [2, '**Gender** and **age.**'],
@@ -345,11 +345,9 @@ figSide({ shot: '03-profile', crop: [390, 22, 500, 756], w: 205, marks: [
   [null, 'Fields marked with a star are required. You can correct these details later under **Settings**.'],
 ]);
 
-section('Your dashboard', 'The dashboard is your home page. Everything you have to do is listed here, so start from it every time.');
+section('Your dashboard', 'The dashboard is your home page. Everything you have to do is listed here, so start from it every time.', 410);
 figure({ shot: '04-dashboard', crop: [0, 0, 1280, 800], w: CW, marks: [
-  { n: 1, box: [256, 155, 992, 140], at: 'tl' }, { n: 2, box: [1121, 219, 106, 37], at: 'left' }, { n: 3, box: [256, 308, 992, 98], at: 'tl' },
-  { n: 4, box: [256, 420, 602, 197], at: 'tl' }, { n: 5, box: [256, 631, 602, 91], at: 'tl' }, { n: 6, box: [872, 420, 376, 135], at: 'tr' },
-  { n: 7, box: [12, 81, 200, 246], at: 'bottom' }, { n: 8, box: [868, 9, 392, 36], at: 'bottom' },
+  { n: 1, box: [278, 163, 968, 146], at: 'tl' }, { n: 2, box: [1115, 230, 108, 38], at: 'left' }, { n: 3, box: [278, 323, 968, 104], at: 'tl' }, { n: 4, box: [278, 441, 587, 202], at: 'tl' }, { n: 5, box: [278, 657, 587, 138], at: 'tl' }, { n: 6, box: [879, 441, 367, 140], at: 'tr' }, { n: 7, box: [14, 95, 215, 244], at: 'bottom' }, { n: 8, box: [824, 11, 432, 40], at: 'bottom' },
 ] });
 steps([
   [1, '**Up next:** the exam that is open now or opens soonest, with its duration, number of questions and marks.'],
@@ -364,8 +362,8 @@ steps([
 
 section('Starting an exam', 'Open **My Exams** in the menu, or use the **Up next** card on your dashboard. Only the exams assigned to you appear.');
 twoFigs(
-  { shot: '05-my-exams', crop: [240, 140, 520, 226], w: 250, marks: [{ n: 1, box: [393, 293, 115, 39], at: 'right' }, { n: 2, box: [277, 294, 106, 37], at: 'bottom' }] },
-  { shot: '06-instructions', crop: [350, 278, 580, 244], w: 240, marks: [{ n: 2, box: [793, 456, 106, 37], at: 'left' }] },
+  { shot: '05-my-exams', crop: [258, 143, 516, 246], w: 250, marks: [{ n: 1, box: [419, 306, 115, 38], at: 'right' }, { n: 2, box: [301, 306, 108, 38], at: 'bottom' }] },
+  { shot: '06-instructions', crop: [340, 276, 600, 248], w: 240, marks: [{ n: 2, box: [789, 445, 108, 38], at: 'left' }] },
   'Your exam in My Exams', 'The instructions of the exam');
 steps([
   [1, 'Click **Instructions** and read them calmly. Nothing has started yet.'],
@@ -374,8 +372,8 @@ steps([
   [null, 'If there is no Start button yet, the exam has not opened. The card shows the opening date and time.'],
 ]);
 para('The start page of the exam then opens. Read it: it tells you what the exam requires from your computer.');
-figSide({ shot: '07-exam-start', crop: [224, 20, 832, 778], w: 268, marks: [
-  { n: 1, box: [905, 37, 122, 30], at: 'left' }, { n: 2, box: [255, 249, 770, 184], at: 'tl' }, { n: 3, box: [255, 449, 770, 125], at: 'tl' }, { n: 4, box: [255, 590, 770, 125], at: 'tl' }, { n: 5, box: [255, 731, 190, 37], at: 'right' },
+figSide({ shot: '07-exam-start', crop: [214, 10, 852, 790], w: 268, marks: [
+  { n: 1, box: [905, 37, 122, 31], at: 'left' }, { n: 2, box: [257, 230, 766, 191], at: 'left' }, { n: 3, box: [257, 437, 766, 131], at: 'left' }, { n: 4, box: [257, 584, 766, 131], at: 'left' }, { n: 5, box: [257, 731, 192, 39], at: 'right' },
 ] }, [
   [1, 'The **timer** is already counting down.'],
   [2, 'You must share your **entire screen** for the whole exam.'],
@@ -395,7 +393,7 @@ steps([
   [3, 'Click **Share.** The exam goes full screen and the first question appears.'],
 ]);
 twoFigs(
-  { shot: '09-question-multi', crop: [224, 18, 832, 68], w: 318, marks: [{ n: 1, box: [673, 41, 106, 22], at: 'left' }] },
+  { shot: '09-question-multi', crop: [224, 14, 832, 77], w: 318, marks: [{ n: 1, box: [598, 40, 99, 25], at: 'left' }] },
   { shot: '09-question-multi', crop: [0, 655, 260, 145], w: 160, marks: [{ n: 2, box: [16, 675, 146, 110], at: 'right', outline: false }] },
   'The green badge shows that your screen is shared', 'Your own camera picture');
 steps([
@@ -406,10 +404,8 @@ callout('warn', 'Do not stop sharing', 'Your browser shows a small bar saying th
 callout('tip', 'If you clicked Block by mistake', 'Click the small icon at the left of the address bar (a padlock or sliders), set **Camera** and **Microphone** to **Allow,** then reload the page and click **Share screen & begin** again. If you shared only a tab or window, the page tells you so: click the button again and choose **Entire screen.**');
 
 section('Answering the questions', 'One question is shown at a time. You can move between questions and change an answer as often as you like until you submit.');
-figure({ shot: '09-question-multi', crop: [200, 15, 880, 568], w: CW, marks: [
-  { n: 1, box: [905, 37, 122, 30], at: 'bottom' }, { n: 2, box: [255, 119, 124, 26], at: 'right' }, { n: 3, box: [958, 117, 67, 30], at: 'bottom' },
-  { n: 4, box: [255, 227, 770, 190], at: 'tl' }, { n: 5, box: [915, 428, 112, 20], at: 'left', outline: false }, { n: 6, box: [234, 482, 80, 39], at: 'right' },
-  { n: 7, box: [552, 487, 174, 30], at: 'top' }, { n: 8, box: [919, 531, 127, 30], at: 'left' }, { n: 9, box: [789, 37, 106, 30], at: 'bottom' },
+figure({ shot: '09-question-multi', crop: [200, 10, 880, 580], w: CW, marks: [
+  { n: 1, box: [905, 37, 122, 31], at: 'bottom' }, { n: 2, box: [257, 122, 118, 26], at: 'right' }, { n: 3, box: [875, 120, 148, 30], at: 'bottom' }, { n: 4, box: [257, 231, 766, 192], at: 'left' }, { n: 5, box: [917, 436, 106, 16], at: 'left', outline: false }, { n: 6, box: [234, 491, 79, 39], at: 'right' }, { n: 7, box: [552, 495, 174, 30], at: 'bottom' }, { n: 8, box: [917, 540, 129, 30], at: 'left' }, { n: 9, box: [784, 38, 111, 30], at: 'bottom' },
 ] });
 steps([
   [1, 'The **time left.** It turns orange, then red, when little time remains. When it reaches zero the exam is submitted automatically.'],
@@ -425,7 +421,7 @@ steps([
 callout('tip', 'If your internet drops', 'Keep working. The page shows **offline, saving locally** and sends your answers as soon as the connection returns. If the browser closes, open it again, sign in and click **Resume exam:** your answers are still there. The timer does not stop in the meantime.');
 
 section('Rules that can end your exam', 'Each organisation chooses its own rules. The ones that apply to your exam are listed in red on its start page, like this:');
-figure({ shot: '07-exam-start', crop: [245, 582, 790, 141], w: CW }, 'Example of integrity rules on the start page of an exam');
+figure({ shot: '07-exam-start', crop: [247, 576, 786, 147], w: CW }, 'Example of integrity rules on the start page of an exam');
 table([
   ['Stay on the exam', 'Do not open another tab, window or program, and do not leave full screen. What you opened is captured and attached to your exam. Where the rule is active, **leaving the exam page ends your exam immediately.**'],
   ['Stay alone', 'Only you may be in front of the camera. Where the rule is active, a second person in view ends the exam immediately.'],
@@ -436,8 +432,8 @@ table([
 callout('warn', 'If your exam is ended', 'The page tells you the reason. You cannot continue or submit by yourself. Contact your organisation: only they can decide to give you a second chance.');
 
 section('Submitting your exam', 'Submit when you have answered everything, or when you decide to stop. If the time runs out first, your exam is submitted automatically with the answers saved so far.');
-figSide({ shot: '12-review', crop: [360, 147, 560, 506], w: 245, marks: [
-  { n: 1, box: [401, 218, 190, 20], at: 'right', outline: false }, { n: 2, box: [743, 499, 93, 32], at: 'left' }, { n: 3, box: [840, 259, 39, 30], at: 'right' }, { n: 4, box: [622, 575, 126, 39], at: 'top' }, { n: 5, box: [758, 576, 121, 37], at: 'top' },
+figSide({ shot: '12-review', crop: [360, 144, 560, 521], w: 245, marks: [
+  { n: 1, box: [403, 212, 190, 20], at: 'right', outline: false }, { n: 2, box: [743, 256, 89, 29], at: 'top' }, { n: 3, box: [834, 254, 43, 30], at: 'right' }, { n: 4, box: [616, 582, 128, 38], at: 'bottom' }, { n: 5, box: [754, 582, 123, 38], at: 'bottom' },
 ] }, [
   [null, 'Click **Review & submit.** A summary of all your answers opens.'],
   [1, 'How many questions you answered and how many you flagged.'],
@@ -447,8 +443,8 @@ figSide({ shot: '12-review', crop: [360, 147, 560, 506], w: 245, marks: [
   [5, '**Submit exam** when you are sure.'],
 ]);
 twoFigs(
-  { shot: '13-submit-confirm', crop: [410, 288, 460, 225], w: 245, marks: [{ n: 6, box: [749, 436, 80, 37], at: 'right' }] },
-  { shot: '14-submitted', crop: [410, 290, 460, 220], w: 245, marks: [{ n: 7, box: [509, 398, 122, 39], at: 'left' }, { n: 8, box: [641, 399, 130, 37], at: 'right' }] },
+  { shot: '13-submit-confirm', crop: [410, 287, 460, 226], w: 245, marks: [{ n: 6, box: [744, 436, 83, 38], at: 'right' }] },
+  { shot: '14-submitted', crop: [410, 290, 460, 221], w: 245, marks: [{ n: 7, box: [507, 398, 124, 39], at: 'left' }, { n: 8, box: [642, 398, 131, 39], at: 'right' }] },
   'Confirm', 'Submitted');
 steps([
   [6, 'Confirm with **Submit.** The page warns you if questions are still unanswered.'],
@@ -457,8 +453,8 @@ steps([
 ]);
 
 section('Results and appeals', 'Open a finished exam from **My results** on the dashboard, or from **My Exams.**');
-figure({ shot: '16-result', crop: [236, 60, 1030, 660], w: CW, marks: [
-  { n: 1, box: [256, 155, 992, 298], at: 'tl' }, { n: 2, box: [256, 466, 992, 108], at: 'tl' }, { n: 3, box: [256, 588, 992, 121], at: 'tl' },
+figure({ shot: '16-result', crop: [258, 70, 1008, 684], w: CW, marks: [
+  { n: 1, box: [278, 163, 968, 304], at: 'tl' }, { n: 2, box: [278, 481, 968, 110], at: 'tl' }, { n: 3, box: [278, 605, 968, 134], at: 'tl' },
 ] });
 steps([
   [1, '**Your attempt:** proof that your exam was received, with its reference number, start time, end time and duration.'],
@@ -468,25 +464,25 @@ steps([
 para('Some organisations release results immediately, others after marking. Until then the page says that results are not published yet. If your exam allows **appeals** and you believe a result is wrong, the result page shows an appeal button while the appeal window is open. You follow your request under **My appeals** in the menu.');
 
 section('Interviews: finding yours and booking a time', 'Interviews appear in the **Interviews** card of your dashboard. There are two kinds: a **self-recorded** interview that you answer alone, whenever you are ready (section 12), and a **live** interview with interviewers at a set time (section 13).');
-figure({ shot: '04-dashboard', crop: [246, 410, 622, 217], w: 330, marks: [{ n: 1, box: [728, 490, 109, 28], at: 'left' }, { n: 2, box: [786, 553, 51, 28], at: 'left' }] }, 'The Interviews card on the dashboard');
+figure({ shot: '04-dashboard', crop: [268, 431, 607, 222], w: 330, marks: [{ n: 1, box: [728, 512, 114, 30], at: 'left' }, { n: 2, box: [786, 575, 56, 30], at: 'left' }] }, 'The Interviews card on the dashboard');
 steps([
   [1, '**Choose a time:** a live interview for which you pick your own time.'],
   [2, '**Start:** a self-recorded interview, ready when you are.'],
 ]);
 sub('Booking the time of a live interview');
-figure({ shot: '40-book', crop: [236, 60, 1030, 480], w: CW, marks: [{ n: 1, box: [277, 347, 184, 60], at: 'right' }] });
+figure({ shot: '40-book', crop: [258, 70, 1008, 322], w: CW, marks: [{ n: 1, box: [487, 284, 178, 61], at: 'top' }] });
 steps([
   [1, 'Click the time that suits you, then confirm with **Book.** A time taken by someone else no longer appears.'],
 ]);
-figure({ shot: '42-booked', crop: [246, 255, 1012, 154], w: CW, marks: [{ n: 2, box: [1008, 284, 219, 30], at: 'bottom' }, { n: 3, box: [956, 285, 44, 28], at: 'bottom' }] });
+figure({ shot: '42-booked', crop: [258, 180, 1008, 180], w: CW, marks: [{ n: 2, box: [995, 221, 228, 30], at: 'bottom' }, { n: 3, box: [938, 221, 49, 30], at: 'bottom' }] });
 steps([
   [2, 'Your time is confirmed by email. **Change time** or **Release** it if you cannot attend, up to the deadline written on the page.'],
   [3, '**Join** opens the interview room on the day (section 13).'],
 ]);
 
 section('Self-recorded interview', 'You answer the questions alone, speaking to your computer. Nobody is on the other side at that moment: your answers are reviewed afterwards. Use a quiet room.');
-figSide({ shot: '31-iv-ready', crop: [300, 250, 680, 520], w: 262, marks: [
-  { n: 1, box: [351, 454, 180, 135], at: 'top' }, { n: 2, box: [549, 558, 130, 20], at: 'right', outline: false }, { n: 3, box: [410, 618, 460, 70], at: 'tl' }, { n: 4, box: [593, 701, 94, 41], at: 'right' },
+figSide({ shot: '31-iv-ready', crop: [300, 215, 680, 560], w: 262, marks: [
+  { n: 1, box: [351, 406, 180, 135], at: 'left' }, { n: 2, box: [549, 510, 130, 20], at: 'right', outline: false }, { n: 3, box: [320, 572, 640, 131], at: 'tl' }, { n: 4, box: [593, 719, 94, 41], at: 'right' },
 ] }, [
   [null, 'On the dashboard, click **Start** next to the interview. Read the introduction.'],
   [1, 'Click **Allow camera** and allow it in the browser window (section 6). You see yourself.'],
@@ -495,7 +491,7 @@ figSide({ shot: '31-iv-ready', crop: [300, 250, 680, 520], w: 262, marks: [
   [4, 'Click **Start.** The first question appears. If the interview is timed, the clock starts now.'],
 ], 'Before you start');
 figure({ shot: '33-iv-recording', crop: [0, 0, 1280, 800], w: CW, marks: [
-  { n: 1, box: [32, 60, 90, 22], at: 'bottom', outline: false }, { n: 2, box: [72, 336, 580, 122], at: 'tl' }, { n: 3, box: [706, 137, 440, 330], at: 'tl' }, { n: 4, box: [868, 521, 115, 115], at: 'left' }, { n: 5, box: [860, 643, 135, 26], at: 'right', outline: false }, { n: 6, box: [591, 729, 98, 41], at: 'right' },
+  { n: 1, box: [32, 65, 86, 19], at: 'bottom', outline: false }, { n: 2, box: [72, 318, 562, 167], at: 'tl' }, { n: 3, box: [706, 123, 440, 330], at: 'tl' }, { n: 4, box: [869, 508, 115, 115], at: 'left' }, { n: 5, box: [866, 631, 120, 22], at: 'right', outline: false }, { n: 6, box: [591, 729, 98, 41], at: 'right' },
 ] }, 'Answering a question');
 steps([
   [1, 'Which question you are on. Questions come **one at a time and you cannot go back.**'],
@@ -508,14 +504,14 @@ steps([
 callout('tip', 'Good to know', 'If a question offers **Type your answer instead,** you may write rather than speak. In a timed interview each question has its own time limit, shown at the top; when it runs out the interview moves on by itself. After **Done** on the last question you see **All done:** your interview has been sent and cannot be changed.');
 
 section('Live interview room', 'A live interview takes place inside Signhire, by video. You do not need Zoom, Google Meet or any other program.');
-figSide({ shot: '44-room-prejoin', crop: [20, 150, 1240, 560], w: 270, marks: [{ n: 1, box: [32, 192, 652, 480], at: 'tl' }, { n: 2, box: [704, 457, 151, 37], at: 'bottom' }] }, [
+figSide({ shot: '44-room-prejoin', crop: [12, 150, 1256, 560], w: 270, marks: [{ n: 1, box: [32, 192, 652, 480], at: 'tl' }, { n: 2, box: [704, 458, 152, 38], at: 'bottom' }] }, [
   [null, 'On the dashboard or on your booking page, click **Join.** The room opens **30 minutes before** your time, or as soon as an interviewer is in.'],
   [1, 'Allow the camera and microphone. Check that you can see yourself and that the light is good.'],
   [2, 'Click **Join the interview.** If the interviewer has not arrived yet, wait on this page.'],
 ], 'Before joining');
 callout('tip', 'Before a live interview', 'Join a few minutes early. Use earphones if you have them, so the interviewers hear you clearly. Close other programs that use the camera, put your phone on silent and keep a pen and paper nearby. Look at the camera when you speak.');
 figure({ shot: '45-room-live', crop: [0, 0, 1280, 800], w: CW, marks: [
-  { n: 1, box: [12, 75, 1044, 658], at: 'tl' }, { n: 2, box: [1068, 75, 200, 113], at: 'bottom' }, { n: 3, box: [761, 19, 117, 24], at: 'left' }, { n: 4, box: [485, 749, 75, 35], at: 'left' }, { n: 5, box: [571, 749, 122, 35], at: 'top' }, { n: 6, box: [703, 749, 92, 35], at: 'right' },
+  { n: 1, box: [12, 76, 1044, 657], at: 'tl' }, { n: 2, box: [1068, 76, 200, 113], at: 'bottom' }, { n: 3, box: [738, 19, 117, 25], at: 'left' }, { n: 4, box: [485, 749, 75, 35], at: 'left' }, { n: 5, box: [571, 749, 122, 35], at: 'top' }, { n: 6, box: [703, 749, 92, 35], at: 'right' },
 ] }, 'During the interview (illustrated people)');
 steps([
   [1, 'Your **interviewer.** When there are several, each has a picture with their name.'],
@@ -528,8 +524,8 @@ steps([
 callout('tip', 'If you lose the connection', 'Go back to your dashboard and click **Join** again. You can re-enter as long as the interviewer has not ended the interview.');
 
 section('Your candidate card', 'Your candidate card proves who you are. You need it **when your exam is held at a venue** such as a test centre or the organisation\'s office.');
-figure({ shot: '20-card', crop: [246, 60, 1012, 300], w: CW, marks: [
-  { n: 1, box: [257, 136, 338, 212], at: 'tl' }, { n: 2, box: [497, 250, 84, 84], at: 'left' }, { n: 3, box: [1175, 82, 73, 30], at: 'left' },
+figure({ shot: '20-card', crop: [258, 70, 1008, 308], w: CW, marks: [
+  { n: 1, box: [278, 144, 340, 214], at: 'tl' }, { n: 2, box: [519, 259, 84, 84], at: 'left' }, { n: 3, box: [1171, 90, 75, 30], at: 'left' },
 ] });
 steps([
   [null, 'Open **My candidate card** in the menu.'],
@@ -555,7 +551,7 @@ table([
 
 section('Help and contact', 'You can open this guide again at any time: sign in and choose **Help** in the menu. It is also attached to the email you received when your account was created. Your details can be corrected under **Settings.**');
 figure({ shot: '50-help', crop: [0, 0, 1280, 800], w: 400, marks: [
-  { n: 1, box: [12, 246, 200, 38], at: 'right' }, { n: 2, box: [256, 164, 158, 40], at: 'bottom' }, { n: 3, box: [421, 164, 162, 40], at: 'bottom' },
+  { n: 1, box: [14, 259, 215, 39], at: 'right' }, { n: 2, box: [278, 171, 161, 42], at: 'tl' }, { n: 3, box: [447, 171, 167, 42], at: 'tr' },
 ] }, 'The Help page');
 steps([
   [1, '**Help** in the menu opens this page.'],
@@ -564,10 +560,10 @@ steps([
 ]);
 {
   ensure(110);
-  doc.roundedRect(M, y, CW, 96, 8).fill(RED);
-  doc.font(B).fontSize(11).fillColor('#F3D9DA').text('STILL NEED HELP?', M + 22, y + 18, { characterSpacing: 1 });
+  doc.roundedRect(M, y, CW, 96, 8).fill(BLUE);
+  doc.font(B).fontSize(11).fillColor(BLUE_PALE).text('STILL NEED HELP?', M + 22, y + 18, { characterSpacing: 1 });
   doc.font(B).fontSize(18).fillColor(WHITE).text('Contact the organisation that invited you', M + 22, y + 36);
-  doc.font(R).fontSize(10.5).fillColor('#F3D9DA').text('Have your candidate number ready. It is on your dashboard and on your candidate card.', M + 22, y + 66, { width: CW - 44 });
+  doc.font(R).fontSize(10.5).fillColor(BLUE_PALE).text('Have your candidate number ready. It is on your dashboard and on your candidate card.', M + 22, y + 66, { width: CW - 44 });
   y += 110;
 }
 para(`Signhire wishes you every success.`, { size: 10.5, color: MUTED });
@@ -578,10 +574,10 @@ para(`Signhire wishes you every success.`, { size: 10.5, color: MUTED });
 const range = doc.bufferedPageRange();
 doc.switchToPage(TOC_PAGE);
 doc.font(B).fontSize(24).fillColor(INK).text('Contents', M, TOP + 6);
-doc.rect(M, TOP + 40, 44, 3).fill(RED);
+doc.rect(M, TOP + 40, 44, 3).fill(BLUE);
 let ty = TOP + 64;
 for (const t of toc) {
-  doc.roundedRect(M, ty - 2, 20, 20, 5).fill(t.n % 2 ? RED : INK);
+  doc.roundedRect(M, ty - 2, 20, 20, 5).fill(t.n % 2 ? BLUE : INK);
   doc.font(B).fontSize(10).fillColor(WHITE).text(String(t.n), M, ty + 3.5, { width: 20, align: 'center' });
   doc.font(R).fontSize(12).fillColor(INK).text(t.title, M + 32, ty + 2, { lineBreak: false });
   const tw = doc.widthOfString(t.title);
@@ -589,14 +585,14 @@ for (const t of toc) {
   doc.font(B).fontSize(12).fillColor(INK);
   const pw = doc.widthOfString(pn);
   doc.text(pn, M + CW - pw, ty + 2, { lineBreak: false });
-  doc.moveTo(M + 40 + tw, ty + 12).lineTo(M + CW - pw - 8, ty + 12).lineWidth(0.6).dash(1, { space: 3 }).strokeColor(TAUPE).stroke().undash();
+  doc.moveTo(M + 40 + tw, ty + 12).lineTo(M + CW - pw - 8, ty + 12).lineWidth(0.6).dash(1, { space: 3 }).strokeColor(STEEL).stroke().undash();
   doc.link(M, ty - 2, CW, 20, null);
   ty += 31;
 }
-doc.roundedRect(M, ty + 14, CW, 62, 6).fill(SAND);
-doc.rect(M, ty + 14, 4, 62).fill(TAUPE);
+doc.roundedRect(M, ty + 14, CW, 62, 6).fill(MIST);
+doc.rect(M, ty + 14, 4, 62).fill(GREEN);
 doc.font(B).fontSize(10).fillColor(INK).text('How to read this guide', M + 16, ty + 24);
-doc.font(R).fontSize(9.8).fillColor(TEXT).text('The red numbers on each picture match the numbered steps below it. The pictures show a sample candidate; your own screens carry your name and your exams.', M + 16, ty + 39, { width: CW - 32, lineGap: 3 });
+doc.font(R).fontSize(9.8).fillColor(TEXT).text('The blue numbers on each picture match the numbered steps below it. The pictures show a sample candidate; your own screens carry your name and your exams.', M + 16, ty + 39, { width: CW - 32, lineGap: 3 });
 
 for (let i = 1; i < range.count; i++) {
   doc.switchToPage(i);

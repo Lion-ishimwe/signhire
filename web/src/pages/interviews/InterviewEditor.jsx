@@ -254,7 +254,7 @@ function JobStep({ iv, canManage, saveRef, onChange, setError }) {
           </div>
         )}
         {canManage && (
-          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'rgba(200,45,52,.06)', borderRadius: 10, flexWrap: 'wrap', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--accent-soft)', borderRadius: 10, flexWrap: 'wrap', gap: 10 }}>
             <div><strong><Icon name="sparkles" size={14} /> Analyze with AI</strong><div className="small dim">Extract key competencies, skills and suggested question themes.</div></div>
             <button className="btn" disabled={busy || !iv.ai_available || (!f.job_description.trim() && !att)} onClick={analyze} title={!iv.ai_available ? 'AI is not configured' : ''}>{busy ? 'Analyzing…' : a ? 'Re-analyze JD' : 'Analyze JD'}</button>
           </div>
@@ -655,7 +655,7 @@ function CompetenciesStep({ iv, canManage, saveRef, onChange, setError }) {
         })}
         {adding && <EditComp isNew onCancel={() => setAdding(false)} onSave={(p) => run(async () => { await api.post(`/interviews/${iv.id}/competencies`, p); setAdding(false) })} />}
         {editable && (
-          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'rgba(200,45,52,.06)', borderRadius: 10, marginTop: 14, flexWrap: 'wrap', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--accent-soft)', borderRadius: 10, marginTop: 14, flexWrap: 'wrap', gap: 10 }}>
             <div><strong><Icon name="sparkles" size={14} /> Suggest competencies with AI</strong><div className="small dim">Let AI suggest the most relevant competencies, with weights, based on the job description and the questions.</div></div>
             <button className="btn" disabled={busy || !iv.ai_available} onClick={suggestAi}>{busy ? 'Working…' : 'Generate with AI'}</button>
           </div>

@@ -8,6 +8,7 @@ import { useLiveMessages } from '../../components/LiveMessages.jsx'
 import CodeTerminal from '../../components/CodeTerminal.jsx'
 import { LANGUAGE_LABEL } from '../../lib/codeRunner.js'
 import Icon from '../../components/icons.jsx'
+import Logo from '../../components/Logo.jsx'
 import { loadFaceDetector, assessFrame } from '../../lib/faceCheck.js'
 import { iceServers, answerOffer, MAX_WATCHERS } from '../../lib/rtc.js'
 import { mainCount, qText } from '../../lib/qno.js'
@@ -560,7 +561,7 @@ export default function TakeExam() {
       <div className="exam-shell">
         {camPreview}
         <div className="exam-topbar">
-          <div><strong>EXAM</strong><strong style={{ color: 'var(--accent)' }}>PORTAL</strong>
+          <div><Logo style={{ fontSize: 17, verticalAlign: 'middle' }} />
             <span className="dim small" style={{ marginLeft: 12 }}>{data.exam.code} · {data.exam.title}</span></div>
           <span className="timer"><Icon name="timer" size={14} /> {remaining != null ? fmt(remaining) : '--:--:--'}</span>
         </div>
@@ -628,7 +629,7 @@ export default function TakeExam() {
       {faceLock && <FaceLock t={t} left={rules.dq_face_missing_limit ? Math.max(0, rules.dq_face_missing_limit - strikes) : null} />}
       <div className="exam-topbar">
         <div>
-          <strong>EXAM</strong><strong style={{ color: 'var(--accent)' }}>PORTAL</strong>
+          <Logo style={{ fontSize: 17, verticalAlign: 'middle' }} />
           <span className="dim small" style={{ marginLeft: 12 }}>{data.exam.code} · {data.exam.title}</span>
         </div>
         <div className="row">
@@ -677,7 +678,7 @@ export default function TakeExam() {
               <label key={o.id} className="row" style={{
                 padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, marginBottom: 8,
                 cursor: 'pointer', fontWeight: 400,
-                background: a.selected.includes(o.id) ? 'rgba(220,47,54,0.10)' : 'var(--bg)',
+                background: a.selected.includes(o.id) ? 'var(--accent-soft)' : 'var(--bg)',
                 borderColor: a.selected.includes(o.id) ? 'var(--accent)' : 'var(--border)',
               }}>
                 <input

@@ -112,7 +112,7 @@ export function AppealDetail({ base = '/appeals' }) {
             ))}
           </div>
           {ai.available && (
-            <div className="card" style={{ borderColor: 'rgba(220,47,54,.35)' }}>
+            <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--accent) 35%, var(--border))' }}>
               <div className="row" style={{ justifyContent: 'space-between' }}>
                 <h2 style={{ margin: 0 }}><Icon name="sparkles" size={16} /> AI hint</h2>
                 {a.can_reply && <button className="btn ghost sm" disabled={busy === 'ai'} onClick={aiRun}>{busy === 'ai' ? 'Working…' : ai.at ? 'Refresh' : 'Prepare hint'}</button>}
@@ -151,7 +151,7 @@ export function AppealDetail({ base = '/appeals' }) {
             <h2 style={{ marginTop: 0 }}>Replies</h2>
             {a.messages.length === 0 && <div className="muted-note">No reply yet.</div>}
             {a.messages.map((m) => (
-              <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, marginBottom: 8, background: m.author_role === 'staff' ? 'rgba(220,47,54,0.06)' : 'var(--bg-soft,#f6f7f9)', border: '1px solid var(--border)' }}>
+              <div key={m.id} style={{ padding: '10px 12px', borderRadius: 10, marginBottom: 8, background: m.author_role === 'staff' ? 'var(--accent-soft)' : 'var(--bg-soft,#f6f7f9)', border: '1px solid var(--border)' }}>
                 <div className="small dim">{m.author_role === 'staff' ? m.author_name || 'Assessor' : `${a.candidate.name} (candidate)`} · {when(m.created_at)}</div>
                 <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{m.body}</div>
               </div>

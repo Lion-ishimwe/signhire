@@ -36,9 +36,20 @@ email attachment, the public link and the Help page all pick up the new file.
 
 ## Status in Signhire
 
-The guide has not been built for Signhire yet: `shots/` and the PDF are not in
-the repository, because the previous pictures showed another product. Take the
-screenshots listed in `build.mjs` from a local demo database (`npm run seed`)
-with the Signhire design, put them in `shots/`, add `logo.jpg` (the Signhire
-logo), then run the build. The Help links in the app appear by themselves once
-`api/src/assets/candidate-guide.pdf` exists.
+The guide is built: 19 pages, with the Signhire logo (`logo.png`, cropped from
+`docs/brand/signhire-logo.png`), the Signhire colours and 20 screenshots of the
+current design in `shots/`. The Help links in the app appear by themselves
+because `api/src/assets/candidate-guide.pdf` exists.
+
+The screenshots were taken by `capture.mjs` (usage at the top of that file). It
+needs a throwaway database freshly seeded with `npm run seed`, the API and the
+web app running against it, Chrome or Edge, and `puppeteer-core` installed in
+the folder you run it from. It signs in with the seed's demo accounts, takes
+the SQL-101 quiz, creates two interviews and writes every PNG plus, per screen,
+a list of element positions to copy into `crop` and `marks` in `build.mjs`.
+In the browser of that script only, the camera, microphone and shared screen
+are drawings and the on-device face check is answered by a stub (a drawing is
+not a face); the app itself is not changed. Run its `help` stage after a first
+build, because the Help page shows the PDF, then build once more. To keep it
+away from a running demo, point it at its own API and web app with the
+`APP_URL` and `API_URL` environment variables.
