@@ -362,10 +362,12 @@ await j(`/interviews/${id}`, { method: 'DELETE' }, A);
   ok('a slot must end after it starts', (await j(`/interviews/${bk}/slots`, { method: 'POST', body: { starts_at: at(2 * H), ends_at: at(H), capacity: 1 } }, A)).status === 400);
   ok('a slot in the past is refused', (await j(`/interviews/${bk}/slots`, { method: 'POST', body: { starts_at: at(-2 * H), ends_at: at(-H), capacity: 1 } }, A)).status === 400);
   ok('capacity must be at least 1', (await j(`/interviews/${bk}/slots`, { method: 'POST', body: { starts_at: at(2 * H), ends_at: at(2.5 * H), capacity: 0 } }, A)).status === 400);
+  // The duplicate must carry the very same times: computed once, so a clock tick between two at() calls cannot make them differ
+  const roomA = { starts_at: at(2 * H), ends_at: at(2.5 * H), capacity: 1, label: 'Room A' };
   const added = await j(`/interviews/${bk}/slots`, { method: 'POST', body: { slots: [
-    { starts_at: at(2 * H), ends_at: at(2.5 * H), capacity: 1, label: 'Room A' },
+    roomA,
     { starts_at: at(3 * H), ends_at: at(3.5 * H), capacity: 2 },
-    { starts_at: at(2 * H), ends_at: at(2.5 * H), capacity: 1, label: 'Room A' },
+    { ...roomA },
   ] } }, A);
   ok('slots added in one call, exact duplicate skipped', added.status === 201 && added.d.created === 2 && added.d.skipped === 1, JSON.stringify(added.d));
   const [slotA, slotB] = added.d.ids;

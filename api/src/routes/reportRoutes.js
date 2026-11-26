@@ -8,6 +8,7 @@ import { buildResultsWorkbook } from '../reports/workbook.js';
 import { renderReportPdf } from '../reports/pdf.js';
 import { examInsights, overallInsights, langOf } from '../reports/insights.js';
 import { getCommentary, generateCommentary, commentaryAvailability } from '../reports/commentary.js';
+import { buildOverview } from '../reports/overview.js';
 export { buildResultsWorkbook, renderReportPdf };
 
 const router = Router();
@@ -26,7 +27,12 @@ function accessFilter(req) {
   return { sql: '', params: [] };
 }
 
-// Assessor dashboard
+// Staff dashboard: needs attention, today, the period (?days=7|30|90)
+router.get('/overview', async (req, res) => {
+  res.json(await buildOverview(req.user, req.query.days));
+});
+
+// Earlier dashboard figures (kept for the AI assistant and older clients)
 router.get('/dashboard', async (req, res) => {
   const cid = req.user.company_id;
   const [[stats]] = await pool.query(

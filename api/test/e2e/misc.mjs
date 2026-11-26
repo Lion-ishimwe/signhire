@@ -78,4 +78,17 @@ await j(`/users/${gu.id}`, { method: 'DELETE' }, A);
   await j(`/users/${a.d.id}`, { method: 'DELETE' }, A);
 }
 
+// ---- staff dashboard: needs attention, today, the period; hiring pipeline only with Careers on ----
+{
+  const o = await j('/reports/overview?days=7', {}, A);
+  ok('dashboard overview answers for staff', o.status === 200 && o.d.days === 7 && /^\d{4}-\d{2}-\d{2}$/.test(o.d.today), JSON.stringify(o.d).slice(0, 160));
+  const at = o.d.attention || {};
+  ok('it counts the work waiting', ['marking', 'appeals', 'flagged', 'ended'].every((k) => Number.isInteger(at[k]?.n)), JSON.stringify(at));
+  ok('it lists live sessions, the schedule, results and activity', Array.isArray(o.d.live) && Array.isArray(o.d.schedule) && Array.isArray(o.d.outcomes) && Array.isArray(o.d.activity?.started) && Array.isArray(o.d.activity?.completed));
+  const st = await j('/careers/status', {}, A);
+  ok('the hiring pipeline is there only when Careers is switched on', st.d?.enabled ? !!o.d.funnel && Array.isArray(o.d.funnel.steps) : o.d.funnel === null, JSON.stringify({ enabled: st.d?.enabled, funnel: !!o.d.funnel }));
+  ok('an unknown period falls back to 30 days', (await j('/reports/overview?days=999', {}, A)).d.days === 30);
+  ok('candidates cannot read the staff dashboard', (await j('/reports/overview', {}, devB)).status === 403);
+}
+
 console.log(out.join('\n'));
