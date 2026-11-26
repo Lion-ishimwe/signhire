@@ -269,7 +269,7 @@ function Pie({ rows, total, title }) {
 function Gender({ d }) {
   const { t } = useI18n()
   const name = { female: t('dash_g_female'), male: t('dash_g_male'), other: t('dash_g_other'), unspecified: t('dash_g_unspecified') }
-  const tone = { female: 'p0', male: 'p2', other: 'p4', unspecified: 'px' }
+  const tone = { female: 'p0', male: 'p1', other: 'p2', unspecified: 'px' }
   const rows = ['female', 'male', 'other', 'unspecified']
     .map((k) => ({ key: k, label: name[k], tone: tone[k], n: d.gender.find((g) => g.label === k)?.n || 0 }))
     .filter((r) => r.n > 0)
