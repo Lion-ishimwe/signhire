@@ -45,6 +45,11 @@ The account must choose a new password at first sign-in.
 demo users and two demo exams. Use it only for local development and for the
 test suites (`npm test -- --seed --start-api`), never on the live server.
 
+After `npm run seed`, `npm run seed:demo` adds a month of invented activity to
+that demo company (candidates, results, work waiting, live sessions,
+interviews, open positions with applicants), so every block of the dashboard
+has something to show. It refuses to run without the demo company or twice.
+
 ## Email
 
 Without SMTP settings every email is only stored in the in-app outbox. To send
