@@ -77,8 +77,8 @@ export default function Login() {
       </aside>
       <main className="login-right">
         <form className="card login-card" onSubmit={submit}>
-          <Link to="/" aria-label="Signhire" className="login-mobile-logo"><Logo /></Link>
-          <h1 className="login-title">{mode === 'forgot' || mode === 'forgot-sent' ? t('forgot_password') : t('sign_in')}</h1>
+          <Link to="/" aria-label="Signhire" className="login-form-logo"><Logo /></Link>
+          {(mode === 'forgot' || mode === 'forgot-sent') && <h1 className="login-title">{t('forgot_password')}</h1>}
           <p className="dim login-welcome">{t('login_welcome')}</p>
 
           {expired && mode === 'login' && (
