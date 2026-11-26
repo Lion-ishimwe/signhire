@@ -7,7 +7,7 @@ import { downloadText } from '../../csv.js'
 
 // Staff dashboard:
 //   headline figures  ->  action required  ->  recent activity / the week ahead / performance
-//   ->  candidate demographics  ->  hiring pipeline (only with the Careers module)
+//   ->  candidate demographics
 // Blue is the only accent. Green, amber and red appear only where they mean a status.
 
 const TARGET_HOURS = 72 // work should be dealt with within three days of arriving
@@ -305,56 +305,6 @@ function Ages({ d }) {
   )
 }
 
-// ---------- hiring pipeline (Careers module) ----------
-function Funnel({ funnel }) {
-  const { t } = useI18n()
-  const top = Math.max(1, ...funnel.steps.map((s) => s.n))
-  return (
-    <section className="dash-block">
-      <div className="dash-title-row">
-        <h2 className="dash-title">{t('dash_funnel')}</h2>
-        <Link to="/careers" className="dash-more">{t('careers')} <Icon name="arrow-right" size={14} /></Link>
-      </div>
-      <div className="card">
-        <div className="small dim" style={{ marginBottom: 12 }}>{t('dash_funnel_sub').replace('{jobs}', funnel.open_jobs).replace('{n}', funnel.applicants)}</div>
-        {funnel.applicants === 0 ? <div className="muted-note">{t('dash_funnel_none')}</div> : (
-          <div className="dash-funnel-grid">
-            <div className="dash-funnel">
-              {funnel.steps.map((s, i) => {
-                const prev = i > 0 ? funnel.steps[i - 1].n : null
-                return (
-                  <div className="dash-funnel-row" key={s.id}>
-                    <span className="dash-funnel-name">{s.hired ? t('dash_hired') : s.name}</span>
-                    <div className="dash-funnel-bar"><div className={s.hired ? 'hired' : ''} style={{ width: `${Math.max(s.n ? 3 : 0, (s.n / top) * 100)}%` }} /></div>
-                    <span className="dash-funnel-n">{s.n}</span>
-                    <span className="dash-funnel-pct">{prev ? `${Math.round((s.n / prev) * 100)}%` : ''}</span>
-                  </div>
-                )
-              })}
-              <div className="small dim" style={{ marginTop: 8 }}>{t('dash_funnel_note')}</div>
-            </div>
-            <table className="dash-table">
-              <thead>
-                <tr><th>{t('dash_col_position')}</th><th className="num">{t('dash_col_applicants')}</th><th className="num">{t('dash_col_in_pipeline')}</th><th className="num">{t('dash_hired')}</th></tr>
-              </thead>
-              <tbody>
-                {funnel.jobs.map((j) => (
-                  <tr key={j.id}>
-                    <td><Link to={`/careers/positions/${j.id}`} className="dash-job">{j.title}</Link></td>
-                    <td className="num">{j.applicants}</td>
-                    <td className="num">{j.in_pipeline}</td>
-                    <td className="num">{j.hired}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
 // ---------- "Create new" menu ----------
 function CreateMenu({ k }) {
   const { t } = useI18n()
@@ -408,7 +358,6 @@ function exportCsv(d, t) {
     [t('dash_col_pass'), d.performance.pass_rate == null ? '' : `${d.performance.pass_rate}%`], [],
     [t('dash_gender')], ...d.demographics.gender.map((g) => [g.label, g.n]), [],
     [t('dash_ages')], ...d.demographics.ages.map((a) => [a.label, a.n]),
-    ...(d.funnel ? [[], [t('dash_funnel')], ...d.funnel.steps.map((s) => [s.hired ? t('dash_hired') : s.name, s.n])] : []),
   ].filter(Boolean)
   downloadText(`signhire-dashboard-${d.from}_${d.to}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'))
 }
@@ -482,7 +431,6 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {data.funnel && <Funnel funnel={data.funnel} />}
     </div>
   )
 }
