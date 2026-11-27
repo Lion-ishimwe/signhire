@@ -6,6 +6,7 @@ import { ConfirmProvider } from './components/Confirm.jsx'
 import IdleLogout from './components/IdleLogout.jsx'
 import Layout from './components/Layout.jsx'
 import Login from './pages/Login.jsx'
+import SavedToast from './components/SavedToast.jsx'
 import Landing from './pages/public/Landing.jsx'
 
 // Every page after login loads on demand, so a candidate never downloads
@@ -100,6 +101,7 @@ export default function App() {
     <I18nProvider>
       <ConfirmProvider>
       <IdleLogout />
+      <SavedToast />
       <Suspense fallback={<Fallback />}>
       <Routes>
         {/* Public start page: what Signhire is, sign in, contact us */}

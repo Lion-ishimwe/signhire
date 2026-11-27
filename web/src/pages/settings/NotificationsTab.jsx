@@ -5,7 +5,7 @@ import Icon from '../../components/icons.jsx'
 
 // Settings -> Notifications: for each event, whether I get a notice under the
 // bell and whether I get an email. Two master switches turn a whole column off.
-// Every change is saved straight away. People whose emails are locked on
+// Every change is saved straight away (the app confirms it with its "Saved successfully" message). People whose emails are locked on
 // (candidates, guests) see the email switches on and greyed out.
 function Switch({ checked, disabled, onChange, label }) {
   return (
@@ -20,16 +20,14 @@ export default function NotificationsTab() {
   const { t } = useI18n()
   const [p, setP] = useState(null)
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
 
   useEffect(() => { api('/company/notification-prefs').then(setP).catch((e) => setError(e.message)) }, [])
 
   async function save(next) {
-    setP(next); setError(''); setSaved(false)
+    setP(next); setError('')
     try {
       const events = Object.fromEntries(next.events.map((e) => [e.key, { app: e.app, email: e.email }]))
       setP(await api.put('/company/notification-prefs', { app_all: next.app_all, email_all: next.email_all, events }))
-      setSaved(true); setTimeout(() => setSaved(false), 1800)
     } catch (e) { setError(e.message); api('/company/notification-prefs').then(setP).catch(() => {}) }
   }
   const setEvent = (key, col, value) => save({ ...p, events: p.events.map((e) => (e.key === key ? { ...e, [col]: value } : e)) })
@@ -40,7 +38,7 @@ export default function NotificationsTab() {
   return (
     <div className="card ntf">
       <div className="ntf-head">
-        <div className="ntf-title">{saved && <span className="ntf-saved"><Icon name="check" size={13} /> {t('saved')}</span>}</div>
+        <div className="ntf-title" />
         <div className="ntf-col"><span>{t('ntf_in_app')}</span><Switch checked={p.app_all} label={t('ntf_in_app')} onChange={(v) => save({ ...p, app_all: v })} /></div>
         <div className="ntf-col"><span>{t('ntf_email')}</span><Switch checked={p.email_all} disabled={p.email_locked} label={t('ntf_email')} onChange={(v) => save({ ...p, email_all: v })} /></div>
       </div>

@@ -71,6 +71,25 @@ export const auth = {
   get impersonating() { return !!localStorage.getItem('signhire_super_token'); },
 };
 
+// ---- "Saved successfully": every change the app saves is announced, and
+// components/SavedToast.jsx shows it for two seconds.
+// Not announced: signing in and out, and the background traffic of a running
+// exam, interview, assessment or survey (answers saved as you type, camera and
+// call signalling, heartbeats), which would otherwise flash on every keystroke.
+const QUIET = [
+  /^\/auth\/(?!profile|change-password|2fa\/(enable|disable))/, // login, codes, password reset
+  /^\/attempts\//, /\/my\//,                                   // a candidate's own exam, interview, assessment, survey
+  /\/(rtc|rtc-answer|signal|poll|join|leave|end|watch|frames|event|heartbeat|ack|question)$/,
+  /^\/company\/notifications\/read$/, /^\/ai\//, /\/(ai|ai-draft|screen|narrative|impersonate)($|\?)/,
+  /^\/public\//, /^\/guest\/.*\/(seen|view)$/,
+];
+const ACTION = /\/(remind|send|invite|share|cancel|restore|purge|activate|disable|approve-ai|finalize|reopen|second-chance|duplicate|use|test|broadcast|compute|template|candidate|book|upload)($|\?)/;
+function announceSaved(path, method) {
+  if (method === 'GET' || QUIET.some((re) => re.test(path))) return;
+  const kind = method === 'DELETE' ? 'deleted' : ACTION.test(path) ? 'done' : 'saved';
+  try { window.dispatchEvent(new CustomEvent('signhire:saved', { detail: { kind } })); } catch { /* no window */ }
+}
+
 export async function api(path, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
@@ -118,6 +137,8 @@ export async function api(path, options = {}) {
     throw err;
   }
 
+  // options.quiet: a caller that confirms in its own way, or saves in the background
+  if (!options.quiet) announceSaved(path, String(options.method || 'GET').toUpperCase());
   return data;
 }
 
