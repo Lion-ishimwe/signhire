@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, auth } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
@@ -63,22 +63,28 @@ export default function DocumentEditor() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [params] = useSearchParams()
+  const self = params.get('self') === '1' // "Sign myself": I am the only signer and sign straight after
+  const [fixing, setFixing] = useState(null) // a signer being corrected after sending: { id, name, email }
 
   const load = () => api(`/documents/${id}`).then((d) => {
     setDoc(d); setTitle(d.title); setMessage(d.message || '')
-    const list = d.signers.map((s) => ({ key: nextKey++, id: s.id, name: s.name, email: s.email, level: s.level }))
+    let list = d.signers.map((s) => ({ key: nextKey++, id: s.id, name: s.name, email: s.email, role: s.role || '', level: s.level }))
+    const mine = self && d.status === 'draft' && !d.is_template && list.length === 0
+    if (mine) list = [{ key: nextKey++, name: auth.user?.name || '', email: auth.user?.email || '', role: '', level: 1 }]
     setSigners(list)
     setFields(d.fields.map((f) => ({ key: nextKey++, signer: list.findIndex((s) => s.id === f.signer_id), type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label || '' })))
-    setDirty(false)
+    setDirty(mine)
   }).catch((e) => setError(e.message))
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = doc?.status === 'draft'
+  const isTpl = !!doc?.is_template
   const headers = useMemo(() => ({ Authorization: `Bearer ${auth.token}` }), [])
   const touch = () => { setDirty(true); setNote('') }
 
   // ---- signers
-  const addSigner = () => { setSigners((s) => [...s, { key: nextKey++, name: '', email: '', level: (s.length ? Math.max(...s.map((x) => Number(x.level) || 1)) : 0) + 1 }]); setWho(signers.length); touch() }
+  const addSigner = () => { setSigners((s) => [...s, { key: nextKey++, name: '', email: '', role: '', level: (s.length ? Math.max(...s.map((x) => Number(x.level) || 1)) : 0) + 1 }]); setWho(signers.length); touch() }
   const setSigner = (i, patch) => { setSigners((s) => s.map((x, k) => (k === i ? { ...x, ...patch } : x))); touch() }
   const removeSigner = (i) => {
     setSigners((s) => s.filter((_, k) => k !== i))
@@ -96,7 +102,7 @@ export default function DocumentEditor() {
   const patchField = (key, patch) => { setFields((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f))); touch() }
   const selected = fields.find((f) => f.key === sel)
 
-  const payload = () => ({ title, message, signers: signers.map((s) => ({ name: s.name, email: s.email, level: s.level })), fields: fields.map(({ key, ...f }) => f) }) // eslint-disable-line no-unused-vars
+  const payload = () => ({ title, message, signers: signers.map((s) => ({ name: s.name, email: s.email, role: s.role, level: s.level })), fields: fields.map(({ key, ...f }) => f) }) // eslint-disable-line no-unused-vars
   async function save(quiet) {
     setBusy('save'); setError('')
     try { await api.put(`/documents/${id}`, payload()); setDirty(false); if (!quiet) setNote(t('doc_saved')); return true }
@@ -104,9 +110,16 @@ export default function DocumentEditor() {
   }
   async function send() {
     if (!(await save(true))) return
-    if (!(await confirm(t('doc_send_body').replace('{n}', signers.length), { title: t('doc_send_title'), confirmText: t('doc_send'), danger: false }))) return
+    if (!self && !(await confirm(t('doc_send_body').replace('{n}', signers.length), { title: t('doc_send_title'), confirmText: t('doc_send'), danger: false }))) return
     setBusy('send')
-    try { await api.post(`/documents/${id}/send`); await load(); setNote(t('doc_sent_note')) } catch (e) { setError(e.message) } finally { setBusy('') }
+    try {
+      await api.post(`/documents/${id}/send`)
+      if (self) {
+        const mineNow = (await api('/documents/mine')).find((m) => m.id === Number(id) && m.my_turn)
+        if (mineNow) return navigate(`/sign/${mineNow.token}`)
+      }
+      await load(); setNote(t('doc_sent_note'))
+    } catch (e) { setError(e.message) } finally { setBusy('') }
   }
   const act = async (name, fn, ask) => {
     if (ask && !(await confirm(ask.body, ask))) return
@@ -126,24 +139,26 @@ export default function DocumentEditor() {
 
   const when = (d) => (d ? new Date(d).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
   const levels = [...new Set(doc.signers.map((s) => s.level))].sort((a, b) => a - b)
-  const fieldLabel = (f) => `${t(`doc_f_${f.type}`)}${signers[f.signer]?.name ? ` · ${signers[f.signer].name.split(' ')[0]}` : ''}`
+  const fieldLabel = (f) => { const who = signers[f.signer]?.name?.split(' ')[0] || signers[f.signer]?.role; return `${t(`doc_f_${f.type}`)}${who ? ` · ${who}` : ''}` }
 
   return (
     <div className="doc-editor">
       <div className="page-head">
         <div style={{ minWidth: 0 }}>
-          <button className="btn ghost sm" onClick={() => navigate('/documents')}>← {t('documents')}</button>
-          <h1 style={{ marginTop: 6 }}>{draft ? (title || t('doc_untitled')) : doc.title} <span className={`badge ${DOC_STATUS[doc.status]}`} style={{ verticalAlign: 'middle' }}>{t(`doc_st_${doc.status}`)}</span></h1>
+          <button className="btn ghost sm" onClick={() => navigate(isTpl ? '/documents?view=templates' : '/documents')}>← {isTpl ? t('doc_templates') : t('documents')}</button>
+          <h1 style={{ marginTop: 6 }}>{draft ? (title || t('doc_untitled')) : doc.title} <span className={`badge ${isTpl ? 'blue' : DOC_STATUS[doc.status]}`} style={{ verticalAlign: 'middle' }}>{isTpl ? t('doc_template') : t(`doc_st_${doc.status}`)}</span></h1>
           <div className="small dim">{doc.file_name} · {t('doc_pages').replace('{n}', doc.page_count)}</div>
         </div>
         <div className="row" style={{ flexWrap: 'wrap' }}>
-          {draft && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : t('doc_save')}</button>}
-          {draft && <button className="btn" disabled={!!busy} onClick={send}><Icon name="send" size={15} /> {t('doc_send')}</button>}
+          {draft && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : isTpl ? t('doc_tpl_save') : t('doc_save')}</button>}
+          {draft && !isTpl && <button className="btn" disabled={!!busy} onClick={send}><Icon name={self ? 'edit' : 'send'} size={15} /> {self ? t('doc_continue_sign') : t('doc_send')}</button>}
+          {isTpl && <button className="btn" disabled={!!busy} onClick={() => act('use', async () => { if (dirty && !(await save(true))) return; const r = await api.post(`/documents/templates/${id}/use`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={15} /> {t('doc_tpl_use')}</button>}
+          {!isTpl && (signers.length > 0 || doc.signers.length > 0) && <button className="btn ghost" disabled={!!busy} onClick={() => act('tpl', async () => { if (draft && dirty && !(await save(true))) return; const r = await api.post(`/documents/${id}/template`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={15} /> {t('doc_save_as_template')}</button>}
           {doc.status === 'sent' && <button className="btn ghost" disabled={!!busy} onClick={() => act('remind', async () => { const r = await api.post(`/documents/${id}/remind`); setNote(r.reminded ? t('doc_reminded').replace('{n}', r.reminded) : t('doc_reminded_none')) })}><Icon name="bell" size={15} /> {t('doc_remind')}</button>}
           {doc.status === 'sent' && <button className="btn ghost" disabled={!!busy} onClick={() => act('cancel', async () => { await api.post(`/documents/${id}/cancel`); await load() }, { title: t('doc_cancel_title'), body: t('doc_cancel_body'), confirmText: t('doc_cancel'), danger: true })}>{t('doc_cancel')}</button>}
           {doc.status === 'completed' && <button className="btn" onClick={() => act('dl', () => download('signed'))}><Icon name="download" size={15} /> {t('doc_download_signed')}</button>}
           {!draft && <button className="btn ghost" onClick={() => act('dl', () => download('file'))}><Icon name="download" size={15} /> {t('doc_download_original')}</button>}
-          {['draft', 'declined', 'cancelled'].includes(doc.status) && <button className="btn ghost" disabled={!!busy} onClick={() => act('del', async () => { await api(`/documents/${id}`, { method: 'DELETE' }); navigate('/documents') }, { title: t('doc_delete_title'), body: t('doc_delete_body'), confirmText: t('delete'), danger: true })}><Icon name="trash" size={15} /></button>}
+          {['draft', 'declined', 'cancelled'].includes(doc.status) && <button className="btn ghost" disabled={!!busy} onClick={() => act('del', async () => { await api(`/documents/${id}`, { method: 'DELETE' }); navigate(isTpl ? '/documents?view=templates' : '/documents') }, { title: t('doc_delete_title'), body: t('doc_delete_body'), confirmText: t('delete'), danger: true })}><Icon name="trash" size={15} /></button>}
         </div>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
@@ -169,16 +184,19 @@ export default function DocumentEditor() {
 
               <div className="card">
                 <h2 className="dash-card-title">1. {t('doc_signers')}</h2>
-                <div className="small dim" style={{ marginBottom: 10 }}>{t('doc_signers_hint')}</div>
+                <div className="small dim" style={{ marginBottom: 10 }}>{isTpl ? t('doc_tpl_signers_hint') : t('doc_signers_hint')}</div>
                 {signers.map((s, i) => (
                   <div key={s.key} className={`doc-signer${who === i ? ' on' : ''}`} style={{ '--c': SIGNER_COLORS[i % SIGNER_COLORS.length] }} onClick={() => setWho(i)}>
                     <div className="doc-signer-top">
                       <span className="doc-dot" />
                       <input className="doc-level" type="number" min={1} max={20} value={s.level} aria-label={t('doc_level')} title={t('doc_level')} onChange={(e) => setSigner(i, { level: e.target.value })} />
-                      <input value={s.name} placeholder={t('doc_signer_name')} maxLength={120} onChange={(e) => setSigner(i, { name: e.target.value })} />
+                      {isTpl || s.role
+                        ? <input value={s.role} placeholder={t('doc_role_ph')} maxLength={80} aria-label={t('doc_role')} onChange={(e) => setSigner(i, { role: e.target.value })} />
+                        : <input value={s.name} placeholder={t('doc_signer_name')} maxLength={120} onChange={(e) => setSigner(i, { name: e.target.value })} />}
                       <button type="button" className="doc-icon-btn" aria-label={t('delete')} onClick={(e) => { e.stopPropagation(); removeSigner(i) }}><Icon name="trash" size={14} /></button>
                     </div>
-                    <input type="email" value={s.email} placeholder={t('doc_signer_email')} maxLength={190} onChange={(e) => setSigner(i, { email: e.target.value })} />
+                    {(isTpl || s.role) && <input value={s.name} placeholder={isTpl ? t('doc_tpl_name_opt') : t('doc_signer_name')} maxLength={120} onChange={(e) => setSigner(i, { name: e.target.value })} />}
+                    <input type="email" value={s.email} placeholder={isTpl ? t('doc_tpl_email_opt') : t('doc_signer_email')} maxLength={190} onChange={(e) => setSigner(i, { email: e.target.value })} />
                   </div>
                 ))}
                 <button type="button" className="btn ghost sm" onClick={addSigner}><Icon name="plus" size={14} /> {t('doc_add_signer')}</button>
@@ -188,7 +206,7 @@ export default function DocumentEditor() {
                 <h2 className="dash-card-title">2. {t('doc_fields')}</h2>
                 {signers.length === 0 ? <div className="muted-note">{t('doc_fields_need_signer')}</div> : (
                   <>
-                    <div className="small dim" style={{ marginBottom: 10 }}>{t('doc_fields_hint').replace('{name}', signers[who]?.name || t('doc_signer_n').replace('{n}', who + 1))}</div>
+                    <div className="small dim" style={{ marginBottom: 10 }}>{t('doc_fields_hint').replace('{name}', signers[who]?.name || signers[who]?.role || t('doc_signer_n').replace('{n}', who + 1))}</div>
                     <div className="doc-palette" style={{ '--c': SIGNER_COLORS[who % SIGNER_COLORS.length] }}>
                       {TYPES.map((ty) => (
                         <button key={ty} type="button" className={armed === ty ? 'on' : ''} onClick={() => setArmed(armed === ty ? null : ty)}>
@@ -200,7 +218,7 @@ export default function DocumentEditor() {
                       <div className="doc-selected">
                         <strong>{t(`doc_f_${selected.type}`)}</strong> · {t('doc_page_n').replace('{n}', selected.page)}
                         <select value={selected.signer} onChange={(e) => patchField(selected.key, { signer: Number(e.target.value) })} aria-label={t('doc_signers')}>
-                          {signers.map((s, i) => <option key={s.key} value={i}>{s.name || t('doc_signer_n').replace('{n}', i + 1)}</option>)}
+                          {signers.map((s, i) => <option key={s.key} value={i}>{s.name || s.role || t('doc_signer_n').replace('{n}', i + 1)}</option>)}
                         </select>
                         {selected.type === 'text' && <input value={selected.label} maxLength={80} placeholder={t('doc_field_label')} onChange={(e) => patchField(selected.key, { label: e.target.value })} />}
                         {(selected.type === 'text' || selected.type === 'initials') && (
@@ -226,7 +244,17 @@ export default function DocumentEditor() {
                           <strong>{s.name}</strong>
                           <div className="small dim">{s.email}</div>
                           {s.status === 'declined' && <div className="small" style={{ color: 'var(--error)' }}>{s.decline_reason}</div>}
+                          {fixing?.id === s.id && (
+                            <form className="doc-fix" onSubmit={(e) => { e.preventDefault(); act('fix', async () => { const r = await api.put(`/documents/${id}/signers/${s.id}`, { name: fixing.name, email: fixing.email }); setFixing(null); await load(); setNote(r.invited ? t('doc_fixed_invited') : t('doc_fixed')) }) }}>
+                              <input value={fixing.name} maxLength={120} placeholder={t('doc_signer_name')} onChange={(e) => setFixing({ ...fixing, name: e.target.value })} required />
+                              <input type="email" value={fixing.email} maxLength={190} placeholder={t('doc_signer_email')} onChange={(e) => setFixing({ ...fixing, email: e.target.value })} required />
+                              <div className="row"><button className="btn sm" disabled={busy === 'fix'}>{t('save')}</button><button type="button" className="btn ghost sm" onClick={() => setFixing(null)}>{t('cancel')}</button></div>
+                            </form>
+                          )}
                         </div>
+                        {doc.status === 'sent' && s.status !== 'signed' && fixing?.id !== s.id && (
+                          <button type="button" className="doc-icon-btn" title={t('doc_fix')} aria-label={t('doc_fix')} onClick={() => setFixing({ id: s.id, name: s.name, email: s.email })}><Icon name="edit" size={13} /></button>
+                        )}
                         <span className="small dim" style={{ whiteSpace: 'nowrap' }}>
                           {s.status === 'signed' ? when(s.signed_at) : s.status === 'declined' ? t('doc_p_declined') : s.status === 'notified' ? (s.viewed_at ? t('doc_p_viewed') : t('doc_p_invited')) : t('doc_p_waiting')}
                         </span>

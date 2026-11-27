@@ -1217,6 +1217,11 @@ export async function initSchema() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (document_id) REFERENCES sign_documents(id) ON DELETE CASCADE
     )`,
+    // Document templates: the same kind of document sent again and again. A template keeps
+    // the file, the signers as roles ("Client", "Employee") and where their fields go.
+    'ALTER TABLE sign_documents ADD COLUMN is_template TINYINT(1) NOT NULL DEFAULT 0',
+    'ALTER TABLE sign_documents ADD COLUMN from_template_id INT NULL',
+    'ALTER TABLE sign_signers ADD COLUMN role VARCHAR(80) NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

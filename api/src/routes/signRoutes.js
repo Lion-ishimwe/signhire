@@ -36,7 +36,7 @@ async function load(req, res) {
   const [[s]] = await pool.query('SELECT * FROM sign_signers WHERE token = ?', [token]);
   if (!s) { res.status(404).json({ error: 'This signing link is not valid' }); return null; }
   const [[doc]] = await pool.query('SELECT * FROM sign_documents WHERE id = ? AND deleted_at IS NULL', [s.document_id]);
-  if (!doc || doc.status === 'draft') { res.status(404).json({ error: 'This document is no longer available' }); return null; }
+  if (!doc || doc.status === 'draft' || doc.is_template) { res.status(404).json({ error: 'This document is no longer available' }); return null; }
   return { s, doc };
 }
 // where this signer stands

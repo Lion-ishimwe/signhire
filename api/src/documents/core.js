@@ -119,15 +119,37 @@ export const safeName = (v) => String(v || 'document').replace(/[^\w\- ]+/g, '')
 
 // What a sender or signer sees about the signers of a document
 export const publicSigner = (s) => ({
-  id: s.id, level: s.level, name: s.name, email: s.email, status: s.status,
+  id: s.id, level: s.level, name: s.name, email: s.email, role: s.role || null, status: s.status,
   signed_at: s.signed_at, declined_at: s.declined_at, decline_reason: s.decline_reason, viewed_at: s.viewed_at, has_account: !!s.user_id,
 });
 
-export async function createDraft({ user, title, fileName, buffer, pageCount }) {
+export async function createDraft({ user, title, fileName, buffer, pageCount, template = false, fromTemplate = null, message = null }) {
   const rel = await saveUpload({ companyId: user.company_id, kind: 'documents', buffer, ext: 'pdf' });
   const [r] = await pool.query(
-    'INSERT INTO sign_documents (company_id, title, file_path, file_name, file_size, file_hash, page_count, created_by, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [user.company_id, title, rel, fileName, buffer.length, sha256(buffer), pageCount, user.id, user.name || user.email]);
-  logEvent(r.insertId, 'created', { detail: `Uploaded "${fileName}"`, actor: user.name || user.email });
+    'INSERT INTO sign_documents (company_id, title, message, file_path, file_name, file_size, file_hash, page_count, created_by, created_by_name, is_template, from_template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [user.company_id, title, message, rel, fileName, buffer.length, sha256(buffer), pageCount, user.id, user.name || user.email, template ? 1 : 0, fromTemplate]);
+  logEvent(r.insertId, 'created', { detail: template ? `Template created from "${fileName}"` : `Uploaded "${fileName}"`, actor: user.name || user.email });
   return r.insertId;
+}
+
+// Copy the signers (as roles) and fields of one document onto another.
+// The target may be a different PDF of the same kind: a field keeps its page,
+// except that fields of the source's last page go to the target's last page
+// (signature blocks usually sit at the end, however long the document is).
+export async function copyLayout(sourceId, target, { keepPeople = true } = {}) {
+  const [[src]] = await pool.query('SELECT page_count FROM sign_documents WHERE id = ?', [sourceId]);
+  const [signers] = await pool.query('SELECT * FROM sign_signers WHERE document_id = ? ORDER BY level, id', [sourceId]);
+  const [fields] = await pool.query('SELECT * FROM sign_fields WHERE document_id = ?', [sourceId]);
+  const map = new Map();
+  for (const p of signers) {
+    const [r] = await pool.query('INSERT INTO sign_signers (document_id, level, name, email, role, token) VALUES (?, ?, ?, ?, ?, ?)',
+      [target.id, p.level, keepPeople ? p.name : '', keepPeople ? p.email : '', p.role || (keepPeople ? null : p.name) || null, newToken()]);
+    map.set(p.id, r.insertId);
+  }
+  for (const f of fields) {
+    const page = f.page === src.page_count ? target.page_count : Math.min(f.page, target.page_count);
+    await pool.query('INSERT INTO sign_fields (document_id, signer_id, type, page, x, y, w, h, required, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [target.id, map.get(f.signer_id), f.type, page, f.x, f.y, f.w, f.h, f.required, f.label]);
+  }
+  return { signers: signers.length, fields: fields.length };
 }

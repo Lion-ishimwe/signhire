@@ -162,5 +162,55 @@ ok('the sender cancels', (await j(`/documents/${up3}/cancel`, { method: 'POST' }
 ok('a wrong link says so', (await j('/sign/' + 'a'.repeat(48))).status === 404 && (await j('/sign/short')).status === 404);
 ok('candidates cannot send documents', (await j('/documents', {}, C)).status === 403 && (await j(`/documents/${id}`, {}, C)).status === 403);
 
+// ---- a draft may be saved unfinished; sending needs every signer complete
+const up4 = (await j('/documents', { method: 'POST', body: { file: await pdf(1), file_name: 'Half.pdf' } }, A)).d.id;
+const half = await j(`/documents/${up4}`, { method: 'PUT', body: { signers: [{ name: '', email: '', role: 'Client', level: 1 }], fields: [{ signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.06 }] } }, A);
+ok('a draft is saved with a signer still to be named', half.status === 200 && half.d.signers === 1);
+const noName = await j(`/documents/${up4}/send`, { method: 'POST' }, A);
+ok('it cannot be sent until that signer has a name and email', noName.status === 400 && /Client/.test(noName.d.error), JSON.stringify(noName.d));
+await j(`/documents/${up4}`, { method: 'DELETE' }, A);
+
+// ---- templates: the same kind of document, sent again
+const tplMade = await j(`/documents/${id}/template`, { method: 'POST', body: { title: 'Employment contract (template)' } }, A);
+ok('a document is saved as a template', tplMade.status === 201 && tplMade.d.id > 0, JSON.stringify(tplMade.d));
+const tplId = tplMade.d.id;
+const tpl = (await j(`/documents/${tplId}`, {}, A)).d;
+ok('the template keeps roles and fields, not the people', tpl.is_template === true && tpl.signers.length === 2 && tpl.signers.every((s) => !s.email && s.role) && tpl.fields.length === 5, JSON.stringify(tpl.signers));
+const listT = (await j('/documents/templates', {}, A)).d;
+ok('it is listed under templates, not among the documents', listT.some((x) => x.id === tplId && x.signers === 2 && x.fields === 5) && !(await j('/documents', {}, A)).d.some((x) => x.id === tplId));
+ok('a template cannot be sent itself', (await j(`/documents/${tplId}/send`, { method: 'POST' }, A)).status === 409);
+ok('a template can be edited', (await j(`/documents/${tplId}`, { method: 'PUT', body: { title: 'Employment contract (template)', signers: [{ role: 'Employee', level: 1 }, { role: 'Employer', level: 2 }], fields: [box(0, 'signature', 0.5), box(1, 'signature', 0.7)] } }, A)).status === 200);
+const used = await j(`/documents/templates/${tplId}/use`, { method: 'POST', body: {} }, A);
+ok('using it starts a draft with the same roles and fields', used.status === 201 && used.d.signers === 2 && used.d.fields === 2, JSON.stringify(used.d));
+const fromT = (await j(`/documents/${used.d.id}`, {}, A)).d;
+ok('the draft waits for the names of the signers', fromT.status === 'draft' && fromT.is_template === false && fromT.signers.map((s) => s.role).join() === 'Employee,Employer' && fromT.fields.every((f) => f.page === 2), JSON.stringify(fromT.signers));
+// the same template on a longer PDF of the same kind: last-page fields follow the last page
+const longer = await j(`/documents/templates/${tplId}/use`, { method: 'POST', body: { file: await pdf(5), file_name: 'Contract for Olive.pdf' } }, A);
+const fromLong = (await j(`/documents/${longer.d.id}`, {}, A)).d;
+ok('with a new PDF, fields of the last page move to its last page', longer.status === 201 && fromLong.title === 'Contract for Olive' && fromLong.page_count === 5 && fromLong.fields.every((f) => f.page === 5), JSON.stringify(fromLong.fields.map((f) => f.page)));
+ok('an unknown template says so', (await j('/documents/templates/999999/use', { method: 'POST', body: {} }, A)).status === 404);
+ok('a template has no signing link', (await j(`/sign/${(await pool.query('SELECT token FROM sign_signers WHERE document_id = ? LIMIT 1', [tplId]))[0][0].token}`)).status === 404);
+
+// ---- correcting a signer after sending
+const names = [{ role: 'Employee', name: 'Wrong Person', email: `wrong-${Date.now()}@test.invalid`, level: 1 }, { role: 'Employer', name: 'Boss', email: `boss-${Date.now()}@test.invalid`, level: 2 }];
+await j(`/documents/${used.d.id}`, { method: 'PUT', body: { signers: names, fields: [box(0, 'signature', 0.5), box(1, 'signature', 0.7)] } }, A);
+ok('the document from the template is sent', (await j(`/documents/${used.d.id}/send`, { method: 'POST' }, A)).status === 200);
+const sentT = (await j(`/documents/${used.d.id}`, {}, A)).d;
+const [[oldTok]] = await pool.query('SELECT token FROM sign_signers WHERE id = ?', [sentT.signers[0].id]);
+const RIGHT = `right-${Date.now()}@test.invalid`;
+ok('a correction needs a valid email', (await j(`/documents/${used.d.id}/signers/${sentT.signers[0].id}`, { method: 'PUT', body: { name: 'Right Person', email: 'nope' } }, A)).status === 400);
+ok('the email of another signer is refused', (await j(`/documents/${used.d.id}/signers/${sentT.signers[0].id}`, { method: 'PUT', body: { name: 'Right Person', email: names[1].email } }, A)).status === 400);
+const fix = await j(`/documents/${used.d.id}/signers/${sentT.signers[0].id}`, { method: 'PUT', body: { name: 'Right Person', email: RIGHT } }, A);
+ok('the invited signer is corrected and invited again', fix.status === 200 && fix.d.invited === true, JSON.stringify(fix.d));
+const [[newInv]] = await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [RIGHT, '%please sign%']);
+ok('the new address gets the invitation and the old link stops working', newInv.n === 1 && (await j(`/sign/${oldTok.token}`)).status === 404);
+const [[newTok]] = await pool.query('SELECT token FROM sign_signers WHERE id = ?', [sentT.signers[0].id]);
+await j(`/sign/${newTok.token}/code`, { method: 'POST' });
+const sFix = (await j(`/sign/${newTok.token}/verify`, { method: 'POST', body: { code: await lastCode(RIGHT) } })).d?.session;
+ok('the corrected signer signs', (await j(`/sign/${newTok.token}/sign`, { method: 'POST', body: { consent: true, signature: png() } }, null, sFix)).status === 200);
+ok('someone who has signed can no longer be changed', (await j(`/documents/${used.d.id}/signers/${sentT.signers[0].id}`, { method: 'PUT', body: { name: 'X Y', email: `x-${Date.now()}@test.invalid` } }, A)).status === 409);
+ok('signers of a cancelled document cannot be corrected', (await j(`/documents/${up3}/signers/1`, { method: 'PUT', body: { name: 'A B', email: 'a@test.invalid' } }, A)).status === 409);
+ok('a template can be deleted; documents made from it stay', (await j(`/documents/${tplId}`, { method: 'DELETE' }, A)).status === 200 && (await j(`/documents/${used.d.id}`, {}, A)).status === 200);
+
 console.log(out.join('\n'));
 await pool.end();
