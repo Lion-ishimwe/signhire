@@ -2188,3 +2188,8 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 @media print { .saved-toast { display: none; } }
 /* dark theme: the quick-action tiles stay visible on the dark card */
 :root:not([data-theme='light']) .doc-action > span { background: var(--accent-soft); color: var(--accent); }
+
+/* Offers: text written into a document by the sender, and the offer card on a candidate */
+.sign-field.fixed { border-color: transparent; background: transparent; color: #06042E; font-weight: 600; justify-content: flex-start; cursor: default; animation: none; }
+.offer-card { background: var(--bg); margin-bottom: 10px; }
+.offer-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 0; margin-top: 10px; border-top: 1px solid var(--border); }

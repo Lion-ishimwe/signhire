@@ -8,6 +8,7 @@ import Icon from '../../components/icons.jsx'
 import { ApplicantModal } from './Careers.jsx'
 import { JobEditor, JobMenu, JOB_STATUS } from './Jobs.jsx'
 import { AttachmentsBrowser } from './Clients.jsx'
+import { OfferModal } from './Offers.jsx'
 
 // One position: its candidates on a kanban board (one column per pipeline
 // stage, drag a card or use its menu to move it), a summary and the files.
@@ -29,6 +30,7 @@ export default function PositionPage() {
   const [drop, setDrop] = useState(null) // { applicant, stage } awaiting a drop reason
   const [details, setDetails] = useState(null) // applicant id in the quick Details modal
   const [mail, setMail] = useState(null) // applicant in the email composer
+  const [offer, setOffer] = useState(null) // applicant an offer is being made to
   const confirm = useConfirm()
   const isAdmin = auth.user?.role === 'admin'
   // Moves whose request is still running (a move that creates an account takes a few
@@ -102,7 +104,7 @@ export default function PositionPage() {
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
-      {tab === 'candidates' && <Board stages={stages} onMove={move} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
+      {tab === 'candidates' && <Board stages={stages} onMove={move} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, offer: setOffer, rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
       {tab === 'summary' && (
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ marginTop: 0 }}>About the position</h2><button className="btn ghost sm" onClick={() => setEdit(true)}><Icon name="pencil" size={14} /> Edit</button></div>
@@ -119,6 +121,7 @@ export default function PositionPage() {
       )}
       {tab === 'attachments' && <PositionFiles job={job} setError={setError} />}
       {open && <ApplicantModal id={open} stages={stages} onClose={() => setOpen(null)} onChanged={load} onMoved={load} onDelete={isAdmin ? remove : null} setError={setError} />}
+      {offer && <OfferModal applicant={offer} jobTitle={job.title} onClose={() => setOffer(null)} />}
       {details && <DetailsModal id={details} onClose={() => setDetails(null)} onOpenFull={(a) => { setDetails(null); setOpen(a.id) }} onEmail={(a) => { setDetails(null); setMail(a) }} setError={setError} />}
       {mail && <EmailModal applicant={mail} jobTitle={job.title} onClose={() => setMail(null)} onSent={(r) => setInfo(r.delivered ? `Email sent to ${r.to}.` : `Email to ${r.to} saved in the outbox (sending is not configured on this server).`)} setError={setError} />}
       {edit && <JobEditor job={job} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); load() }} />}
@@ -198,6 +201,7 @@ function CardMenu({ c, stages, onMove, onOpen, actions }) {
           <button onClick={() => { setOpen(false); actions.email(c) }}><Icon name="mail" size={14} /> Send email</button>
           <button onClick={() => { setOpen(false); actions.rescreen(c) }} disabled={c.ai_status === 'pending'}><Icon name="sparkles" size={14} /> {c.ai_status === 'pending' ? 'Evaluating…' : c.ai_score != null ? 'Re-evaluate with AI' : 'Evaluate with AI'}</button>
           <button onClick={() => { setOpen(false); onOpen() }}><Icon name="external-link" size={14} /> Full profile</button>
+          {!['hired', 'rejected'].includes(actions.stageOf(c)?.kind) && <button onClick={() => { setOpen(false); actions.offer(c) }}><Icon name="file-text" size={14} /> Make offer</button>}
           <div className="sep" />
           <button onClick={() => setMoving((m) => !m)} aria-expanded={moving}><Icon name="arrow-right" size={14} /> Move to <span style={{ marginLeft: 'auto', display: 'inline-flex', transform: moving ? 'rotate(180deg)' : 'none' }}><Icon name="chevron-down" size={14} /></span></button>
           {moving && stages.filter((s) => s.id !== c.stage_id && s.kind !== 'rejected').map((s) => <button key={s.id} className="sub" onClick={() => { setOpen(false); onMove(c, s) }}>{s.name}</button>)}

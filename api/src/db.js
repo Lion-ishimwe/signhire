@@ -1224,6 +1224,26 @@ export async function initSchema() {
     'ALTER TABLE sign_signers ADD COLUMN role VARCHAR(80) NULL',
     // Notification choices of each person (Settings -> Notifications): only what differs from the defaults
     'ALTER TABLE users ADD COLUMN notify_prefs JSON NULL',
+    // Offers: a text field of a document can be filled in by the sender (candidate name, position, salary, start date)
+    'ALTER TABLE sign_fields ADD COLUMN fill VARCHAR(20) NULL',
+    `CREATE TABLE IF NOT EXISTS offers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      applicant_id INT NOT NULL,
+      job_id INT NULL,
+      document_id INT NOT NULL,
+      template_id INT NULL,
+      salary VARCHAR(120) NULL,
+      start_date DATE NULL,
+      created_by INT NULL,
+      created_by_name VARCHAR(190) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_offer_document (document_id),
+      INDEX idx_offer_applicant (applicant_id),
+      INDEX idx_offer_job (job_id),
+      FOREIGN KEY (applicant_id) REFERENCES applicants(id) ON DELETE CASCADE,
+      FOREIGN KEY (document_id) REFERENCES sign_documents(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

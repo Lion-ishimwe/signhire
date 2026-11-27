@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { api, auth } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
@@ -13,6 +13,8 @@ import { DOC_STATUS } from './Documents.jsx'
 const API = import.meta.env.VITE_API_URL || ''
 export const SIGNER_COLORS = ['#0055FF', '#0AA77D', '#B45BD6', '#D9860B', '#D6457A', '#0E8FB0', '#6B7699', '#8A6D3B']
 const TYPES = ['signature', 'initials', 'name', 'date', 'text']
+// what a text field can be filled in with by the sender (offers write these for you)
+const FILLS = ['candidate_name', 'position', 'salary', 'start_date']
 const TYPE_ICON = { signature: 'edit', initials: 'award', name: 'guest', date: 'calendar', text: 'file-text' }
 // default size of a new field, as a fraction of the page
 const SIZE = { signature: [0.26, 0.06], initials: [0.1, 0.05], name: [0.24, 0.032], date: [0.16, 0.032], text: [0.26, 0.032] }
@@ -82,7 +84,7 @@ export default function DocumentEditor() {
     const mine = self && d.status === 'draft' && !d.is_template && list.length === 0
     if (mine) list = [{ key: nextKey++, name: auth.user?.name || '', email: auth.user?.email || '', role: '', level: 1 }]
     setSigners(list)
-    setFields(d.fields.map((f) => ({ key: nextKey++, signer: list.findIndex((s) => s.id === f.signer_id), type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label || '' })))
+    setFields(d.fields.map((f) => ({ key: nextKey++, signer: list.findIndex((s) => s.id === f.signer_id), type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label || '', fill: f.fill || null, value: f.value || '' })))
     setDirty(mine)
   }).catch((e) => setError(e.message))
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -148,7 +150,7 @@ export default function DocumentEditor() {
 
   const when = (d) => (d ? new Date(d).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
   const levels = [...new Set(doc.signers.map((s) => s.level))].sort((a, b) => a - b)
-  const fieldLabel = (f) => { const who = signers[f.signer]?.name?.split(' ')[0] || signers[f.signer]?.role; return `${t(`doc_f_${f.type}`)}${who ? ` · ${who}` : ''}` }
+  const fieldLabel = (f) => { if (f.fill) return f.value || t(`doc_fill_${f.fill}`); const who = signers[f.signer]?.name?.split(' ')[0] || signers[f.signer]?.role; return `${t(`doc_f_${f.type}`)}${who ? ` · ${who}` : ''}` }
 
   return (
     <div className="doc-editor">
@@ -157,6 +159,7 @@ export default function DocumentEditor() {
           <button className="btn ghost sm" onClick={() => navigate(isTpl ? '/documents?view=templates' : '/documents')}>← {isTpl ? t('doc_templates') : t('documents')}</button>
           <h1 style={{ marginTop: 6 }}>{draft ? (title || t('doc_untitled')) : doc.title} <span className={`badge ${isTpl ? 'blue' : DOC_STATUS[doc.status]}`} style={{ verticalAlign: 'middle' }}>{isTpl ? t('doc_template') : t(`doc_st_${doc.status}`)}</span></h1>
           <div className="small dim">{doc.file_name} · {t('doc_pages').replace('{n}', doc.page_count)}</div>
+          {doc.offer && <div className="small" style={{ marginTop: 4 }}><Icon name="briefcase" size={13} /> {t('doc_offer_for')} <Link to={doc.offer.job_id ? `/careers/positions/${doc.offer.job_id}` : '/careers'}>{doc.offer.applicant_name}{doc.offer.job_title ? ` · ${doc.offer.job_title}` : ''}</Link></div>}
         </div>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {isTpl && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : t('doc_tpl_save')}</button>}
@@ -237,8 +240,16 @@ export default function DocumentEditor() {
                         <select value={selected.signer} onChange={(e) => patchField(selected.key, { signer: Number(e.target.value) })} aria-label={t('doc_signers')}>
                           {signers.map((s, i) => <option key={s.key} value={i}>{s.name || s.role || t('doc_signer_n').replace('{n}', i + 1)}</option>)}
                         </select>
-                        {selected.type === 'text' && <input value={selected.label} maxLength={80} placeholder={t('doc_field_label')} onChange={(e) => patchField(selected.key, { label: e.target.value })} />}
-                        {(selected.type === 'text' || selected.type === 'initials') && (
+                        {selected.type === 'text' && (
+                          <select value={selected.fill || ''} aria-label={t('doc_fill_label')} onChange={(e) => patchField(selected.key, { fill: e.target.value || null })}>
+                            <option value="">{t('doc_fill_signer')}</option>
+                            {FILLS.map((k) => <option key={k} value={k}>{t('doc_fill_us')}: {t(`doc_fill_${k}`)}</option>)}
+                          </select>
+                        )}
+                        {selected.type === 'text' && !selected.fill && <input value={selected.label} maxLength={80} placeholder={t('doc_field_label')} onChange={(e) => patchField(selected.key, { label: e.target.value })} />}
+                        {selected.type === 'text' && selected.fill && !isTpl && <input value={selected.value} maxLength={300} placeholder={t(`doc_fill_${selected.fill}`)} aria-label={t(`doc_fill_${selected.fill}`)} onChange={(e) => patchField(selected.key, { value: e.target.value })} />}
+                        {selected.type === 'text' && selected.fill && <div className="small dim">{t(isTpl ? 'doc_fill_hint_tpl' : 'doc_fill_hint')}</div>}
+                        {((selected.type === 'text' && !selected.fill) || selected.type === 'initials') && (
                           <label className="doc-check"><input type="checkbox" checked={selected.required} onChange={(e) => patchField(selected.key, { required: e.target.checked })} /> {t('doc_required')}</label>
                         )}
                       </div>

@@ -133,7 +133,7 @@ export default function SignPage() {
 
   const headers = useMemo(() => ({ 'X-Sign-Session': session }), [session])
   const mine = content ? content.fields.filter((f) => f.mine) : []
-  const done = (f) => (f.type === 'signature' ? !!signature : f.type === 'initials' ? !!initials : f.type === 'text' ? !!String(values[f.id] || '').trim() : true)
+  const done = (f) => f.locked || (f.type === 'signature' ? !!signature : f.type === 'initials' ? !!initials : f.type === 'text' ? !!String(values[f.id] || '').trim() : true)
   const missing = mine.filter((f) => f.required && !done(f))
   const total = mine.filter((f) => f.type !== 'name' && f.type !== 'date').length
   const filled = mine.filter((f) => f.type !== 'name' && f.type !== 'date' && done(f)).length
@@ -223,6 +223,7 @@ export default function SignPage() {
             renderLayer={(page) => content.fields.filter((f) => f.page === page).map((f) => {
               const box = { left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`, '--c': colorOf(f.signer_id) }
               const other = content.signers.find((s) => s.id === f.signer_id)
+              if (f.locked) return <div key={f.id} className="sign-field fixed" style={box}><span>{f.value}</span></div>
               if (!f.mine || st !== 'ready') {
                 const signed = other?.status === 'signed'
                 return <div key={f.id} className={`sign-field other${signed ? ' done' : ''}`} style={box}><span>{signed ? <><Icon name="check" size={11} /> {other.name}</> : (f.mine ? t(`doc_f_${f.type}`) : other?.name)}</span></div>

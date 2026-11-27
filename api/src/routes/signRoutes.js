@@ -124,7 +124,7 @@ router.get('/:token/content', async (req, res) => {
   if (!x || !needSession(req, res, x.s)) return;
   const { s, doc } = x;
   const [signers] = await pool.query('SELECT * FROM sign_signers WHERE document_id = ? ORDER BY level, id', [doc.id]);
-  const [fields] = await pool.query('SELECT id, signer_id, type, page, x, y, w, h, required, label, value FROM sign_fields WHERE document_id = ? ORDER BY page, y, x', [doc.id]);
+  const [fields] = await pool.query('SELECT id, signer_id, type, page, x, y, w, h, required, label, value, fill FROM sign_fields WHERE document_id = ? ORDER BY page, y, x', [doc.id]);
   if (!s.viewed_at) {
     await pool.query('UPDATE sign_signers SET viewed_at = NOW() WHERE id = ?', [s.id]);
     logEvent(doc.id, 'viewed', { signerId: s.id, detail: `${s.name} opened the document`, ip: clientIp(req) });
@@ -138,6 +138,8 @@ router.get('/:token/content', async (req, res) => {
     fields: fields.map((f) => ({
       id: f.id, mine: f.signer_id === s.id, signer_id: f.signer_id, type: f.type, page: f.page,
       x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h), required: !!f.required, label: f.label,
+      // filled in by the sender: shown to every signer as part of the document, nobody types in it
+      ...(f.fill && f.value ? { locked: true, value: f.value } : {}),
     })),
   });
 });
@@ -171,7 +173,7 @@ router.post('/:token/sign', limiter, async (req, res) => {
     return res.status(409).json({ error: state === 'waiting' ? 'It is not your turn to sign yet' : state === 'signed' ? 'You have already signed this document' : 'This document can no longer be signed' });
   }
   if (req.body?.consent !== true) return res.status(400).json({ error: 'Please confirm that you agree to sign electronically' });
-  const [fields] = await pool.query('SELECT id, type, required FROM sign_fields WHERE document_id = ? AND signer_id = ?', [doc.id, s.id]);
+  const [fields] = await pool.query('SELECT id, type, required, fill, value FROM sign_fields WHERE document_id = ? AND signer_id = ?', [doc.id, s.id]);
   const signature = req.body?.signature, initials = req.body?.initials;
   // The signer may move and resize their own signature and initials on the page
   // (never to another page, never someone else's field). Values are fractions of the page.
@@ -190,7 +192,7 @@ router.post('/:token/sign', limiter, async (req, res) => {
   if (needsInitials && !isPng(initials)) return res.status(400).json({ error: 'Please add your initials' });
   const values = req.body?.values && typeof req.body.values === 'object' ? req.body.values : {};
   const texts = [];
-  for (const f of fields.filter((f) => f.type === 'text')) {
+  for (const f of fields.filter((f) => f.type === 'text' && !(f.fill && f.value))) {
     const v = String(values[f.id] ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300);
     if (f.required && !v) return res.status(400).json({ error: 'Please fill in every required field' });
     texts.push([f.id, v]);

@@ -11,9 +11,10 @@ import { sendMail } from '../mailer.js';
 import { decodeFile, sniffDoc, uploadPath, deleteUpload } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
 import {
-  MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, moduleEnabled, canSend, newToken, signLink, clientIp,
+  MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, FILLS, moduleEnabled, canSend, newToken, signLink, clientIp,
   logEvent, inviteLevel, publicSigner, createDraft, copyLayout, safeName,
 } from '../documents/core.js';
+import { offerSent, offerOfDocument } from '../careers/offers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -151,13 +152,14 @@ router.get('/:id', sender, async (req, res) => {
   const doc = await loadDoc(req, res);
   if (!doc) return;
   const [signers] = await pool.query('SELECT * FROM sign_signers WHERE document_id = ? ORDER BY level, id', [doc.id]);
-  const [fields] = await pool.query('SELECT id, signer_id, type, page, x, y, w, h, required, label FROM sign_fields WHERE document_id = ? ORDER BY page, y', [doc.id]);
+  const [fields] = await pool.query('SELECT id, signer_id, type, page, x, y, w, h, required, label, fill, value FROM sign_fields WHERE document_id = ? ORDER BY page, y', [doc.id]);
   const [events] = await pool.query('SELECT kind, detail, actor, created_at FROM sign_events WHERE document_id = ? ORDER BY id DESC LIMIT 100', [doc.id]);
   res.json({
     id: doc.id, title: doc.title, message: doc.message, status: doc.status, is_template: !!doc.is_template, current_level: doc.current_level, page_count: doc.page_count,
     file_name: doc.file_name, created_by_name: doc.created_by_name, created_at: doc.created_at, sent_at: doc.sent_at, completed_at: doc.completed_at,
     signers: signers.map(publicSigner),
-    fields: fields.map((f) => ({ ...f, x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h), required: !!f.required })),
+    fields: fields.map((f) => ({ ...f, x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h), required: !!f.required, value: f.fill ? f.value : undefined })),
+    offer: doc.is_template ? null : await offerOfDocument(doc.id),
     events,
   });
 });
@@ -184,7 +186,10 @@ router.put('/:id', sender, async (req, res) => {
     const who = parseInt(f?.signer, 10), page = parseInt(f?.page, 10);
     const x = frac(f?.x), y = frac(f?.y), w = frac(f?.w), h = frac(f?.h);
     if (!FIELD_TYPES.includes(f?.type) || !signers[who] || !(page >= 1 && page <= doc.page_count) || [x, y, w, h].includes(null) || w < 0.01 || h < 0.005) continue;
-    fields.push({ signer: who, type: f.type, page, x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y), required: f.required === false ? 0 : 1, label: str(f?.label, 80) || null });
+    // a text field filled in by the sender keeps what was written into it
+    const fill = f.type === 'text' && FILLS.includes(f?.fill) ? f.fill : null;
+    fields.push({ signer: who, type: f.type, page, x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y), required: f.required === false ? 0 : 1, label: str(f?.label, 80) || null,
+      fill, value: fill && !doc.is_template ? str(f?.value, 300) || null : null });
   }
 
   const conn = await pool.getConnection();
@@ -199,8 +204,8 @@ router.put('/:id', sender, async (req, res) => {
       ids.push(r.insertId);
     }
     for (const f of fields) {
-      await conn.query('INSERT INTO sign_fields (document_id, signer_id, type, page, x, y, w, h, required, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [doc.id, ids[f.signer], f.type, f.page, f.x, f.y, f.w, f.h, f.required, f.label]);
+      await conn.query('INSERT INTO sign_fields (document_id, signer_id, type, page, x, y, w, h, required, label, fill, value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [doc.id, ids[f.signer], f.type, f.page, f.x, f.y, f.w, f.h, f.required, f.label, f.fill, f.value]);
     }
     await conn.commit();
   } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
@@ -228,6 +233,9 @@ router.post('/:id/send', sender, async (req, res) => {
   logEvent(doc.id, 'sent', { detail: `Sent to ${signers.length} signer(s)`, actor: req.user.name || req.user.email, ip: clientIp(req) });
   const [[fresh]] = await pool.query('SELECT * FROM sign_documents WHERE id = ?', [doc.id]);
   await inviteLevel(fresh);
+  // an offer: the applicant moves to the Offer stage
+  const moved = await offerSent(fresh, req.user).catch((e) => { console.error('offer stage not updated:', e.message); return null; });
+  if (moved) logEvent(doc.id, 'offer', { detail: `The candidate was moved to "${moved.stage.name}"`, actor: req.user.name || req.user.email });
   audit(req.user, 'document_sent', `Document "${doc.title}" sent for signature to ${signers.length} signer(s)`);
   res.json({ ok: true });
 });

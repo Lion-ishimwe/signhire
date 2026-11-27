@@ -17,6 +17,10 @@ export const MAX_PDF_BYTES = 5 * 1024 * 1024;
 export const MAX_SIGNERS = 20;
 export const MAX_FIELDS = 200;
 export const FIELD_TYPES = ['signature', 'initials', 'name', 'date', 'text'];
+// A text field may be filled in by the sender instead of the signer. When a
+// document is prepared as an offer these are written for the sender (see
+// careers/offers.js); the signer sees the text and cannot change it.
+export const FILLS = ['candidate_name', 'position', 'salary', 'start_date'];
 
 export async function moduleEnabled(companyId) {
   if (!companyId) return false;
@@ -160,8 +164,8 @@ export async function copyLayout(sourceId, target, { keepPeople = true } = {}) {
   }
   for (const f of fields) {
     const page = f.page === src.page_count ? target.page_count : Math.min(f.page, target.page_count);
-    await pool.query('INSERT INTO sign_fields (document_id, signer_id, type, page, x, y, w, h, required, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [target.id, map.get(f.signer_id), f.type, page, f.x, f.y, f.w, f.h, f.required, f.label]);
+    await pool.query('INSERT INTO sign_fields (document_id, signer_id, type, page, x, y, w, h, required, label, fill) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [target.id, map.get(f.signer_id), f.type, page, f.x, f.y, f.w, f.h, f.required, f.label, f.fill || null]);
   }
   return { signers: signers.length, fields: fields.length };
 }

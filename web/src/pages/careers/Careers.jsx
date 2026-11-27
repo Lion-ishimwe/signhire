@@ -7,6 +7,7 @@ import Icon from '../../components/icons.jsx'
 import { JobsTab } from './Jobs.jsx'
 import { ClientsTab } from './Clients.jsx'
 import { DropReason } from './Position.jsx'
+import { OffersCard, OfferModal } from './Offers.jsx'
 
 // Careers (add-on): the two public pages, the positions and the applicants.
 const APP_STATUS = { new: ['blue', 'New'], shortlisted: ['amber', 'Shortlisted'], rejected: ['red', 'Rejected'], hired: ['green', 'Hired'] }
@@ -293,6 +294,7 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
   const [mail, setMail] = useState(false)
   const [consider, setConsider] = useState(false)
   const [share, setShare] = useState(false) // talent pool: share files with a client's guests
+  const [offer, setOffer] = useState(false)
   const [info, setInfo] = useState('')
   const reload = () => api(`/careers/applicants/${id}`).then((x) => { setA(x); setNote(x.note || '') }).catch((e) => setError(e.message))
   useEffect(() => { reload() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -348,6 +350,8 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
           <span className="small dim"><Icon name="paperclip" size={13} /> {a.cv_name}{a.files?.length ? ` + ${a.files.length} file${a.files.length === 1 ? '' : 's'}` : ''} · actions in the ⋮ menu</span>
         </div>
         {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
+        {!isTalent && <OffersCard applicantId={a.id} canOffer={!['hired', 'rejected'].includes(a.stage_kind)} onMake={() => setOffer(true)} />}
+        {offer && <OfferModal applicant={a} jobTitle={a.job_title} onClose={() => setOffer(false)} />}
         <div style={{ marginBottom: 10 }}><AiReview a={a} onChanged={() => { reload(); onChanged() }} setError={setError} /></div>
         {isTalent && a.positions?.length > 0 && (
           <div className="card" style={{ background: 'var(--bg)', marginBottom: 10 }}>
