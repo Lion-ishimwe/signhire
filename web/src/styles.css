@@ -2129,3 +2129,8 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .sigpad-drop-hint { display: grid; justify-items: center; gap: 6px; padding: 0 20px; text-align: center; }
 .sigpad-drop-hint strong { color: #06042E; font-size: 14.5px; }
 .sigpad-drop-hint small { font-size: 12.5px; color: #7A84A3; }
+
+/* the signer's own signature: drag to move, pull the corner to resize */
+.sign-field.mine.adjustable { cursor: move; touch-action: none; overflow: visible; border-style: dashed; }
+.sign-field.mine.adjustable img { pointer-events: none; user-select: none; }
+.sign-grip { position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: 50%; background: var(--c, #0055FF); border: 2px solid #fff; cursor: nwse-resize; touch-action: none; padding: 0; box-shadow: 0 1px 4px rgba(6, 4, 46, 0.3); }

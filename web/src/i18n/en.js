@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    sign_adjust_hint: "Drag your signature to adjust its position, or pull its corner to change its size.",
     sig_upload: "Upload",
     sig_upload_choose: "Choose a picture of your signature",
     sig_upload_hint: "PNG or JPG. Dark ink on white paper works best: the paper is removed.",

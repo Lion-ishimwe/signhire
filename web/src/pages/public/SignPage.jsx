@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { auth, homeFor } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
@@ -27,6 +27,41 @@ async function call(token, path = '', { method = 'GET', body, session, bearer } 
   try { d = await r.json() } catch { /* no body */ }
   if (!r.ok) throw Object.assign(new Error(d?.error || `Request failed (${r.status})`), { status: r.status })
   return d
+}
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+
+// The signer's own signature or initials on the page. Before signing it is a
+// button that opens the pad; once filled it can be dragged to adjust its place
+// and resized from the corner. A plain click still opens the pad to change it.
+function SignBox({ f, box, img, color, label, onOpen, onChange }) {
+  const start = useRef(null)
+  const drag = (mode) => (e) => {
+    if (!img) return
+    e.stopPropagation()
+    const layer = e.currentTarget.closest('.pdf-layer').getBoundingClientRect()
+    start.current = { mode, px: e.clientX, py: e.clientY, b: { ...box }, lw: layer.width, lh: layer.height, moved: false }
+    const move = (ev) => {
+      const st = start.current
+      const dx = (ev.clientX - st.px) / st.lw, dy = (ev.clientY - st.py) / st.lh
+      if (!st.moved && Math.hypot(ev.clientX - st.px, ev.clientY - st.py) < 4) return
+      st.moved = true
+      if (st.mode === 'move') onChange({ ...st.b, x: clamp(st.b.x + dx, 0, 1 - st.b.w), y: clamp(st.b.y + dy, 0, 1 - st.b.h) })
+      else onChange({ ...st.b, w: clamp(st.b.w + dx, 0.04, Math.min(0.9, 1 - st.b.x)), h: clamp(st.b.h + dy, 0.015, Math.min(0.4, 1 - st.b.y)) })
+    }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  // a drag must not also count as a click
+  const click = () => { if (start.current?.moved) { start.current.moved = false; return } onOpen() }
+  return (
+    <div data-field={f.id} role="button" tabIndex={0} className={`sign-field mine${img ? ' done adjustable' : ''}`}
+      style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%`, '--c': color }}
+      onPointerDown={drag('move')} onClick={click} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}>
+      {img ? <img src={img} alt={label} draggable={false} /> : <span><Icon name="edit" size={12} /> {label}</span>}
+      {img && <span className="sign-grip" onPointerDown={drag('size')} onClick={(e) => e.stopPropagation()} />}
+    </div>
+  )
 }
 
 function Shell({ info, children, wide }) {
@@ -62,6 +97,7 @@ export default function SignPage() {
   const [signature, setSignature] = useState('')
   const [initials, setInitials] = useState('')
   const [values, setValues] = useState({})
+  const [boxes, setBoxes] = useState({}) // where the signer moved or resized their own signature fields
   const [pad, setPad] = useState(null) // 'signature' | 'initials'
   const [consent, setConsent] = useState(false)
   const [declining, setDeclining] = useState(false)
@@ -103,7 +139,7 @@ export default function SignPage() {
   const filled = mine.filter((f) => f.type !== 'name' && f.type !== 'date' && done(f)).length
 
   const finish = () => run('sign', async () => {
-    await call(token, '/sign', { method: 'POST', session, body: { consent: true, signature, initials: initials || undefined, values } })
+    await call(token, '/sign', { method: 'POST', session, body: { consent: true, signature, initials: initials || undefined, values, boxes } })
     await loadContent(session)
     setInfo(await call(token, '', { session }))
   })
@@ -194,9 +230,9 @@ export default function SignPage() {
               if (f.type === 'signature' || f.type === 'initials') {
                 const img = f.type === 'signature' ? signature : initials
                 return (
-                  <button key={f.id} type="button" data-field={f.id} className={`sign-field mine${img ? ' done' : ''}`} style={box} onClick={() => setPad(f.type)}>
-                    {img ? <img src={img} alt={t(`doc_f_${f.type}`)} /> : <span><Icon name="edit" size={12} /> {f.type === 'signature' ? t('sign_here') : t('sign_initial_here')}</span>}
-                  </button>
+                  <SignBox key={f.id} f={f} img={img} color={colorOf(f.signer_id)} box={boxes[f.id] || { x: f.x, y: f.y, w: f.w, h: f.h }}
+                    label={img ? t(`doc_f_${f.type}`) : f.type === 'signature' ? t('sign_here') : t('sign_initial_here')}
+                    onOpen={() => setPad(f.type)} onChange={(b) => setBoxes((all) => ({ ...all, [f.id]: b }))} />
                 )
               }
               if (f.type === 'text') {
@@ -228,6 +264,7 @@ export default function SignPage() {
                 <div className="dash-track"><div style={{ width: `${total ? (filled / total) * 100 : 100}%` }} /></div><span>{filled}/{total}</span>
               </div>
               {missing.length > 0 && <button type="button" className="btn ghost sign-wide" onClick={jump}><Icon name="arrow-down" size={15} /> {t('sign_next_field')}</button>}
+              {(signature || initials) && <div className="small dim" style={{ marginTop: 10 }}>{t('sign_adjust_hint')}</div>}
               <label className="doc-check" style={{ margin: '12px 0' }}>
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                 <span>{t('sign_consent')}</span>

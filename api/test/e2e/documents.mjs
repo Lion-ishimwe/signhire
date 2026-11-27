@@ -212,5 +212,26 @@ ok('someone who has signed can no longer be changed', (await j(`/documents/${use
 ok('signers of a cancelled document cannot be corrected', (await j(`/documents/${up3}/signers/1`, { method: 'PUT', body: { name: 'A B', email: 'a@test.invalid' } }, A)).status === 409);
 ok('a template can be deleted; documents made from it stay', (await j(`/documents/${tplId}`, { method: 'DELETE' }, A)).status === 200 && (await j(`/documents/${used.d.id}`, {}, A)).status === 200);
 
+// ---- a signer may move and resize their own signature, nobody else's field
+const up5 = (await j('/documents', { method: 'POST', body: { file: await pdf(1), file_name: 'Adjust.pdf' } }, A)).d.id;
+const pair = [{ name: 'Mover', email: `mover-${Date.now()}@test.invalid`, level: 1 }, { name: 'Other', email: `other-${Date.now()}@test.invalid`, level: 1 }];
+await j(`/documents/${up5}`, { method: 'PUT', body: { signers: pair, fields: [{ signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.06 }, { signer: 0, type: 'date', page: 1, x: 0.5, y: 0.2, w: 0.2, h: 0.03 }, { signer: 1, type: 'signature', page: 1, x: 0.1, y: 0.5, w: 0.3, h: 0.06 }] } }, A);
+await j(`/documents/${up5}/send`, { method: 'POST' }, A);
+const [mv] = await pool.query('SELECT s.token, s.email, s.id FROM sign_signers s WHERE s.document_id = ? ORDER BY s.id', [up5]);
+await j(`/sign/${mv[0].token}/code`, { method: 'POST' });
+const sMv = (await j(`/sign/${mv[0].token}/verify`, { method: 'POST', body: { code: await lastCode(mv[0].email) } })).d?.session;
+const fMv = (await j(`/sign/${mv[0].token}/content`, {}, null, sMv)).d.fields;
+const own = fMv.find((f) => f.mine && f.type === 'signature'), ownDate = fMv.find((f) => f.mine && f.type === 'date'), theirs = fMv.find((f) => !f.mine);
+await j(`/sign/${mv[0].token}/sign`, { method: 'POST', body: { consent: true, signature: png(), boxes: { [own.id]: { x: 0.4, y: 0.3, w: 0.45, h: 0.09 }, [ownDate.id]: { x: 0, y: 0, w: 0.5, h: 0.2 }, [theirs.id]: { x: 0, y: 0, w: 0.5, h: 0.2 }, 999999: { x: 0, y: 0, w: 1, h: 1 } } } }, null, sMv);
+const [after] = await pool.query('SELECT id, x, y, w, h FROM sign_fields WHERE document_id = ?', [up5]);
+const at = (fid) => { const r = after.find((x) => x.id === fid); return [Number(r.x), Number(r.y), Number(r.w), Number(r.h)].join(); };
+ok('their signature takes the place and size they chose', at(own.id) === '0.4,0.3,0.45,0.09', at(own.id));
+ok('other kinds of field and other signers\' fields do not move', at(ownDate.id) === '0.5,0.2,0.2,0.03' && at(theirs.id) === '0.1,0.5,0.3,0.06', `${at(ownDate.id)} / ${at(theirs.id)}`);
+await j(`/sign/${mv[1].token}/code`, { method: 'POST' });
+const sOt = (await j(`/sign/${mv[1].token}/verify`, { method: 'POST', body: { code: await lastCode(mv[1].email) } })).d?.session;
+const big = await j(`/sign/${mv[1].token}/sign`, { method: 'POST', body: { consent: true, signature: png(), boxes: { [theirs.id]: { x: 0.9, y: 0.95, w: 5, h: 5 } } } }, null, sOt);
+const [[kept]] = await pool.query('SELECT x, y, w, h FROM sign_fields WHERE id = ?', [theirs.id]);
+ok('a signature cannot be pushed off the page or made huge', big.d?.completed === true && Number(kept.x) + Number(kept.w) <= 1.0001 && Number(kept.y) + Number(kept.h) <= 1.0001 && Number(kept.w) <= 0.9 && Number(kept.h) <= 0.4, JSON.stringify(kept));
+
 console.log(out.join('\n'));
 await pool.end();

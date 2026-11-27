@@ -172,6 +172,18 @@ router.post('/:token/sign', limiter, async (req, res) => {
   if (req.body?.consent !== true) return res.status(400).json({ error: 'Please confirm that you agree to sign electronically' });
   const [fields] = await pool.query('SELECT id, type, required FROM sign_fields WHERE document_id = ? AND signer_id = ?', [doc.id, s.id]);
   const signature = req.body?.signature, initials = req.body?.initials;
+  // The signer may move and resize their own signature and initials on the page
+  // (never to another page, never someone else's field). Values are fractions of the page.
+  const moved = [];
+  const boxes = req.body?.boxes && typeof req.body.boxes === 'object' ? req.body.boxes : {};
+  for (const f of fields.filter((f) => f.type === 'signature' || f.type === 'initials')) {
+    const b = boxes[f.id];
+    if (!b) continue;
+    const n = ['x', 'y', 'w', 'h'].map((k) => Number(b[k]));
+    if (n.some((v) => !Number.isFinite(v))) continue;
+    const w = Math.min(0.9, Math.max(0.04, n[2])), h = Math.min(0.4, Math.max(0.015, n[3]));
+    moved.push([Math.min(1 - w, Math.max(0, n[0])), Math.min(1 - h, Math.max(0, n[1])), w, h, f.id]);
+  }
   if (!isPng(signature)) return res.status(400).json({ error: 'Please add your signature' });
   const needsInitials = fields.some((f) => f.type === 'initials' && f.required);
   if (needsInitials && !isPng(initials)) return res.status(400).json({ error: 'Please add your initials' });
@@ -189,6 +201,7 @@ router.post('/:token/sign', limiter, async (req, res) => {
     [signature, isPng(initials) ? initials : null, clientIp(req), String(req.headers['user-agent'] || '').slice(0, 255), s.id]);
   if (!r.affectedRows) return res.status(409).json({ error: 'You have already signed this document' });
   for (const [id, v] of texts) await pool.query('UPDATE sign_fields SET value = ? WHERE id = ?', [v || null, id]);
+  for (const m of moved) await pool.query('UPDATE sign_fields SET x = ?, y = ?, w = ?, h = ? WHERE id = ?', m);
   logEvent(doc.id, 'signed', { signerId: s.id, detail: `${s.name} signed (level ${s.level})`, actor: s.name, ip: clientIp(req) });
   const after = await advance(doc.id);
   res.json({ ok: true, completed: after?.status === 'completed' });
