@@ -2137,3 +2137,8 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 
 /* three-dots menu on a document page: same height as the buttons beside it */
 .doc-kebab { height: 40px; width: 40px; padding: 0; border-radius: var(--radius-sm); background: var(--surface); font-size: 20px; display: grid; place-items: center; }
+
+/* the last step of a draft: send (or continue to sign) at the bottom of the panel */
+.doc-finish { display: grid; }
+.doc-finish-main { width: 100%; justify-content: center; padding-top: 11px; padding-bottom: 11px; }
+.doc-finish-main + .doc-finish-main { margin-top: 8px; }

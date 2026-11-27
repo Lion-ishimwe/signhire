@@ -13,6 +13,8 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    doc_finish_hint: "When every signer has a name, an email and a signature field, send it. The first signers are emailed straight away.",
+    doc_finish_self_hint: "When your fields are placed, continue to read and sign the document.",
     doc_download_original_full: "Download original PDF",
     sign_adjust_hint: "Drag your signature to adjust its position, or pull its corner to change its size.",
     sig_upload: "Upload",

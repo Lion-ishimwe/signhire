@@ -159,8 +159,7 @@ export default function DocumentEditor() {
           <div className="small dim">{doc.file_name} · {t('doc_pages').replace('{n}', doc.page_count)}</div>
         </div>
         <div className="row" style={{ flexWrap: 'wrap' }}>
-          {draft && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : isTpl ? t('doc_tpl_save') : t('doc_save')}</button>}
-          {draft && !isTpl && <button className="btn" disabled={!!busy} onClick={send}><Icon name={self ? 'edit' : 'send'} size={15} /> {self ? t('doc_continue_sign') : t('doc_send')}</button>}
+          {isTpl && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : t('doc_tpl_save')}</button>}
           {isTpl && <button className="btn" disabled={!!busy} onClick={() => act('use', async () => { if (dirty && !(await save(true))) return; const r = await api.post(`/documents/templates/${id}/use`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={15} /> {t('doc_tpl_use')}</button>}
           {/* everything that is not the main action sits in the three-dots menu */}
           <div className="kebab-wrap" ref={menuRef}>
@@ -247,6 +246,17 @@ export default function DocumentEditor() {
                   </>
                 )}
               </div>
+
+              {!isTpl && (
+                <div className="card doc-finish">
+                  <h2 className="dash-card-title">3. {self ? t('doc_continue_sign') : t('doc_send')}</h2>
+                  <div className="small dim" style={{ marginBottom: 12 }}>{self ? t('doc_finish_self_hint') : t('doc_finish_hint')}</div>
+                  <button className="btn doc-finish-main" disabled={!!busy} onClick={send}>
+                    <Icon name={self ? 'edit' : 'send'} size={15} /> {busy === 'send' ? '…' : self ? t('doc_continue_sign') : t('doc_send')}
+                  </button>
+                  <button className="btn ghost doc-finish-main" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : t('doc_save')}</button>
+                </div>
+              )}
             </>
           ) : (
             <>
