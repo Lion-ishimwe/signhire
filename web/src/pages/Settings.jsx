@@ -8,24 +8,35 @@ import EndMessageTab from './settings/EndMessageTab.jsx'
 import AppealsTab from './settings/AppealsTab.jsx'
 import AccessTab from './settings/AccessTab.jsx'
 import CareerTab from './settings/CareerTab.jsx'
+import Icon from '../components/icons.jsx'
 
 export default function Settings() {
   const user = auth.user
   const { t, setLang } = useI18n()
   const canManageUsers = ['admin', 'superadmin', 'assessor'].includes(user.role)
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const isAdmin = user.role === 'admin'
   const isStaff = ['admin', 'assessor'].includes(user.role)
   const [careers, setCareers] = useState({})
   useEffect(() => { if (isStaff) api('/careers/status').then((x) => setCareers(x || {})).catch(() => {}) }, [isStaff])
-  const [tab, setTab] = useState(
-    params.get('tab') === 'users' && canManageUsers ? 'users'
-      : params.get('tab') === 'organization' && isAdmin ? 'organization'
-        : params.get('tab') === 'endmessage' && isStaff ? 'endmessage'
-        : params.get('tab') === 'access' && isAdmin ? 'access'
-        : params.get('tab') === 'career' && isStaff ? 'career'
-          : 'account'
-  )
+  // The page opens on a menu of cards; each card opens one section (?tab=...).
+  // The section lives in the address, so the browser's Back button returns to the menu.
+  const sections = [
+    { key: 'account', icon: 'guest', title: t('set_profile'), text: t('set_profile_d') },
+    { key: 'password', icon: 'key', title: t('change_password'), text: t('set_password_d') },
+    { key: 'twofa', icon: 'shield', title: t('two_fa'), text: t('set_2fa_d') },
+    canManageUsers && { key: 'users', icon: 'users', title: t('users'), text: t('set_users_d') },
+    isAdmin && { key: 'organization', icon: 'organization', title: t('company_settings'), text: t('set_org_d') },
+    isStaff && { key: 'endmessage', icon: 'message', title: t('end_message_tab'), text: t('set_end_d') },
+    isAdmin && { key: 'appeals', icon: 'scale', title: t('appeals'), text: t('set_appeals_d') },
+    isAdmin && { key: 'access', icon: 'lock', title: t('access_tab'), text: t('set_access_d') },
+    careers.can_view && { key: 'career', icon: 'briefcase', title: t('career_tab'), text: t('set_career_d') },
+  ].filter(Boolean)
+  const asked = params.get('tab') === 'security' ? 'password' : params.get('tab')
+  // Career appears once its status has loaded: keep the address while waiting
+  const tab = sections.some((x) => x.key === asked) || (asked === 'career' && isStaff) ? asked : ''
+  const current = sections.find((x) => x.key === tab)
+  const setTab = (key) => { setMsg(''); setError(''); setParams(key ? { tab: key } : {}) }
   const [profile, setProfile] = useState({
     name: user.name || '', gender: user.gender || '', age: user.age || '',
     id_number: user.id_number || '', phone: user.phone || '', photo: user.photo || null,
@@ -93,21 +104,39 @@ export default function Settings() {
     catch { setError(t('image_read_error')) }
   }
 
+  if (!tab) {
+    return (
+      <>
+        <div className="page-head">
+          <div>
+            <h1>{t('settings')}</h1>
+            <div className="dim small">{t('settings_intro')}</div>
+          </div>
+        </div>
+        <div className="set-grid">
+          {sections.map((x) => (
+            <button key={x.key} type="button" className="card set-card" onClick={() => setTab(x.key)}>
+              <span className="set-ic"><Icon name={x.icon} size={26} /></span>
+              <span className="set-body"><strong>{x.title}</strong><span>{x.text}</span></span>
+              <span className="set-go"><Icon name="arrow-right" size={18} /></span>
+            </button>
+          ))}
+        </div>
+      </>
+    )
+  }
+
   return (
     <>
-      <div className="page-head"><h1>{t('settings')}</h1></div>
-      <div className="tabs">
-        <button className={tab === 'account' ? 'active' : ''} onClick={() => setTab('account')}>{t('my_account')}</button>
-        <button className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')}>{t('security')}</button>
-        {canManageUsers && <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>{t('users')}</button>}
-        {isAdmin && <button className={tab === 'organization' ? 'active' : ''} onClick={() => setTab('organization')}>{t('company_settings')}</button>}
-        {isStaff && <button className={tab === 'endmessage' ? 'active' : ''} onClick={() => setTab('endmessage')}>{t('end_message_tab')}</button>}
-        {isAdmin && <button className={tab === 'appeals' ? 'active' : ''} onClick={() => setTab('appeals')}>{t('appeals')}</button>}
-        {isAdmin && <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>{t('access_tab')}</button>}
-        {careers.can_view && <button className={tab === 'career' ? 'active' : ''} onClick={() => setTab('career')}>{t('career_tab')}</button>}
+      <div className="page-head">
+        <div>
+          <button type="button" className="btn ghost sm" onClick={() => setTab('')}>← {t('settings')}</button>
+          <h1 style={{ marginTop: 6 }}>{current?.title || t('career_tab')}</h1>
+          {current && <div className="dim small">{current.text}</div>}
+        </div>
       </div>
-      {['account', 'security'].includes(tab) && msg && <div className="small" style={{ color: 'var(--success)', marginBottom: 10 }}>{msg}</div>}
-      {['account', 'security'].includes(tab) && error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
+      {['account', 'password', 'twofa'].includes(tab) && msg && <div className="small" style={{ color: 'var(--success)', marginBottom: 10 }}>{msg}</div>}
+      {['account', 'password', 'twofa'].includes(tab) && error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 
       {tab === 'users' && <UsersTab />}
       {tab === 'organization' && <CompanySettings embedded />}
@@ -155,10 +184,9 @@ export default function Settings() {
         </form>
       )}
 
-      {tab === 'security' && (
+      {tab === 'password' && (
         <div style={{ maxWidth: 560 }}>
-          <form className="card" onSubmit={changePassword} style={{ marginBottom: 16 }}>
-            <h2 style={{ marginBottom: 12 }}>{t('change_password')}</h2>
+          <form className="card" onSubmit={changePassword}>
             <div className="field"><label>{t('current_password')}</label>
               <input type="password" value={cur} onChange={(e) => setCur(e.target.value)} required /></div>
             <div className="grid grid-2">
@@ -169,9 +197,12 @@ export default function Settings() {
             </div>
             <button className="btn">{t('change_password')}</button>
           </form>
+        </div>
+      )}
 
+      {tab === 'twofa' && (
+        <div style={{ maxWidth: 560 }}>
           <div className="card">
-            <h2 style={{ marginBottom: 8 }}>{t('two_fa')}</h2>
             {twofaOn ? (
               <form onSubmit={disable2fa}>
                 <p className="small" style={{ color: 'var(--success)', marginBottom: 10 }}>✓ {t('enabled')}</p>
