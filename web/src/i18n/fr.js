@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Bon retour ! Connectez-vous pour continuer.',
     remember_me: 'Se souvenir de moi',
     login_rights: '© {y} Signhire',
+    doc_all_documents: "Tous les documents",
     doc_finish_hint: "Lorsque chaque signataire a un nom, un e-mail et un champ de signature, envoyez le document. Les premiers signataires reçoivent un e-mail aussitôt.",
     doc_finish_self_hint: "Lorsque vos champs sont placés, continuez pour lire et signer le document.",
     doc_download_original_full: "Télécharger le PDF original",

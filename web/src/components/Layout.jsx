@@ -65,7 +65,10 @@ export default function Layout() {
       ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
       ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
       ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
-      ...(docs.can_send ? [{ to: '/documents', label: t('documents'), icon: 'file-text' }] : []),
+    ] },
+    // Documents to sign: its own group, with what was sent and what is addressed to me
+    { id: 'documents', title: t('documents'), items: [
+      ...(docs.can_send ? [{ to: '/documents', label: t('doc_all_documents'), icon: 'file-text' }] : []),
       ...myDocs,
     ] },
     { id: 'insights', title: t('nav_insights'), items: [
