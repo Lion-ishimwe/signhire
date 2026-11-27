@@ -3,6 +3,7 @@ import { endAttempt } from './liveProctor.js';
 import { scoreFromResults } from './codeQuestions.js';
 import { queueAutoAiMark } from './autoMark.js';
 import { inviteFeedback } from './surveys/feedback.js';
+import { notifyAttempt } from './notify.js';
 
 // Auto-score one answer against its question. Returns null for essay (manual marking).
 export function scoreAnswer(question, options, answer) {
@@ -73,6 +74,7 @@ export async function finalizeAttempt(attemptId) {
     );
     // Written answers: the AI proposes marks right away (if the exam and company allow it)
     queueAutoAiMark(attemptId);
+    notifyAttempt(attemptId, 'submission_ready').catch((e) => console.error('notification failed:', e.message));
     inviteFeedback(attemptId).catch((e) => console.error('feedback invite failed:', e.message));
   } else {
     inviteFeedback(attemptId).catch((e) => console.error('feedback invite failed:', e.message));

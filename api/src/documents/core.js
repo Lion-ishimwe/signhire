@@ -11,6 +11,7 @@ import { permsFor } from '../auth.js';
 import { sendMail, APP_URL } from '../mailer.js';
 import { saveUpload, uploadPath } from '../uploads.js';
 import { buildSignedPdf } from './pdf.js';
+import { notifyUser } from '../notify.js';
 
 export const MAX_PDF_BYTES = 5 * 1024 * 1024;
 export const MAX_SIGNERS = 20;
@@ -52,15 +53,19 @@ async function orgName(companyId) {
 // Invite everyone on the document's current level who has not been invited yet
 export async function inviteLevel(doc) {
   const [signers] = await pool.query(
-    "SELECT id, name, email, token FROM sign_signers WHERE document_id = ? AND level = ? AND status = 'pending'", [doc.id, doc.current_level]);
+    "SELECT id, name, email, token, user_id FROM sign_signers WHERE document_id = ? AND level = ? AND status = 'pending'", [doc.id, doc.current_level]);
   const org = await orgName(doc.company_id);
   for (const s of signers) {
     await pool.query("UPDATE sign_signers SET status = 'notified', notified_at = NOW() WHERE id = ?", [s.id]);
-    await sendMail({
-      companyId: doc.company_id, to: s.email,
-      subject: `${org}: please sign "${doc.title}"`,
-      body: `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\nOpen it here to read and sign it:\n${signLink(s.token)}\n\nThis link is personal: please do not forward it. If you have an account on Signhire you will also find the document under "My documents".\n\n${org}`,
-    });
+    const subject = `${org}: please sign "${doc.title}"`;
+    const body = `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\nOpen it here to read and sign it:\n${signLink(s.token)}\n\nThis link is personal: please do not forward it. If you have an account on Signhire you will also find the document under "My documents".\n\n${org}`;
+    // someone with an account gets a notice under the bell and follows their own choices;
+    // someone without an account is always emailed (it is the only way to reach them)
+    if (s.user_id) {
+      await notifyUser(s.user_id, 'doc_to_sign', { subject: `Please sign "${doc.title}"`, body: `${doc.created_by_name || org} sent you a document to sign.`, link: `/sign/${s.token}`, emailSubject: subject, emailBody: body, companyId: doc.company_id });
+    } else {
+      await sendMail({ companyId: doc.company_id, to: s.email, subject, body });
+    }
     logEvent(doc.id, 'invited', { signerId: s.id, detail: `${s.name} <${s.email}> was asked to sign (level ${doc.current_level})` });
   }
   return signers.length;
@@ -110,7 +115,14 @@ async function finish(doc) {
   for (const s of signers) await tell(s.email, s.name, signLink(s.token));
   if (doc.created_by) {
     const [[u]] = await pool.query('SELECT name, email FROM users WHERE id = ?', [doc.created_by]);
-    if (u?.email && !signers.some((s) => s.email === u.email)) await tell(u.email, u.name || 'there', `${APP_URL}/documents/${doc.id}`);
+    if (u?.email && !signers.some((s) => s.email === u.email)) {
+      await notifyUser(doc.created_by, 'doc_completed', {
+        subject: `"${doc.title}" is fully signed`, body: 'Everyone has signed. The signed document is ready to download.', link: `/documents/${doc.id}`,
+        emailSubject: `${org}: "${doc.title}" is fully signed`,
+        emailBody: `Hello ${u.name || 'there'},\n\nEveryone has signed "${doc.title}".${attachment.length ? ' The signed document is attached to this email.' : ''}\n\nYou can also download it here:\n${APP_URL}/documents/${doc.id}\n\n${org}`,
+        companyId: doc.company_id, attachments: attachment,
+      }).catch((e) => console.error('notification failed:', e.message));
+    }
   }
   return { ...doc, status: 'completed' };
 }

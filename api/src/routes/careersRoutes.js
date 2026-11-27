@@ -7,6 +7,7 @@
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { pool } from '../db.js';
+import { notifyStaff } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
 import { sendMail, APP_URL } from '../mailer.js';
@@ -260,6 +261,13 @@ router.post('/public/:slug/apply', applyLimiter, async (req, res) => {
     id = r.insertId;
   }
   if (!existing) { const first = await stageForStatus(c.id, 'new'); if (first) await pool.query('UPDATE applicants SET stage_id = ?, stage_changed_at = NOW() WHERE id = ? AND stage_id IS NULL', [first.id, id]); }
+  if (!existing) {
+    notifyStaff(c.id, 'application_new', {
+      subject: job ? `New application: ${name}, ${job.title}` : `New CV in the talent pool: ${name}`,
+      body: job ? `${name} applied for ${job.title}.` : `${name} shared their CV.`,
+      link: job ? `/careers/positions/${job.id}` : '/careers',
+    }, { perm: ['manage_careers'] }).catch((e) => console.error('notification failed:', e.message));
+  }
   const reference = `APP-${String(id).padStart(5, '0')}`;
   try {
     await sendMail({

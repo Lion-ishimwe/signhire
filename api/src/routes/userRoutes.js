@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
+import { notifyStaff } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth, requireRole, companyOf, ASSESSOR_PERMS, ASSESSOR_OFF_BY_DEFAULT, GUEST_PERMS, normalizePerms, permsFor } from '../auth.js';
 import { sendMail, APP_URL } from '../mailer.js';
@@ -81,6 +82,7 @@ router.post('/', async (req, res) => {
       attachments: role === 'candidate' ? guideAttachments() : [],
     });
     audit(req.user, 'user_created', `Created ${role} account for ${email}`);
+    if (role !== 'candidate' && companyId) notifyStaff(companyId, 'user_changed', { subject: `New ${role} account: ${name || email}`, body: `${req.user.name || req.user.email} created a ${role} account for ${email}.`, link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
     res.status(201).json({ id: r.insertId, candidate_no: candidateNo, temp_password: password });
   } catch (e) {
     if (e.code === 'ER_DUP_ENTRY') {
@@ -290,6 +292,7 @@ router.delete('/:id', requireRole('superadmin', 'admin', 'assessor'), async (req
     [req.user.id, req.user.name || null, req.user.role, u.id]
   );
   audit(req.user, 'user_deleted', `Deleted account ${u.email}`);
+  if (u.role !== 'candidate' && u.company_id) notifyStaff(u.company_id, 'user_changed', { subject: `Account removed: ${u.name || u.email}`, body: `${req.user.name || req.user.email} deleted the ${u.role} account of ${u.email}.`, link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
   res.json({ ok: true });
 });
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { prefsFor, savePrefs } from '../notify.js';
 import { examRulesFor } from '../examRules.js';
 import { audit } from '../audit.js';
 import { requireAuth, requireRole } from '../auth.js';
@@ -108,7 +109,16 @@ router.get('/outbox', requireAuth, requireRole('admin'), async (req, res) => {
 // Personal notices (e.g. "a candidate submitted an assessment") appear in the
 // same bell for admins and assessors, with ids prefixed "n" so the two kinds
 // never collide client-side.
-router.get('/notifications', requireAuth, requireRole('admin', 'assessor'), async (req, res) => {
+// Settings -> Notifications: what I want to hear about, under the bell and by email
+router.get('/notification-prefs', requireAuth, async (req, res) => {
+  res.json(await prefsFor(req.user.id));
+});
+router.put('/notification-prefs', requireAuth, async (req, res) => {
+  res.json(await savePrefs(req.user.id, req.body));
+});
+
+// The bell: notices addressed to me (every role), plus platform broadcasts for admins
+router.get('/notifications', requireAuth, async (req, res) => {
   const list = [];
   if (req.user.role === 'admin') {
     const [rows] = await pool.query(
@@ -135,7 +145,7 @@ router.get('/notifications', requireAuth, requireRole('admin', 'assessor'), asyn
   res.json(list);
 });
 
-router.post('/notifications/read', requireAuth, requireRole('admin', 'assessor'), async (req, res) => {
+router.post('/notifications/read', requireAuth, async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
   for (const raw of ids) {
     const m = /^n(\d+)$/.exec(String(raw));

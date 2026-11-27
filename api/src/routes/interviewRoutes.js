@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { pool } from '../db.js';
+import { notifyInterviewDone } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth, normalizePerms } from '../auth.js';
 import { sendMail, APP_URL } from '../mailer.js';
@@ -1873,6 +1874,7 @@ my.post('/:inviteId/submit', async (req, res) => {
   const timeUp = !!v.timed && !!v.started_at && questions.length > 0 && Date.now() > deadlinesFor(questions, v.started_at)[questions.length - 1];
   if (missing.length && !timeUp) return res.status(400).json({ error: `Please answer every required question (${missing.length} left)`, missing: missing.map((q) => q.id) });
   await pool.query("UPDATE interview_invites SET status = 'submitted', submitted_at = NOW() WHERE id = ?", [v.id]);
+  notifyInterviewDone(v.id).catch((e) => console.error('notification failed:', e.message));
   endSession(ivKey(v.id));
   audit(req.user, 'interview_submitted', `Submitted interview "${v.title}" (invite #${v.id})`);
   const [[iv]] = await pool.query('SELECT company_id FROM interviews WHERE id = ?', [v.interview_id]);

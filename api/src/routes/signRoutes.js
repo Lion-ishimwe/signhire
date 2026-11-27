@@ -14,6 +14,7 @@ import { requireAuth } from '../auth.js';
 import { sendMail, APP_URL } from '../mailer.js';
 import { uploadPath } from '../uploads.js';
 import { advance, logEvent, clientIp, publicSigner, safeName } from '../documents/core.js';
+import { notifyUser } from '../notify.js';
 
 const router = Router();
 const SECRET = process.env.JWT_SECRET;
@@ -203,6 +204,10 @@ router.post('/:token/sign', limiter, async (req, res) => {
   for (const [id, v] of texts) await pool.query('UPDATE sign_fields SET value = ? WHERE id = ?', [v || null, id]);
   for (const m of moved) await pool.query('UPDATE sign_fields SET x = ?, y = ?, w = ?, h = ? WHERE id = ?', m);
   logEvent(doc.id, 'signed', { signerId: s.id, detail: `${s.name} signed (level ${s.level})`, actor: s.name, ip: clientIp(req) });
+  // the sender follows progress (not for their own signature, and the last one is announced as "fully signed")
+  if (doc.created_by && doc.created_by !== s.user_id) {
+    notifyUser(doc.created_by, 'doc_signed', { subject: `${s.name} signed "${doc.title}"`, body: `${s.name} signed (level ${s.level}).`, link: `/documents/${doc.id}`, companyId: doc.company_id }).catch(() => {});
+  }
   const after = await advance(doc.id);
   res.json({ ok: true, completed: after?.status === 'completed' });
 });
@@ -218,11 +223,10 @@ router.post('/:token/decline', limiter, async (req, res) => {
   await pool.query("UPDATE sign_documents SET status = 'declined', current_level = NULL WHERE id = ?", [doc.id]);
   logEvent(doc.id, 'declined', { signerId: s.id, detail: `${s.name} declined to sign: ${reason}`, actor: s.name, ip: clientIp(req) });
   if (doc.created_by) {
-    const [[u]] = await pool.query('SELECT name, email FROM users WHERE id = ?', [doc.created_by]);
-    if (u?.email) {
-      sendMail({ companyId: doc.company_id, to: u.email, subject: `"${doc.title}" was declined`,
-        body: `Hello ${u.name || ''},\n\n${s.name} declined to sign "${doc.title}".\n\nReason given: ${reason}\n\nNobody else can sign it now. You can review it here:\n${APP_URL}/documents/${doc.id}\n` }).catch(() => {});
-    }
+    notifyUser(doc.created_by, 'doc_declined', {
+      subject: `"${doc.title}" was declined`, body: `${s.name} declined to sign. Reason given: ${reason}`, link: `/documents/${doc.id}`, companyId: doc.company_id,
+      emailBody: `Hello,\n\n${s.name} declined to sign "${doc.title}".\n\nReason given: ${reason}\n\nNobody else can sign it now. You can review it here:\n${APP_URL}/documents/${doc.id}\n`,
+    }).catch(() => {});
   }
   res.json({ ok: true });
 });

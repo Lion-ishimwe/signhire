@@ -8,6 +8,7 @@ import EndMessageTab from './settings/EndMessageTab.jsx'
 import AppealsTab from './settings/AppealsTab.jsx'
 import AccessTab from './settings/AccessTab.jsx'
 import CareerTab from './settings/CareerTab.jsx'
+import NotificationsTab from './settings/NotificationsTab.jsx'
 import Icon from '../components/icons.jsx'
 
 export default function Settings() {
@@ -25,6 +26,7 @@ export default function Settings() {
     { key: 'account', icon: 'guest', title: t('set_profile'), text: t('set_profile_d') },
     { key: 'password', icon: 'key', title: t('change_password'), text: t('set_password_d') },
     { key: 'twofa', icon: 'shield', title: t('two_fa'), text: t('set_2fa_d') },
+    user.role !== 'superadmin' && { key: 'notifications', icon: 'bell', title: t('ntf_title'), text: t('set_ntf_d') },
     canManageUsers && { key: 'users', icon: 'users', title: t('users'), text: t('set_users_d') },
     isAdmin && { key: 'organization', icon: 'organization', title: t('company_settings'), text: t('set_org_d') },
     isStaff && { key: 'endmessage', icon: 'message', title: t('end_message_tab'), text: t('set_end_d') },
@@ -138,6 +140,7 @@ export default function Settings() {
       {['account', 'password', 'twofa'].includes(tab) && msg && <div className="small" style={{ color: 'var(--success)', marginBottom: 10 }}>{msg}</div>}
       {['account', 'password', 'twofa'].includes(tab) && error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 
+      {tab === 'notifications' && <NotificationsTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'organization' && <CompanySettings embedded />}
       {tab === 'endmessage' && <EndMessageTab />}

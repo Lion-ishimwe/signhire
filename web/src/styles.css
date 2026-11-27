@@ -2142,3 +2142,30 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .doc-finish { display: grid; }
 .doc-finish-main { width: 100%; justify-content: center; padding-top: 11px; padding-bottom: 11px; }
 .doc-finish-main + .doc-finish-main { margin-top: 8px; }
+
+/* Settings -> Notifications: one row per event, a switch for in-app and one for email */
+.ntf { padding: 0; max-width: 1040px; overflow: hidden; }
+.ntf-head { display: grid; grid-template-columns: minmax(0, 1fr) 150px 130px; align-items: center; padding: 16px 22px; border-bottom: 1px solid var(--border); position: sticky; top: 62px; background: var(--surface); z-index: 5; }
+.ntf-col { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13.5px; font-weight: 700; }
+.ntf-saved { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--success); }
+.ntf-note { display: flex; align-items: flex-start; gap: 9px; margin: 14px 22px 0; padding: 11px 14px; border-radius: 10px; background: var(--surface-2); color: var(--text-dim); font-size: 13.5px; }
+.ntf-note svg { flex-shrink: 0; margin-top: 2px; }
+.ntf-group { display: grid; grid-template-columns: 200px minmax(0, 1fr); padding: 18px 22px; border-top: 1px solid var(--border); }
+.ntf-head + .ntf-group, .ntf-note + .ntf-group { border-top: 0; }
+.ntf-note + .ntf-group { margin-top: 4px; }
+.ntf-group-name { font-weight: 800; font-size: 14.5px; padding-top: 2px; }
+.ntf-rows { display: grid; gap: 16px; }
+.ntf-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 130px; align-items: center; }
+.ntf-text { display: flex; flex-direction: column; gap: 2px; padding-right: 16px; }
+.ntf-text strong { font-size: 14.5px; font-weight: 600; }
+.ntf-text span { font-size: 13px; color: var(--text-dim); line-height: 1.45; }
+.ntf-lock { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+@media (max-width: 860px) {
+  .ntf-head, .ntf-row { grid-template-columns: minmax(0, 1fr) 66px 66px; }
+  .ntf-head { padding: 12px 14px; top: 56px; }
+  .ntf-head .ntf-col { flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .ntf-group { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+  .ntf-lock { font-size: 0; } .ntf-lock svg { width: 16px; height: 16px; }
+}
+/* the column headings stay at the top of the card (not floating over the first rows) */
+.ntf-head { position: static; }

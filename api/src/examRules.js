@@ -2,6 +2,7 @@
 // reports what it saw; the server applies the rules and disqualifies.
 import { pool } from './db.js';
 import { endAttempt } from './liveProctor.js';
+import { notifyAttempt } from './notify.js';
 
 export const DQ_REASON = {
   tab_switch: 'Left the exam tab',
@@ -38,5 +39,6 @@ export async function disqualifyAttempt(attempt, reason, detail) {
   if (!r.affectedRows) return false;
   await pool.query('INSERT INTO violations (attempt_id, type, detail) VALUES (?, ?, ?)', [attempt.id, 'disqualified', String(detail || DQ_REASON[reason]).slice(0, 255)]);
   endAttempt(attempt.id);
+  notifyAttempt(attempt.id, 'exam_ended').catch((e) => console.error('notification failed:', e.message));
   return true;
 }

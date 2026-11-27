@@ -7,7 +7,8 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth, permsFor } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { APP_URL } from '../mailer.js';
+import { notifyUser, notifyStaff as notifyTeam } from '../notify.js';
 import { DEFAULT_FIELDS, cleanFields, validateSubmission } from '../appeals/form.js';
 import { runAppealAi, appealsAiAllowed, disputedQuestions } from '../appeals/ai.js';
 import { numberQuestions } from '../questionNumbers.js';
@@ -52,16 +53,12 @@ export async function appealEligibility(attempt, exam) {
 }
 
 async function notifyStaff(appeal, exam, candidate) {
-  const [users] = await pool.query(
-    `SELECT DISTINCT u.email, u.name FROM users u
-     WHERE u.company_id = ? AND u.deleted_at IS NULL AND u.email IS NOT NULL
-       AND (u.role = 'admin' OR (u.role = 'assessor' AND (u.restrict_exams = 0 OR u.id IN (SELECT assessor_id FROM assessor_exams WHERE exam_id = ?))))`,
-    [exam.company_id, exam.id]
-  ).catch(() => [[]]);
-  for (const u of users) {
-    await sendMail({ companyId: exam.company_id, to: u.email, subject: `New appeal: ${exam.code} by ${candidate.name}`,
-      body: `Hello ${u.name},\n\n${candidate.name} has appealed their result for ${exam.code} (${exam.title}).\n\nReview and reply here: ${APP_URL}/appeals/${appeal.id}\n\nSignhire` }).catch(() => {});
-  }
+  await notifyTeam(exam.company_id, 'appeal_new', {
+    subject: `New appeal: ${exam.code} by ${candidate.name}`,
+    body: `${candidate.name} has appealed their result for ${exam.code} (${exam.title}).`,
+    link: `/appeals/${appeal.id}`,
+    emailBody: (u) => `Hello ${u.name},\n\n${candidate.name} has appealed their result for ${exam.code} (${exam.title}).\n\nReview and reply here: ${APP_URL}/appeals/${appeal.id}\n\nSignhire`,
+  }, { examId: exam.id });
 }
 
 // ---------------- Form (company-wide) ----------------
@@ -282,8 +279,10 @@ router.post('/:id/reply', async (req, res) => {
   );
   audit(req.user, 'appeal_replied', `Replied to appeal #${ap.id} (${ap.code}, ${ap.candidate_name})${decision ? `: ${decision}` : ''}${close ? ', closed' : ''}`);
   const outcome = { upheld: 'Your appeal was upheld.', partly: 'Your appeal was partly upheld.', rejected: 'Your appeal was not upheld.' }[decision] || '';
-  sendMail({ companyId: ap.company_id, to: ap.candidate_email, subject: `Reply to your appeal: ${ap.code}`,
-    body: `Hello ${ap.candidate_name},\n\n${outcome ? outcome + '\n\n' : ''}${req.user.name} wrote:\n\n${body}\n\nSee the full appeal here: ${APP_URL}/my/appeals/${ap.id}\n\nSignhire` }).catch(() => {});
+  notifyUser(ap.candidate_id, 'appeal_reply', {
+    subject: `Reply to your appeal: ${ap.code}`, body: outcome || 'You have a reply to your appeal.', link: `/my/appeals/${ap.id}`, companyId: ap.company_id,
+    emailBody: `Hello ${ap.candidate_name},\n\n${outcome ? outcome + '\n\n' : ''}${req.user.name} wrote:\n\n${body}\n\nSee the full appeal here: ${APP_URL}/my/appeals/${ap.id}\n\nSignhire`,
+  }).catch(() => {});
   res.json({ ok: true, status: close ? 'closed' : 'answered', decision });
 });
 

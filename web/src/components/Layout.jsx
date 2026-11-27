@@ -192,7 +192,7 @@ export default function Layout() {
           </button>
           <div className="spacer" />
           {['admin', 'assessor', 'superadmin'].includes(user.role) && <AskAI />}
-          {['admin', 'assessor'].includes(user.role) && <NotificationBell />}
+          {user.role !== 'superadmin' && <NotificationBell />}
           <select
             className="lang-select" value={lang} aria-label={t('language')}
             onChange={(e) => setLang(e.target.value)}
