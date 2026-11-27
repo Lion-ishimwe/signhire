@@ -1,6 +1,6 @@
 // Demo data for the candidate profile and the compare view (used by seedDemo.js):
 // applicants who reached the assessment stages are linked to demo candidates
-// who have exam results, and their submitted interviews get a panel scorecard.
+// who have exam results or a submitted interview, and their submitted interviews get a panel scorecard.
 // Safe to run again: applicants already linked and interviews already scored are left alone.
 import { pool } from './db.js';
 
@@ -13,7 +13,8 @@ export async function linkDemoApplicants(companyId, admin) {
   const [candidates] = await pool.query(
     `SELECT u.id FROM users u
      WHERE u.company_id = ? AND u.role = 'candidate' AND u.deleted_at IS NULL AND u.email LIKE 'demo.%@signhire.demo'
-       AND EXISTS (SELECT 1 FROM attempts t WHERE t.candidate_id = u.id AND t.status = 'marked')
+       AND (EXISTS (SELECT 1 FROM attempts t WHERE t.candidate_id = u.id AND t.status = 'marked')
+         OR EXISTS (SELECT 1 FROM interview_invites v WHERE v.user_id = u.id AND v.status IN ('submitted','reviewed')))
        AND NOT EXISTS (SELECT 1 FROM applicants a WHERE a.candidate_user_id = u.id)
      ORDER BY (SELECT COUNT(*) FROM interview_invites v WHERE v.user_id = u.id AND v.status IN ('submitted','reviewed')) DESC, u.id`, [companyId]);
   const n = Math.min(applicants.length, candidates.length);
