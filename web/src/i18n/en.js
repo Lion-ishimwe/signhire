@@ -13,6 +13,8 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    doc_no_access: "You do not have access to send documents",
+    doc_no_access_hint: "An admin can give you the “Send documents for signature” permission in Settings. Documents sent to you are under My documents.",
     toast_saved: "Saved successfully",
     toast_deleted: "Deleted successfully",
     toast_done: "Done successfully",

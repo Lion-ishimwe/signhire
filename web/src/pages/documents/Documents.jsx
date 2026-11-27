@@ -28,6 +28,7 @@ export default function Documents() {
   const [mine, setMine] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [denied, setDenied] = useState(false) // opened by address without the right to send documents
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
   const [sender, setSender] = useState('')
@@ -35,7 +36,7 @@ export default function Documents() {
   const purpose = useRef({ kind: 'send' }) // what the chosen file is for
 
   const load = () => {
-    api('/documents').then(setRows).catch((e) => setError(e.message))
+    api('/documents').then(setRows).catch((e) => { if (e.status === 403) setDenied(true); else setError(e.message) })
     api('/documents/templates').then(setTemplates).catch(() => setTemplates([]))
     api('/documents/mine').then((m) => setMine(m.filter((x) => x.my_turn))).catch(() => {})
   }
@@ -78,6 +79,20 @@ export default function Documents() {
   const count = (s) => (rows || []).filter((r) => r.status === s).length
   const day = (d) => (d ? new Date(d).toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' }) : '–')
   const go = (v) => setParams(v === 'templates' ? { view: 'templates' } : {})
+
+  if (denied) {
+    return (
+      <>
+        <div className="page-head"><h1>{t('documents')}</h1></div>
+        <div className="card doc-empty">
+          <span><Icon name="lock" size={22} /></span>
+          <strong>{t('doc_no_access')}</strong>
+          <p className="dim small">{t('doc_no_access_hint')}</p>
+          <Link className="btn ghost sm" to="/my/documents" style={{ marginTop: 12 }}>{t('my_documents')}</Link>
+        </div>
+      </>
+    )
+  }
 
   return (
     <>

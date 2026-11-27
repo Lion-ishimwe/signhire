@@ -13,6 +13,8 @@ export default {
     login_welcome: 'Bon retour ! Connectez-vous pour continuer.',
     remember_me: 'Se souvenir de moi',
     login_rights: '© {y} Signhire',
+    doc_no_access: "Vous n’avez pas accès à l’envoi de documents",
+    doc_no_access_hint: "Un administrateur peut vous accorder la permission « Envoyer des documents à signer » dans les Paramètres. Les documents qui vous sont envoyés se trouvent dans Mes documents.",
     toast_saved: "Enregistré avec succès",
     toast_deleted: "Supprimé avec succès",
     toast_done: "Effectué avec succès",

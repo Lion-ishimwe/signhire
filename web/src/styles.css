@@ -2186,3 +2186,5 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 }
 @media (prefers-reduced-motion: reduce) { .saved-toast { animation: none; } }
 @media print { .saved-toast { display: none; } }
+/* dark theme: the quick-action tiles stay visible on the dark card */
+:root:not([data-theme='light']) .doc-action > span { background: var(--accent-soft); color: var(--accent); }

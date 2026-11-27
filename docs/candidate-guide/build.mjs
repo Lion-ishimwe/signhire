@@ -311,8 +311,8 @@ sub('Your journey at a glance', 190);
 }
 
 section('Signing in', `Open **${SITE}** in Chrome or Edge, or click the link in the email you received when your account was created.`);
-figSide({ shot: '01-login', crop: [754, 185, 460, 430], w: 205, marks: [
-  { n: 1, box: [794, 322, 380, 44] }, { n: 2, box: [794, 409, 380, 44] }, { n: 3, box: [794, 507, 380, 45] }, { n: 4, box: [1059, 469, 115, 20], at: 'right' },
+figSide({ shot: '01-login', crop: [415, 133, 450, 494], w: 205, marks: [
+  { n: 1, box: [462, 316, 356, 44] }, { n: 2, box: [462, 402, 356, 44] }, { n: 3, box: [462, 500, 356, 45] }, { n: 4, box: [703, 462, 115, 20], at: 'top' },
 ] }, [
   [1, 'Type the **email address** your account was created with. It is the address that received the account email.'],
   [2, 'Type your **password**. The first time, use the temporary password from the email. Click the eye to check what you typed.'],
