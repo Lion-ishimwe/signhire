@@ -17,9 +17,10 @@ export const OFFER_STATUS = {
 const FILL_NAMES = { candidate_name: 'candidate name', position: 'position', salary: 'salary', start_date: 'start date' }
 const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
-export function OfferBadge({ status }) {
+const SHORT = { draft: 'Draft', sent: 'Sent' }
+export function OfferBadge({ status, short = false }) {
   const s = OFFER_STATUS[status]
-  return s ? <span className={`badge ${s[0]}`}>{s[1]}</span> : null
+  return s ? <span className={`badge ${s[0]}`} title={s[1]}>{(short && SHORT[status]) || s[1]}</span> : null
 }
 
 // The offers of one applicant, with a button to make one when none is in progress

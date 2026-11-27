@@ -322,6 +322,7 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
           <div><div className="row" style={{ gap: 8, alignItems: 'center' }}><h2 style={{ margin: 0 }}>{a.name}</h2><ScoreBadge score={a.ai_score} status={a.ai_status} /></div><div className="small dim">{a.email}{a.phone ? ` · ${a.phone}` : ''} · {a.job_title || 'Talent pool'} · applied {fmt(a.applied_at)}</div></div>
           <div className="row" style={{ gap: 4, alignItems: 'center' }}>
+            <Link className="btn ghost sm" to={`/careers/applicants/${a.id}`} onClick={onClose}><Icon name="external-link" size={14} /> Full profile</Link>
             <ApplicantMenu
               items={[
                 { icon: 'download', label: `Download CV (${a.cv_name}${a.cv_size ? `, ${Math.round(a.cv_size / 1024)} KB` : ''})`, run: () => downloadFile(`/careers/applicants/${a.id}/cv`, a.cv_name || 'cv') },

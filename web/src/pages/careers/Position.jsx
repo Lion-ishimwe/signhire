@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, auth, downloadFile } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import { ScoreBadge, DetailsModal, EmailModal } from './Screening.jsx'
@@ -9,6 +9,7 @@ import { ApplicantModal } from './Careers.jsx'
 import { JobEditor, JobMenu, JOB_STATUS } from './Jobs.jsx'
 import { AttachmentsBrowser } from './Clients.jsx'
 import { OfferModal } from './Offers.jsx'
+import Compare from './Compare.jsx'
 
 // One position: its candidates on a kanban board (one column per pipeline
 // stage, drag a card or use its menu to move it), a summary and the files.
@@ -32,6 +33,7 @@ export default function PositionPage() {
   const [mail, setMail] = useState(null) // applicant in the email composer
   const [offer, setOffer] = useState(null) // applicant an offer is being made to
   const confirm = useConfirm()
+  const navigate = useNavigate()
   const isAdmin = auth.user?.role === 'admin'
   // Moves whose request is still running (a move that creates an account takes a few
   // seconds): a board reload must not put those cards back, and a reload that was
@@ -99,12 +101,14 @@ export default function PositionPage() {
       </div>
       <div className="tabs">
         <button className={`tab${tab === 'candidates' ? ' active' : ''}`} onClick={() => setTab('candidates')}>Candidates{board.total ? ` (${board.total})` : ''}</button>
+        <button className={`tab${tab === 'compare' ? ' active' : ''}`} onClick={() => setTab('compare')}>Compare</button>
         <button className={`tab${tab === 'summary' ? ' active' : ''}`} onClick={() => setTab('summary')}>Summary</button>
         <button className={`tab${tab === 'attachments' ? ' active' : ''}`} onClick={() => setTab('attachments')}>Attachments</button>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
-      {tab === 'candidates' && <Board stages={stages} onMove={move} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, offer: setOffer, rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
+      {tab === 'candidates' && <Board stages={stages} onMove={move} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, offer: setOffer, profile: (a) => navigate(`/careers/applicants/${a.id}`), rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
+      {tab === 'compare' && <Compare jobId={id} />}
       {tab === 'summary' && (
         <div className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ marginTop: 0 }}>About the position</h2><button className="btn ghost sm" onClick={() => setEdit(true)}><Icon name="pencil" size={14} /> Edit</button></div>
@@ -200,7 +204,7 @@ function CardMenu({ c, stages, onMove, onOpen, actions }) {
           <button onClick={() => { setOpen(false); actions.details(c) }}><Icon name="card" size={14} /> Details</button>
           <button onClick={() => { setOpen(false); actions.email(c) }}><Icon name="mail" size={14} /> Send email</button>
           <button onClick={() => { setOpen(false); actions.rescreen(c) }} disabled={c.ai_status === 'pending'}><Icon name="sparkles" size={14} /> {c.ai_status === 'pending' ? 'Evaluating…' : c.ai_score != null ? 'Re-evaluate with AI' : 'Evaluate with AI'}</button>
-          <button onClick={() => { setOpen(false); onOpen() }}><Icon name="external-link" size={14} /> Full profile</button>
+          <button onClick={() => { setOpen(false); actions.profile(c) }}><Icon name="external-link" size={14} /> Full profile</button>
           {!['hired', 'rejected'].includes(actions.stageOf(c)?.kind) && <button onClick={() => { setOpen(false); actions.offer(c) }}><Icon name="file-text" size={14} /> Make offer</button>}
           <div className="sep" />
           <button onClick={() => setMoving((m) => !m)} aria-expanded={moving}><Icon name="arrow-right" size={14} /> Move to <span style={{ marginLeft: 'auto', display: 'inline-flex', transform: moving ? 'rotate(180deg)' : 'none' }}><Icon name="chevron-down" size={14} /></span></button>

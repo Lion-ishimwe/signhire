@@ -536,7 +536,7 @@ router.get('/applicants/:id', staff, async (req, res) => {
     out.attempts = att;
     const [iv] = await pool.query(
       `SELECT v.id, v.status, v.submitted_at, i.id AS interview_id, i.title FROM interview_invites v JOIN interviews i ON i.id = v.interview_id
-       WHERE v.candidate_id = ? AND i.company_id = ? ORDER BY v.id DESC LIMIT 10`, [a.candidate_user_id, req.user.company_id]).catch(() => [[]]);
+       WHERE v.user_id = ? AND i.company_id = ? AND i.deleted_at IS NULL ORDER BY v.id DESC LIMIT 10`, [a.candidate_user_id, req.user.company_id]);
     out.interviews = iv;
   }
   res.json(out);

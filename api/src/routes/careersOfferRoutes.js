@@ -7,7 +7,9 @@ import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { staff } from '../careers/access.js';
 import { canSend } from '../documents/core.js';
-import { createOffer, offersOfApplicant } from '../careers/offers.js';
+import { createOffer, offersOfApplicant, offersOfJob } from '../careers/offers.js';
+import { assessmentsFor, summarise, documentsFor } from '../careers/profile.js';
+import { ensureStages } from '../careers/pipeline.js';
 
 const router = Router();
 const str = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
@@ -53,6 +55,36 @@ router.post('/applicants/:id/offers', requireAuth, staff, async (req, res) => {
     if (!e.status) throw e;
     res.status(e.status).json({ error: e.message });
   }
+});
+
+// ---- the candidate profile: everything this person has done since applying
+router.get('/applicants/:id/assessments', requireAuth, staff, async (req, res) => {
+  const a = await loadApplicant(req, res);
+  if (!a) return;
+  const [[u]] = a.candidate_user_id ? await pool.query('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', [a.candidate_user_id]) : [[]];
+  const mine = u ? (await assessmentsFor(req.user.company_id, [u.id])).get(u.id) : { exams: [], interviews: [], insights: [] };
+  res.json({ has_account: !!u, ...mine, summary: summarise(mine), offers: await offersOfApplicant(a.id), documents: await documentsFor(req.user.company_id, a.email) });
+});
+
+// ---- the candidates of a position side by side
+router.get('/jobs/:id/compare', requireAuth, staff, async (req, res) => {
+  const [[job]] = await pool.query('SELECT id, title FROM jobs WHERE id = ? AND company_id = ? AND deleted_at IS NULL', [req.params.id, req.user.company_id]);
+  if (!job) return res.status(404).json({ error: 'Position not found' });
+  const stages = await ensureStages(req.user.company_id);
+  const [rows] = await pool.query(
+    `SELECT a.id, a.name, a.email, a.stage_id, a.ai_score, a.applied_at, a.drop_reason, cu.id AS user_id
+     FROM applicants a LEFT JOIN users cu ON cu.id = a.candidate_user_id AND cu.deleted_at IS NULL WHERE a.job_id = ? AND a.company_id = ? ORDER BY a.name`, [job.id, req.user.company_id]);
+  const done = await assessmentsFor(req.user.company_id, rows.filter((r) => r.user_id).map((r) => r.user_id));
+  const offers = await offersOfJob(job.id);
+  const none = { exams: [], interviews: [], insights: [] };
+  res.json({
+    job,
+    rows: rows.map(({ user_id, ...r }) => {
+      const st = stages.find((s) => s.id === r.stage_id);
+      return { ...r, has_account: !!user_id, stage_name: st?.name || null, stage_kind: st?.kind || null, stage_position: st?.position ?? null,
+        ...summarise(done.get(user_id) || none), offer_status: offers.get(r.id)?.status || null };
+    }),
+  });
 });
 
 export default router;

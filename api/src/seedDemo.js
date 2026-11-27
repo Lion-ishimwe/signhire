@@ -14,6 +14,7 @@ import { ensureStages } from './careers/pipeline.js';
 import { ensureDefaultClient } from './careers/access.js';
 import { DEFAULT_FIELDS } from './appeals/form.js';
 import { backfillDemoAnswers } from './demoAnswers.js';
+import { linkDemoApplicants } from './demoLinks.js';
 
 // small deterministic generator: the same demo data on every machine
 let seedN = 20261126;
@@ -226,10 +227,15 @@ async function main() {
     }
   }
 
+  // the candidate profile: applicants far in the pipeline are linked to candidates with results
+  const [[reviewer]] = await pool.query('SELECT id, name FROM users WHERE id = ?', [admin.id]);
+  const links = await linkDemoApplicants(cid, reviewer);
+
   console.log('Demo activity loaded into "Acme Assessments Ltd":');
   console.log(`  ${people.length} candidates (demo.<n>@signhire.demo), 3 more exams, a month of results`);
   console.log('  submissions to mark, flagged and ended exams, 2 open appeals, 18 candidates sitting now');
   console.log('  3 interviews (3 to review, live slots today and tomorrow), 4 open positions with applicants');
+  console.log(`  ${links.linked} applicants linked to candidates with results, ${links.scored} interviews scored (candidate profile, compare)`);
   console.log('  Sign in as admin@exam.local to see the dashboard.');
 }
 

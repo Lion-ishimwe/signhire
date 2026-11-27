@@ -60,6 +60,7 @@ const MyDocuments = lazy(() => import('./pages/documents/MyDocuments.jsx'))
 const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
 const PositionPage = lazy(() => import('./pages/careers/Position.jsx'))
+const CandidateProfile = lazy(() => import('./pages/careers/CandidateProfile.jsx'))
 const CareersJobs = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersJobs })))
 const CareersTalent = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersTalent })))
 
@@ -148,6 +149,7 @@ export default function App() {
           <Route path="/documents/:id" element={<DocumentEditor />} />
           <Route path="/careers/clients/:id" element={<ClientPage />} />
           <Route path="/careers/positions/:id" element={<PositionPage />} />
+          <Route path="/careers/applicants/:id" element={<CandidateProfile />} />
         </Route>
         {/* Interviews: staff, plus guests who sit on an interview panel */}
         <Route element={<RequireRole roles={['admin', 'assessor', 'guest']}><Layout /></RequireRole>}>
