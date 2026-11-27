@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Bon retour ! Connectez-vous pour continuer.',
     remember_me: 'Se souvenir de moi',
     login_rights: '© {y} Signhire',
+    doc_download_original_full: "Télécharger le PDF original",
     sign_adjust_hint: "Faites glisser votre signature pour ajuster sa position, ou tirez son coin pour changer sa taille.",
     sig_upload: "Importer",
     sig_upload_choose: "Choisissez une image de votre signature",

@@ -65,6 +65,15 @@ export default function DocumentEditor() {
   const [dirty, setDirty] = useState(false)
   const [params] = useSearchParams()
   const self = params.get('self') === '1' // "Sign myself": I am the only signer and sign straight after
+  const [menu, setMenu] = useState(false)
+  const menuRef = useRef(null)
+  useEffect(() => {
+    if (!menu) return
+    const out = (e) => { if (!menuRef.current?.contains(e.target)) setMenu(false) }
+    const esc = (e) => { if (e.key === 'Escape') setMenu(false) }
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc) }
+  }, [menu])
   const [fixing, setFixing] = useState(null) // a signer being corrected after sending: { id, name, email }
 
   const load = () => api(`/documents/${id}`).then((d) => {
@@ -153,12 +162,21 @@ export default function DocumentEditor() {
           {draft && <button className="btn ghost" disabled={busy === 'save' || !dirty} onClick={() => save()}>{busy === 'save' ? '…' : isTpl ? t('doc_tpl_save') : t('doc_save')}</button>}
           {draft && !isTpl && <button className="btn" disabled={!!busy} onClick={send}><Icon name={self ? 'edit' : 'send'} size={15} /> {self ? t('doc_continue_sign') : t('doc_send')}</button>}
           {isTpl && <button className="btn" disabled={!!busy} onClick={() => act('use', async () => { if (dirty && !(await save(true))) return; const r = await api.post(`/documents/templates/${id}/use`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={15} /> {t('doc_tpl_use')}</button>}
-          {!isTpl && (signers.length > 0 || doc.signers.length > 0) && <button className="btn ghost" disabled={!!busy} onClick={() => act('tpl', async () => { if (draft && dirty && !(await save(true))) return; const r = await api.post(`/documents/${id}/template`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={15} /> {t('doc_save_as_template')}</button>}
-          {doc.status === 'sent' && <button className="btn ghost" disabled={!!busy} onClick={() => act('remind', async () => { const r = await api.post(`/documents/${id}/remind`); setNote(r.reminded ? t('doc_reminded').replace('{n}', r.reminded) : t('doc_reminded_none')) })}><Icon name="bell" size={15} /> {t('doc_remind')}</button>}
-          {doc.status === 'sent' && <button className="btn ghost" disabled={!!busy} onClick={() => act('cancel', async () => { await api.post(`/documents/${id}/cancel`); await load() }, { title: t('doc_cancel_title'), body: t('doc_cancel_body'), confirmText: t('doc_cancel'), danger: true })}>{t('doc_cancel')}</button>}
-          {doc.status === 'completed' && <button className="btn" onClick={() => act('dl', () => download('signed'))}><Icon name="download" size={15} /> {t('doc_download_signed')}</button>}
-          {!draft && <button className="btn ghost" onClick={() => act('dl', () => download('file'))}><Icon name="download" size={15} /> {t('doc_download_original')}</button>}
-          {['draft', 'declined', 'cancelled'].includes(doc.status) && <button className="btn ghost" disabled={!!busy} onClick={() => act('del', async () => { await api(`/documents/${id}`, { method: 'DELETE' }); navigate(isTpl ? '/documents?view=templates' : '/documents') }, { title: t('doc_delete_title'), body: t('doc_delete_body'), confirmText: t('delete'), danger: true })}><Icon name="trash" size={15} /></button>}
+          {/* everything that is not the main action sits in the three-dots menu */}
+          <div className="kebab-wrap" ref={menuRef}>
+            <button type="button" className="kebab doc-kebab" aria-label={t('actions')} title={t('actions')} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>⋮</button>
+            {menu && (
+              <div className="kebab-menu" role="menu" style={{ minWidth: 230 }} onClick={() => setMenu(false)}>
+                {doc.status === 'completed' && <button onClick={() => act('dl', () => download('signed'))}><Icon name="download" size={14} /> {t('doc_download_signed')}</button>}
+                {!draft && <button onClick={() => act('dl', () => download('file'))}><Icon name="file-text" size={14} /> {t('doc_download_original_full')}</button>}
+                {doc.status === 'sent' && <button disabled={!!busy} onClick={() => act('remind', async () => { const r = await api.post(`/documents/${id}/remind`); setNote(r.reminded ? t('doc_reminded').replace('{n}', r.reminded) : t('doc_reminded_none')) })}><Icon name="bell" size={14} /> {t('doc_remind')}</button>}
+                {!isTpl && (signers.length > 0 || doc.signers.length > 0) && <button disabled={!!busy} onClick={() => act('tpl', async () => { if (draft && dirty && !(await save(true))) return; const r = await api.post(`/documents/${id}/template`, {}); navigate(`/documents/${r.id}`) })}><Icon name="copy" size={14} /> {t('doc_save_as_template')}</button>}
+                {(doc.status === 'sent' || ['draft', 'declined', 'cancelled'].includes(doc.status)) && <div className="sep" />}
+                {doc.status === 'sent' && <button className="danger" disabled={!!busy} onClick={() => act('cancel', async () => { await api.post(`/documents/${id}/cancel`); await load() }, { title: t('doc_cancel_title'), body: t('doc_cancel_body'), confirmText: t('doc_cancel'), danger: true })}><Icon name="x-circle" size={14} /> {t('doc_cancel')}</button>}
+                {['draft', 'declined', 'cancelled'].includes(doc.status) && <button className="danger" disabled={!!busy} onClick={() => act('del', async () => { await api(`/documents/${id}`, { method: 'DELETE' }); navigate(isTpl ? '/documents?view=templates' : '/documents') }, { title: t('doc_delete_title'), body: t('doc_delete_body'), confirmText: t('delete'), danger: true })}><Icon name="trash" size={14} /> {t('delete')}</button>}
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}

@@ -2134,3 +2134,6 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .sign-field.mine.adjustable { cursor: move; touch-action: none; overflow: visible; border-style: dashed; }
 .sign-field.mine.adjustable img { pointer-events: none; user-select: none; }
 .sign-grip { position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: 50%; background: var(--c, #0055FF); border: 2px solid #fff; cursor: nwse-resize; touch-action: none; padding: 0; box-shadow: 0 1px 4px rgba(6, 4, 46, 0.3); }
+
+/* three-dots menu on a document page: same height as the buttons beside it */
+.doc-kebab { height: 40px; width: 40px; padding: 0; border-radius: var(--radius-sm); background: var(--surface); font-size: 20px; display: grid; place-items: center; }
