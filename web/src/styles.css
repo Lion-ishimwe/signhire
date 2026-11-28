@@ -2235,3 +2235,19 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 
 /* The AI match on a pipeline card: bottom right */
 .kanban-ai { margin-left: auto; display: inline-flex; align-items: center; }
+
+/* Export to Excel, and the candidate details window */
+.exp { width: min(880px, 100vw - 32px); max-height: calc(100vh - 48px); overflow-y: auto; }
+.exp-h { font-weight: 800; font-size: 14.5px; margin: 18px 0 10px; }
+.exp-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.exp-filters .field { margin: 0; }
+.exp-cols { columns: 3 220px; column-gap: 22px; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.exp-group { break-inside: avoid; margin-bottom: 14px; }
+.exp-group-name { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13.5px; margin-bottom: 6px; cursor: pointer; }
+.exp-col { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; cursor: pointer; }
+.exp-col input, .exp-group-name input { width: auto; flex-shrink: 0; }
+.exp-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: var(--surface-2); color: var(--text-dim); white-space: nowrap; }
+.exp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; }
+.exp-form .field { margin: 0; }
+.exp-form .field.wide { grid-column: 1 / -1; }
+.tabs .pos-export { margin-left: auto; align-self: center; border-bottom: 1px solid var(--border); color: var(--text); }

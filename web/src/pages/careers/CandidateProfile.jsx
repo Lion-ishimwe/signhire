@@ -5,6 +5,7 @@ import Icon from '../../components/icons.jsx'
 import { ScoreBadge, AiReview, EmailModal } from './Screening.jsx'
 import { DropReason } from './Position.jsx'
 import { OffersCard, OfferModal, OfferBadge } from './Offers.jsx'
+import { DetailsEditor } from './ExportModal.jsx'
 
 // One candidate on one page: the application, where they stand in the pipeline,
 // and everything they have done since: exams, interviews, Talent Insights,
@@ -15,6 +16,7 @@ export const REC = { strong_yes: ['green', 'Strong yes'], yes: ['green', 'Yes'],
 const EXAM_STATUS = { in_progress: 'In progress', grace: 'In progress', submitted: 'Waiting for marking', marked: 'Marked', disqualified: 'Ended by a rule' }
 const INVITE_STATUS = { sent: 'Invited', in_progress: 'In progress', submitted: 'Submitted', reviewed: 'Reviewed', disqualified: 'Disqualified' }
 const DOC_STATUS = { sent: ['blue', 'Out for signature'], completed: ['green', 'Signed'], declined: ['red', 'Declined'], cancelled: ['gray', 'Cancelled'] }
+const RECORD = [['owner', 'Owner'], ['rating_tags', 'Rating and tags'], ['vendor_name', 'Vendor'], ['start_date', 'Start date', true], ['probation_end_date', 'Probation ends', true], ['left_date', 'Left', true]]
 export const pctClass = (p) => (p == null ? '' : p >= 70 ? 'good' : p >= 50 ? 'mid' : 'low')
 
 function Tile({ label, value, sub, tone }) {
@@ -46,6 +48,7 @@ export default function CandidateProfile() {
   const [mail, setMail] = useState(false)
   const [offer, setOffer] = useState(false)
   const [offersKey, setOffersKey] = useState(0)
+  const [editing, setEditing] = useState(false)
 
   const load = () => Promise.all([
     api(`/careers/applicants/${id}`).then((r) => { setA(r); setNote(r.note || '') }),
@@ -173,11 +176,12 @@ export default function CandidateProfile() {
 
         <div className="cp-side">
           <div className="card cp-section">
-            <h2 className="cp-h">Application</h2>
+            <h2 className="cp-h">Application <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={() => setEditing(true)}><Icon name="pencil" size={13} /> Edit details</button></h2>
             <div className="cp-kv"><span>Position</span><span>{a.job_id ? <Link to={`/careers/positions/${a.job_id}`}>{a.job_title}</Link> : 'Talent pool'}</span></div>
             <div className="cp-kv"><span>Applied</span><span>{when(a.applied_at)}</span></div>
             <div className="cp-kv"><span>Account</span><span>{x.has_account ? <span className="badge green">Candidate account</span> : <span className="dim">None yet</span>}</span></div>
             {a.answers?.map((q) => <div className="cp-kv" key={q.key}><span>{q.label}</span><span>{String(q.value)}</span></div>)}
+            {RECORD.filter(([k]) => a.record?.[k]).map(([k, label, isDate]) => <div className="cp-kv" key={k}><span>{label}</span><span>{isDate ? when(a.record[k]) : a.record[k]}</span></div>)}
             {a.positions?.length > 0 && <div className="cp-kv"><span>Considered for</span><span>{a.positions.map((p) => <div key={p.id}><Link to={`/careers/applicants/${p.id}`}>{p.job_title}</Link> <span className="dim">· {p.stage_name}</span></div>)}</span></div>}
             {a.cover_note && <><div className="stat-label" style={{ marginTop: 12 }}>Cover letter</div><div className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{a.cover_note}</div></>}
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
@@ -213,6 +217,7 @@ export default function CandidateProfile() {
 
       {drop && <DropReason applicant={a} stage={drop} onClose={() => setDrop(null)} onPick={(reason) => { const st = drop; setDrop(null); moveTo(st, { drop_reason: reason }) }} />}
       {mail && <EmailModal applicant={a} jobTitle={a.job_title} onClose={() => setMail(false)} onSent={(r) => { setInfo(r.delivered ? `Email sent to ${r.to}.` : `Email to ${r.to} saved in the outbox (sending is not configured on this server).`); load() }} setError={setError} />}
+      {editing && <DetailsEditor applicantId={a.id} name={a.name} onClose={() => setEditing(false)} onSaved={load} />}
       {offer && <OfferModal applicant={a} jobTitle={a.job_title} onClose={() => { setOffer(false); setOffersKey((k) => k + 1) }} />}
     </div>
   )

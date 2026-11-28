@@ -8,6 +8,7 @@ import { JobsTab } from './Jobs.jsx'
 import { ClientsTab } from './Clients.jsx'
 import { DropReason } from './Position.jsx'
 import { OffersCard, OfferModal } from './Offers.jsx'
+import ExportModal from './ExportModal.jsx'
 
 // Careers (add-on): the two public pages, the positions and the applicants.
 const APP_STATUS = { new: ['blue', 'New'], shortlisted: ['amber', 'Shortlisted'], rejected: ['red', 'Rejected'], hired: ['green', 'Hired'] }
@@ -48,6 +49,7 @@ function ApplicantsTab({ setError, setInfo }) {
   const [jobs, setJobs] = useState([])
   const [filter, setFilter] = useState({ job_id: '', status: '', q: '' })
   const [open, setOpen] = useState(null)
+  const [exporting, setExporting] = useState(false)
   const load = () => {
     // people who applied for a position; the talent pool has its own tab
     const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(filter).filter(([, v]) => v)), job_id: filter.job_id || 'positions' }).toString()
@@ -76,7 +78,9 @@ function ApplicantsTab({ setError, setInfo }) {
         </select>
         <input style={{ width: 260 }} placeholder="Search name, email or CV text…" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
         {rows && <span className="small dim">{rows.length} applicant{rows.length === 1 ? '' : 's'}</span>}
+        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={() => setExporting(true)}><Icon name="download" size={15} /> Export to Excel</button>
       </div>
+      {exporting && <ExportModal preset={{ scope: 'positions', job_id: filter.job_id }} onClose={() => setExporting(false)} />}
       {!rows ? <div className="dim">Loading…</div> : rows.length === 0 ? <div className="card muted-note">No applicant yet. Share your public pages to receive applications.</div> : (
         <div className="card" style={{ padding: 0 }}>
           <table>

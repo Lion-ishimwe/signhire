@@ -62,6 +62,21 @@ export const FIELD_LIBRARY = [
   { key: 'diploma_file', type: 'file', label: 'Diploma or certificate (PDF, Word or image)' },
   { key: 'id_document', type: 'file', label: 'ID document (PDF or image)' },
   { key: 'referral', type: 'text', label: 'How did you hear about us?' },
+  // the rest of the candidate record (see careers/export.js): asked only if the organisation adds them
+  { key: 'location', type: 'text', label: 'City / location' },
+  { key: 'description', type: 'textarea', label: 'About you' },
+  { key: 'skills', type: 'text', label: 'Skills' },
+  { key: 'employment_status', type: 'select', label: 'Employment status', options: ['Employed', 'Self-employed', 'Unemployed', 'Student'] },
+  { key: 'current_department', type: 'text', label: 'Current department' },
+  { key: 'industry', type: 'text', label: 'Industry' },
+  { key: 'current_salary', type: 'text', label: 'Current salary' },
+  { key: 'current_benefits', type: 'text', label: 'Current benefits' },
+  { key: 'expected_benefits', type: 'text', label: 'Expected benefits' },
+  { key: 'notice_period', type: 'text', label: 'Notice period' },
+  { key: 'highest_qualification', type: 'select', label: 'Highest qualification', options: ['Secondary school', 'Diploma', "Bachelor's degree", "Master's degree", 'Doctorate', 'Professional certification'] },
+  { key: 'graduation_date', type: 'date', label: 'Graduation date' },
+  { key: 'referrer_name', type: 'text', label: 'Referred by (name)' },
+  { key: 'referrer_reference', type: 'text', label: 'Referrer employee number' },
 ];
 
 export const FIELD_TYPES = ['text', 'textarea', 'email', 'tel', 'url', 'number', 'date', 'select', 'checkbox', 'file'];

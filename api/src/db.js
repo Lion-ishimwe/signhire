@@ -1228,6 +1228,8 @@ export async function initSchema() {
     'ALTER TABLE sign_fields ADD COLUMN fill VARCHAR(20) NULL',
     // Settings -> Notifications (admins): email an applicant when they move to another pipeline stage
     'ALTER TABLE companies ADD COLUMN notify_stage_change TINYINT(1) NOT NULL DEFAULT 0',
+    // What recruiters keep on a candidate themselves (owner, vendor, rating, start / probation / leave dates)
+    'ALTER TABLE applicants ADD COLUMN record JSON NULL',
     `CREATE TABLE IF NOT EXISTS offers (
       id INT AUTO_INCREMENT PRIMARY KEY,
       company_id INT NOT NULL,

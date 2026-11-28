@@ -86,7 +86,7 @@ function cleanDesign(input, companyName) {
 function cleanForm(input) {
   const seen = new Set();
   const fields = [];
-  for (const f of Array.isArray(input?.fields) ? input.fields.slice(0, 40) : []) {
+  for (const f of Array.isArray(input?.fields) ? input.fields.slice(0, 60) : []) {
     const key = str(f?.key, 40).toLowerCase();
     if (!KEY_RE.test(key) || seen.has(key)) continue;
     const type = FIELD_TYPES.includes(f?.type) ? f.type : 'text';
@@ -521,7 +521,9 @@ router.get('/applicants/:id', staff, async (req, res) => {
   // labels from the form this entry came through (talent pool or positions), the other form as fallback
   const labels = Object.fromEntries([...site.form.fields, ...formFor(site, a.job_id ? 'jobs' : 'talent').fields].map((f) => [f.key, f.label]));
   const ans = parse(answers, {});
-  out.answers = Object.entries(ans).map(([key, value]) => ({ key, label: labels[key] || key, value }));
+  const library = Object.fromEntries(FIELD_LIBRARY.map((f) => [f.key, f.label]));
+  out.answers = Object.entries(ans).map(([key, value]) => ({ key, label: labels[key] || library[key] || key, value }));
+  out.record = parse(a.record, null) || (a.record && typeof a.record === 'object' ? a.record : {});
   out.files = parse(files, []).map((f) => ({ key: f.key, label: f.label || labels[f.key] || f.key, name: f.name, ext: f.ext, size: f.size }));
   const stages = await ensureStages(req.user.company_id);
   const st = stages.find((x) => x.id === a.stage_id);

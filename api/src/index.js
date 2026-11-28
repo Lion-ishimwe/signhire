@@ -27,6 +27,7 @@ import careersRoutes from './routes/careersRoutes.js';
 import careersClientRoutes from './routes/careersClientRoutes.js';
 import careersPipelineRoutes from './routes/careersPipelineRoutes.js';
 import careersOfferRoutes from './routes/careersOfferRoutes.js';
+import careersExportRoutes from './routes/careersExportRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
 import signRoutes from './routes/signRoutes.js';
@@ -76,6 +77,7 @@ app.use('/api/rtc', rtcRoutes);
 app.use('/api/careers/clients', careersClientRoutes);
 app.use('/api/careers', careersPipelineRoutes);
 app.use('/api/careers', careersOfferRoutes);
+app.use('/api/careers', careersExportRoutes);
 app.use('/api/careers', careersRoutes);
 
 // Express 5 forwards rejected promises from async handlers here automatically.

@@ -10,6 +10,7 @@ import { JobEditor, JobMenu, JOB_STATUS } from './Jobs.jsx'
 import { AttachmentsBrowser } from './Clients.jsx'
 import { OfferModal } from './Offers.jsx'
 import Compare from './Compare.jsx'
+import ExportModal from './ExportModal.jsx'
 
 // One position: its candidates on a kanban board (one column per pipeline
 // stage, drag a card or use its menu to move it), a summary and the files.
@@ -32,6 +33,7 @@ export default function PositionPage() {
   const [details, setDetails] = useState(null) // applicant id in the quick Details modal
   const [mail, setMail] = useState(null) // applicant in the email composer
   const [offer, setOffer] = useState(null) // applicant an offer is being made to
+  const [exporting, setExporting] = useState(false)
   const confirm = useConfirm()
   const navigate = useNavigate()
   const isAdmin = auth.user?.role === 'admin'
@@ -105,6 +107,7 @@ export default function PositionPage() {
         <button className={`tab${tab === 'compare' ? ' active' : ''}`} onClick={() => setTab('compare')}>Compare</button>
         <button className={`tab${tab === 'summary' ? ' active' : ''}`} onClick={() => setTab('summary')}>Summary</button>
         <button className={`tab${tab === 'attachments' ? ' active' : ''}`} onClick={() => setTab('attachments')}>Attachments</button>
+        <button className="btn ghost sm pos-export" onClick={() => setExporting(true)}><Icon name="download" size={14} /> Export to Excel</button>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
@@ -126,6 +129,7 @@ export default function PositionPage() {
       )}
       {tab === 'attachments' && <PositionFiles job={job} setError={setError} />}
       {open && <ApplicantModal id={open} stages={stages} onClose={() => setOpen(null)} onChanged={load} onMoved={load} onDelete={isAdmin ? remove : null} setError={setError} />}
+      {exporting && <ExportModal preset={{ scope: 'positions', job_id: id }} onClose={() => setExporting(false)} />}
       {offer && <OfferModal applicant={offer} jobTitle={job.title} onClose={() => setOffer(null)} />}
       {details && <DetailsModal id={details} onClose={() => setDetails(null)} onOpenFull={(a) => { setDetails(null); setOpen(a.id) }} onEmail={(a) => { setDetails(null); setMail(a) }} setError={setError} />}
       {mail && <EmailModal applicant={mail} jobTitle={job.title} onClose={() => setMail(null)} onSent={(r) => setInfo(r.delivered ? `Email sent to ${r.to}.` : `Email to ${r.to} saved in the outbox (sending is not configured on this server).`)} setError={setError} />}
