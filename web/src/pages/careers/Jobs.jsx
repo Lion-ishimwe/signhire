@@ -87,10 +87,23 @@ export function JobEditor({ job, onClose, onSaved }) {
   useEffect(() => { api('/careers/clients').then((rows) => { setClients(rows); if (!job.client_id) { const d = rows.find((c) => c.is_default) || rows[0]; if (d) setF((x) => ({ ...x, client_id: x.client_id || d.id })) } }).catch(() => setClients([])) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  // the position's offer letter: sent by itself when a candidate enters the Offer stage
+  const [offer, setOffer] = useState({ template_id: '', salary: '', signer_id: '' })
+  const [offerOpts, setOfferOpts] = useState(null)
+  const [team, setTeam] = useState([])
+  useEffect(() => {
+    api('/careers/offer-options').then(setOfferOpts).catch(() => setOfferOpts({ can_send: false, templates: [] }))
+    api('/careers/offer-signers').then(setTeam).catch(() => {})
+    if (job.id) api(`/careers/jobs/${job.id}/offer-setup`).then((o) => setOffer({ template_id: o.template_id || '', salary: o.salary || '', signer_id: o.signer_id || '' })).catch(() => {})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (status) => {
     setBusy(true); setErr('')
     const body = { ...f, client_id: f.client_id || null, closes_at: f.closes_at || null, status: status || f.status, guest_from_stage_id: f.guest_from_stage_id ? Number(f.guest_from_stage_id) : null }
-    try { if (job.id) await api.put(`/careers/jobs/${job.id}`, body); else await api.post('/careers/jobs', body); onSaved() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try {
+      const saved = job.id ? await api.put(`/careers/jobs/${job.id}`, body) : await api.post('/careers/jobs', body)
+      if (offerOpts?.can_send && (job.id || offer.template_id)) await api.put(`/careers/jobs/${saved.id}/offer-setup`, { template_id: offer.template_id || null, salary: offer.salary, signer_id: offer.signer_id || null }, { quiet: true })
+      onSaved()
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -113,6 +126,29 @@ export function JobEditor({ job, onClose, onSaved }) {
           </select>
           <div className="small dim">The client's guests see the candidates who reached this stage, with the details each guest was granted (Client → Guests).</div>
         </div>
+        {offerOpts?.can_send && (
+          <div className="job-offer">
+            <div className="stat-label">Offer letter (optional)</div>
+            <div className="small dim" style={{ margin: '2px 0 10px' }}>Choose a document template and the candidate receives the offer letter to sign as soon as they are moved to the Offer stage. After they sign, it goes to the person who signs for the company, and everyone receives the signed copy by email.</div>
+            {offerOpts.templates.length === 0 ? <div className="small dim">You have no document template yet. Create one in Docs → Templates, with a signer left without a name for the candidate.</div> : (
+              <div className="job-offer-grid">
+                <div className="field" style={{ margin: 0 }}><label>Offer template</label>
+                  <select value={offer.template_id} onChange={(e) => setOffer({ ...offer, template_id: e.target.value })}>
+                    <option value="">No automatic offer</option>
+                    {offerOpts.templates.map((x) => <option key={x.id} value={x.id} disabled={x.open_signers === 0}>{x.title}{x.open_signers === 0 ? ' (no open signer)' : ''}</option>)}
+                  </select>
+                </div>
+                <div className="field" style={{ margin: 0 }}><label>Proposed salary</label><input value={offer.salary} disabled={!offer.template_id} maxLength={120} placeholder="RWF 1,200,000 per month" onChange={(e) => setOffer({ ...offer, salary: e.target.value })} /></div>
+                <div className="field" style={{ margin: 0 }}><label>Signs for the company</label>
+                  <select value={offer.signer_id} disabled={!offer.template_id} onChange={(e) => setOffer({ ...offer, signer_id: e.target.value })}>
+                    <option value="">Whoever moves the candidate</option>
+                    {team.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {err && <div className="error-text" style={{ marginBottom: 8 }}>{err}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn ghost" onClick={onClose}>Cancel</button>

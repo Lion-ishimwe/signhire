@@ -12,7 +12,7 @@ import { decodeFile, sniffDoc, uploadPath, deleteUpload } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
 import {
   MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, FILLS, moduleEnabled, canSend, newToken, signLink, clientIp,
-  logEvent, inviteLevel, publicSigner, createDraft, copyLayout, safeName,
+  logEvent, inviteLevel, publicSigner, createDraft, copyLayout, safeName, sendDocument,
 } from '../documents/core.js';
 import { offerSent, offerOfDocument } from '../careers/offers.js';
 
@@ -215,28 +215,13 @@ router.put('/:id', sender, async (req, res) => {
 router.post('/:id/send', sender, async (req, res) => {
   const doc = await loadDoc(req, res);
   if (!doc) return;
-  if (doc.is_template) return res.status(409).json({ error: 'A template is not sent: use it to start a document' });
-  if (doc.status !== 'draft') return res.status(409).json({ error: 'This document was already sent' });
-  const [signers] = await pool.query('SELECT id, name, email, role, level FROM sign_signers WHERE document_id = ? ORDER BY level, id', [doc.id]);
-  if (!signers.length) return res.status(400).json({ error: 'Add at least one signer' });
-  const unnamed = signers.find((s) => !s.name || !isEmail(s.email));
-  if (unnamed) return res.status(400).json({ error: `Every signer needs a name and a valid email address${unnamed.role ? ` (${unnamed.role})` : ''}` });
-  const [sigs] = await pool.query("SELECT DISTINCT signer_id FROM sign_fields WHERE document_id = ? AND type = 'signature'", [doc.id]);
-  const missing = signers.filter((s) => !sigs.some((f) => f.signer_id === s.id));
-  if (missing.length) return res.status(400).json({ error: `Place a signature field for ${missing.map((s) => s.name || s.role).join(', ')}` });
-  // someone with an account in this organisation finds the document under "My documents"
-  await pool.query(
-    `UPDATE sign_signers s LEFT JOIN users u ON u.email = s.email AND u.company_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
-     SET s.user_id = u.id WHERE s.document_id = ?`, [doc.company_id, doc.id]);
-  const first = Math.min(...signers.map((s) => s.level));
-  await pool.query("UPDATE sign_documents SET status = 'sent', sent_at = NOW(), current_level = ? WHERE id = ?", [first, doc.id]);
-  logEvent(doc.id, 'sent', { detail: `Sent to ${signers.length} signer(s)`, actor: req.user.name || req.user.email, ip: clientIp(req) });
-  const [[fresh]] = await pool.query('SELECT * FROM sign_documents WHERE id = ?', [doc.id]);
-  await inviteLevel(fresh);
+  let sent;
+  try { sent = await sendDocument(doc, req.user, clientIp(req)); }
+  catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: e.message }); }
   // an offer: the applicant moves to the Offer stage
-  const moved = await offerSent(fresh, req.user).catch((e) => { console.error('offer stage not updated:', e.message); return null; });
+  const moved = await offerSent(sent.doc, req.user).catch((e) => { console.error('offer stage not updated:', e.message); return null; });
   if (moved) logEvent(doc.id, 'offer', { detail: `The candidate was moved to "${moved.stage.name}"`, actor: req.user.name || req.user.email });
-  audit(req.user, 'document_sent', `Document "${doc.title}" sent for signature to ${signers.length} signer(s)`);
+  audit(req.user, 'document_sent', `Document "${doc.title}" sent for signature to ${sent.signers} signer(s)`);
   res.json({ ok: true });
 });
 

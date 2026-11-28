@@ -2251,3 +2251,7 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .exp-form .field { margin: 0; }
 .exp-form .field.wide { grid-column: 1 / -1; }
 .tabs .pos-export { margin-left: auto; align-self: center; border-bottom: 1px solid var(--border); color: var(--text); }
+
+/* The offer letter of a position, in the position editor */
+.job-offer { margin: 4px 0 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.job-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }

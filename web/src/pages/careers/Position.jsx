@@ -62,6 +62,8 @@ export default function PositionPage() {
     try {
       const r = await api.put(`/careers/applicants/${applicant.id}/stage`, { stage_id: stage.id, ...extra })
       if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id)
+if (r.offer_sent) setInfo(`${applicant.name} moved to ${stage.name}. The offer letter was sent to them to sign.`)
+      else if (r.offer_warning) setError(r.offer_warning)
       if (r.candidate_notified && !r.account_created && !r.account_linked) setInfo(`${applicant.name} moved to ${stage.name}. They were told by email.`)
       if (r.account_created) setInfo(`${applicant.name} moved to ${stage.name}. Candidate account ${r.account_restored ? 'restored' : 'created'}; the login was sent to ${applicant.email}.`)
       else if (r.account_linked) setInfo(`${applicant.name} moved to ${stage.name} and linked to their existing candidate account.`)

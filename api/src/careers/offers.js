@@ -10,7 +10,7 @@
 import fsp from 'node:fs/promises';
 import { pool } from '../db.js';
 import { uploadPath } from '../uploads.js';
-import { createDraft, copyLayout, logEvent } from '../documents/core.js';
+import { createDraft, copyLayout, logEvent, sendDocument, moduleEnabled as documentsEnabled } from '../documents/core.js';
 import { ensureStages, moveApplicant } from './pipeline.js';
 
 const day = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -73,7 +73,8 @@ export async function createOffer({ user, applicant, templateId, salary, startDa
   const mine = made[roles.findIndex((r) => r.id === slot.id)];
   await pool.query('UPDATE sign_signers SET name = ?, email = ? WHERE id = ?', [applicant.name, String(applicant.email).toLowerCase(), mine.id]);
 
-  const values = { candidate_name: applicant.name, position: applicant.job_title || '', salary: salary || '', start_date: startDate ? day(startDate) : '' };
+  const [[co]] = await pool.query('SELECT name FROM companies WHERE id = ?', [user.company_id]);
+  const values = { candidate_name: applicant.name, position: applicant.job_title || '', salary: salary || '', start_date: startDate ? day(startDate) : '', company_name: co?.name || '' };
   for (const [fill, value] of Object.entries(values)) {
     await pool.query('UPDATE sign_fields SET value = ? WHERE document_id = ? AND fill = ?', [value || null, documentId, fill]);
   }
@@ -82,6 +83,56 @@ export async function createOffer({ user, applicant, templateId, salary, startDa
     [user.company_id, applicant.id, applicant.job_id, documentId, tpl.id, salary || null, startDate || null, user.id, user.name || user.email]);
   logEvent(documentId, 'offer', { detail: `Offer prepared for ${applicant.name}${applicant.job_title ? ` (${applicant.job_title})` : ''} from the template "${tpl.title}"`, actor: user.name || user.email });
   return { id: r.insertId, document_id: documentId };
+}
+
+// ---- a position's own offer letter: template, proposed salary, who signs for the company
+export async function getOfferSetup(jobId) {
+  const [[j]] = await pool.query('SELECT offer_template_id, offer_salary, offer_signer_id FROM jobs WHERE id = ?', [jobId]);
+  return { template_id: j?.offer_template_id || null, salary: j?.offer_salary || '', signer_id: j?.offer_signer_id || null };
+}
+export async function saveOfferSetup(job, body) {
+  const templateId = parseInt(body?.template_id, 10) || null;
+  if (templateId) {
+    const [[t]] = await pool.query('SELECT id FROM sign_documents WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND is_template = 1', [templateId, job.company_id]);
+    if (!t) throw fail(400, 'Choose one of your document templates');
+  }
+  const signerId = parseInt(body?.signer_id, 10) || null;
+  if (signerId) {
+    const [[u]] = await pool.query("SELECT id FROM users WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND is_active = 1 AND role IN ('admin','assessor')", [signerId, job.company_id]);
+    if (!u) throw fail(400, 'Choose a member of your team to sign for the company');
+  }
+  const salary = String(body?.salary ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120) || null;
+  await pool.query('UPDATE jobs SET offer_template_id = ?, offer_salary = ?, offer_signer_id = ? WHERE id = ?', [templateId, templateId ? salary : null, templateId ? signerId : null, job.id]);
+  return getOfferSetup(job.id);
+}
+
+// A candidate entered the Offer stage of a position that has an offer letter:
+// the offer is prepared and sent by itself. Returns null when there is nothing
+// to do, { sent, document_id } when it went out, or { warning, document_id? }
+// when it could not be sent (the draft, if any, waits in Docs to be completed).
+export async function autoOffer({ applicant, stage, user, ip = '' }) {
+  if (!applicant.job_id || stage.kind !== 'open' || !(stage.key_offer || /offer/i.test(stage.name))) return null;
+  const setup = await getOfferSetup(applicant.job_id);
+  if (!setup.template_id) return null;
+  if (!(await documentsEnabled(applicant.company_id))) return { warning: 'The offer letter was not sent: Documents is not enabled for your organisation.' };
+  if ((await offersOfApplicant(applicant.id)).some((o) => ['draft', 'sent', 'accepted'].includes(o.status))) return null;
+  let made;
+  try { made = await createOffer({ user, applicant, templateId: setup.template_id, salary: setup.salary, startDate: null, title: '' }); }
+  catch (e) { if (!e.status) throw e; return { warning: `The offer letter was not sent: ${e.message}` }; }
+  // whoever is left open on the template signs for the company
+  const [open] = await pool.query("SELECT id FROM sign_signers WHERE document_id = ? AND (email IS NULL OR email = '')", [made.document_id]);
+  if (open.length > 1) return { document_id: made.document_id, warning: 'The offer letter was prepared but not sent: the template has more than one signer to name. Complete it in Docs.' };
+  if (open.length === 1) {
+    const [[who]] = await pool.query("SELECT name, email FROM users WHERE id = ? AND company_id = ? AND deleted_at IS NULL AND is_active = 1", [setup.signer_id || user.id, applicant.company_id]);
+    const [[me]] = who ? [[who]] : await pool.query('SELECT name, email FROM users WHERE id = ?', [user.id]);
+    if (!me?.email || me.email.toLowerCase() === String(applicant.email).toLowerCase()) return { document_id: made.document_id, warning: 'The offer letter was prepared but not sent: nobody is set to sign for the company. Complete it in Docs.' };
+    await pool.query('UPDATE sign_signers SET name = ?, email = ? WHERE id = ?', [me.name || me.email, me.email.toLowerCase(), open[0].id]);
+  }
+  const [[doc]] = await pool.query('SELECT * FROM sign_documents WHERE id = ?', [made.document_id]);
+  try { await sendDocument(doc, user, ip); }
+  catch (e) { if (!e.status) throw e; return { document_id: made.document_id, warning: `The offer letter was prepared but not sent: ${e.message}. Complete it in Docs.` }; }
+  logEvent(doc.id, 'offer', { detail: `Sent by itself when ${applicant.name} was moved to "${stage.name}"`, actor: user.name || user.email });
+  return { sent: true, document_id: made.document_id };
 }
 
 // Which offer a document belongs to, if any (shown in the document editor)

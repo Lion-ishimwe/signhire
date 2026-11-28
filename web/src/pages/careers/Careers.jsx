@@ -311,6 +311,8 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
       const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...extra })
       if (r.account_created) setInfo(`Candidate account created; the login was sent to ${a.email}.`)
       else if (r.account_warning) setError(`Moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
+      if (r.offer_sent) setInfo(`${a.name} moved to ${stage.name}. The offer letter was sent to them to sign.`)
+      else if (r.offer_warning) setError(r.offer_warning)
       reload(); onChanged(); onMoved?.()
     } catch (e) { setError(e.message) }
   }

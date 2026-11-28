@@ -182,6 +182,79 @@ await pool.query('UPDATE users SET permissions = ? WHERE id = ?', [JSON.stringif
 ok('without Careers access there are no offers', (await j(`/careers/applicants/${ivy.id}/offers`, {}, AS)).status === 403);
 await pool.query('UPDATE users SET permissions = ? WHERE id = ?', [asr.permissions == null ? null : (typeof asr.permissions === 'string' ? asr.permissions : JSON.stringify(asr.permissions)), asr.id]);
 
+// ---- a position with its own offer letter: sent by itself at the Offer stage
+const autoTpl = (await j('/documents', { method: 'POST', body: { file: await pdf(), file_name: 'Auto offer.pdf', template: true } }, A)).d.id;
+await j(`/documents/${autoTpl}`, { method: 'PUT', body: { title: 'Auto offer',
+  signers: [{ name: '', email: '', role: 'Candidate', level: 1 }, { name: '', email: '', role: 'Company', level: 2 }],
+  fields: [
+    { signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.8, w: 0.3, h: 0.06 }, { signer: 0, type: 'name', page: 1, x: 0.1, y: 0.7, w: 0.3, h: 0.03 },
+    { signer: 0, type: 'text', page: 1, x: 0.1, y: 0.6, w: 0.3, h: 0.03, label: 'ID number', required: false },
+    { signer: 1, type: 'signature', page: 1, x: 0.55, y: 0.8, w: 0.3, h: 0.06 }, { signer: 1, type: 'name', page: 1, x: 0.55, y: 0.7, w: 0.3, h: 0.03 },
+    { signer: 1, type: 'text', page: 1, x: 0.1, y: 0.2, w: 0.3, h: 0.03, fill: 'company_name' }, { signer: 1, type: 'text', page: 1, x: 0.1, y: 0.25, w: 0.3, h: 0.03, fill: 'position' },
+    { signer: 1, type: 'text', page: 1, x: 0.1, y: 0.3, w: 0.3, h: 0.03, fill: 'salary' },
+  ] } }, A);
+const autoJob = (await j('/careers/jobs', { method: 'POST', body: { title: `Auto ${stamp}`, description: 'Offers itself.' } }, A)).d;
+const [[adminUser]] = await pool.query("SELECT id, name FROM users WHERE email = 'admin@exam.local'");
+ok('a position has no offer letter by default', (await j(`/careers/jobs/${autoJob.id}/offer-setup`, {}, A)).d.template_id === null);
+ok('the offer letter must be one of our templates, signed by one of our team', (await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: docId } }, A)).status === 400
+  && (await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: autoTpl, signer_id: 99999999 } }, A)).status === 400);
+const setup = await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: autoTpl, salary: 'RWF 2,000,000 per month', signer_id: adminUser.id } }, A);
+ok('a position keeps its offer template, proposed salary and company signer', setup.status === 200 && setup.d.template_id === autoTpl && setup.d.salary === 'RWF 2,000,000 per month' && setup.d.signer_id === adminUser.id, setup.d);
+ok('the team members who can sign are listed', (await j('/careers/offer-signers', {}, A)).d.some((u) => u.id === adminUser.id));
+const plainJobs = (await j('/careers/jobs', {}, A)).d;
+ok('the proposed salary is not on the position lists', !JSON.stringify(plainJobs).includes('RWF 2,000,000'));
+
+const amy = await applicant('Amy Auto', autoJob.id);
+const early = await j(`/careers/applicants/${amy.id}/stage`, { method: 'PUT', body: { stage_id: stages.filter((x) => x.kind === 'open')[1].id } }, A);
+ok('nothing is sent before the Offer stage', early.d.offer_sent === false && (await j(`/careers/applicants/${amy.id}/offers`, {}, A)).d.length === 0, early.d);
+await pool.query('UPDATE companies SET notify_stage_change = 1 WHERE id = ?', [co.id]);
+const atOffer = await j(`/careers/applicants/${amy.id}/stage`, { method: 'PUT', body: { stage_id: offerStage.id } }, A);
+await pool.query('UPDATE companies SET notify_stage_change = 0 WHERE id = ?', [co.id]);
+ok('entering the Offer stage sends the offer letter by itself', atOffer.status === 200 && atOffer.d.offer_sent === true && atOffer.d.offer_document_id > 0 && atOffer.d.offer_warning === null, atOffer.d);
+const autoDoc = (await j(`/documents/${atOffer.d.offer_document_id}`, {}, A)).d;
+ok('the candidate signs first, then the company signer of the position', autoDoc.status === 'sent' && autoDoc.signers[0].email === amy.email && autoDoc.signers[0].level === 1 && autoDoc.signers[1].email === 'admin@exam.local' && autoDoc.signers[1].level === 2, autoDoc.signers);
+ok('company name, position and proposed salary are written in', val(autoDoc, 'company_name') === 'Acme Assessments Ltd' && val(autoDoc, 'position') === autoJob.title && val(autoDoc, 'salary') === 'RWF 2,000,000 per month', autoDoc.fields);
+const [amyMail] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject NOT LIKE '% is your Signhire code' ORDER BY id", [amy.email]);
+ok('the candidate is emailed the offer to sign, and no second email about the stage', amyMail.length === 1 && /please sign/.test(amyMail[0].subject), amyMail);
+ok('the offer shows on the candidate as sent', (await j(`/careers/applicants/${amy.id}/offers`, {}, A)).d[0]?.status === 'sent');
+
+// the candidate signs, then it comes back to the company; everyone gets the signed copy
+const am = await session(atOffer.d.offer_document_id, amy.email);
+const amyFields = (await j(`/sign/${am.token}/content`, {}, null, am.session)).d.fields;
+const idBox = amyFields.find((x) => x.label === 'ID number');
+const amySigned = await j(`/sign/${am.token}/sign`, { method: 'POST', body: { consent: true, signature: png(), values: { [idBox.id]: '1199080000000000' } } }, null, am.session);
+const [toAdmin] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = 'admin@exam.local' AND subject LIKE ? ORDER BY id DESC LIMIT 1", [`%please sign "${autoDoc.title}"%`]);
+ok('after the candidate signs it comes to the company signer', amySigned.status === 200 && amySigned.d.completed === false && toAdmin.length === 1, { amySigned: amySigned.d, toAdmin });
+const ad = await session(atOffer.d.offer_document_id, 'admin@exam.local');
+const adminSigned = await j(`/sign/${ad.token}/sign`, { method: 'POST', body: { consent: true, signature: png() } }, null, ad.session);
+const done = async (email) => (await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [email, `%"${autoDoc.title}" is fully signed`]))[0][0].n;
+ok('when both have signed, the candidate and the company each receive the signed copy by email', adminSigned.d?.completed === true && (await done(amy.email)) === 1 && (await done('admin@exam.local')) === 1, { signed: adminSigned.d, candidate: await done(amy.email), company: await done('admin@exam.local') });
+const amyOffer = (await j(`/careers/applicants/${amy.id}/offers`, {}, A)).d[0];
+ok('the offer is accepted and fully signed, and kept in Docs', amyOffer.status === 'accepted' && amyOffer.fully_signed === true && (await fetch(`${B}/documents/${atOffer.d.offer_document_id}/signed`, { headers: { Authorization: `Bearer ${A}` } })).status === 200, amyOffer);
+await j(`/careers/applicants/${amy.id}/stage`, { method: 'PUT', body: { stage_id: first.id } }, A);
+const backAgain = await j(`/careers/applicants/${amy.id}/stage`, { method: 'PUT', body: { stage_id: offerStage.id } }, A);
+ok('coming back to the Offer stage does not send a second offer', backAgain.d.offer_sent === false && (await j(`/careers/applicants/${amy.id}/offers`, {}, A)).d.length === 1, backAgain.d);
+
+// with nobody chosen, whoever moves the candidate signs for the company
+await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: autoTpl, salary: '' } }, A);
+const ben = await applicant('Ben Auto', autoJob.id);
+const benMove = await j(`/careers/applicants/${ben.id}/stage`, { method: 'PUT', body: { stage_id: offerStage.id } }, A);
+const benDoc = (await j(`/documents/${benMove.d.offer_document_id}`, {}, A)).d;
+ok('with no company signer chosen, the person who moved the candidate signs', benMove.d.offer_sent === true && benDoc.signers[1].email === 'admin@exam.local' && val(benDoc, 'salary') === null, { move: benMove.d, signers: benDoc.signers });
+await j(`/documents/${benMove.d.offer_document_id}/cancel`, { method: 'POST' }, A);
+
+// a template that cannot be completed by itself is left as a draft, with a clear message
+const wide = (await j('/documents', { method: 'POST', body: { file: await pdf(), file_name: 'Wide.pdf', template: true } }, A)).d.id;
+await j(`/documents/${wide}`, { method: 'PUT', body: { signers: [{ role: 'Candidate', level: 1 }, { role: 'HR', level: 2 }, { role: 'Director', level: 3 }], fields: [0, 1, 2].map((i) => ({ signer: i, type: 'signature', page: 1, x: 0.1 + i * 0.3, y: 0.8, w: 0.2, h: 0.06 })) } }, A);
+await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: wide } }, A);
+const cat = await applicant('Cat Auto', autoJob.id);
+const catMove = await j(`/careers/applicants/${cat.id}/stage`, { method: 'PUT', body: { stage_id: offerStage.id } }, A);
+ok('an offer that cannot be completed by itself waits as a draft, and says why', catMove.status === 200 && catMove.d.offer_sent === false && /more than one signer/.test(catMove.d.offer_warning || '') && (await j(`/careers/applicants/${cat.id}/offers`, {}, A)).d[0]?.status === 'draft', catMove.d);
+const cleared = await j(`/careers/jobs/${autoJob.id}/offer-setup`, { method: 'PUT', body: { template_id: null } }, A);
+const dee = await applicant('Dee Plain', autoJob.id);
+const deeMove = await j(`/careers/applicants/${dee.id}/stage`, { method: 'PUT', body: { stage_id: offerStage.id } }, A);
+ok('with the offer letter removed from the position, nothing is sent', cleared.d.template_id === null && deeMove.d.offer_sent === false && deeMove.d.offer_warning === null && (await j(`/careers/applicants/${dee.id}/offers`, {}, A)).d.length === 0, deeMove.d);
+
 // leave Careers as it was found for the other suites
 if (!co.careers_enabled) await j(`/super/companies/${co.id}/careers`, { method: 'POST', body: { enabled: false } }, S);
 console.log(out.join('\n'));

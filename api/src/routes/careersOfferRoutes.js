@@ -7,7 +7,7 @@ import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { staff } from '../careers/access.js';
 import { canSend } from '../documents/core.js';
-import { createOffer, offersOfApplicant, offersOfJob } from '../careers/offers.js';
+import { createOffer, offersOfApplicant, offersOfJob, getOfferSetup, saveOfferSetup } from '../careers/offers.js';
 import { assessmentsFor, summarise, documentsFor } from '../careers/profile.js';
 import { ensureStages } from '../careers/pipeline.js';
 
@@ -55,6 +55,31 @@ router.post('/applicants/:id/offers', requireAuth, staff, async (req, res) => {
     if (!e.status) throw e;
     res.status(e.status).json({ error: e.message });
   }
+});
+
+// ---- a position's offer letter: sent by itself when a candidate enters the Offer stage
+async function loadJob(req, res) {
+  const [[job]] = await pool.query('SELECT id, company_id, title FROM jobs WHERE id = ? AND company_id = ? AND deleted_at IS NULL', [req.params.id, req.user.company_id]);
+  if (!job) res.status(404).json({ error: 'Position not found' });
+  return job;
+}
+router.get('/jobs/:id/offer-setup', requireAuth, staff, async (req, res) => {
+  const job = await loadJob(req, res);
+  if (job) res.json(await getOfferSetup(job.id));
+});
+router.put('/jobs/:id/offer-setup', requireAuth, staff, async (req, res) => {
+  const job = await loadJob(req, res);
+  if (!job) return;
+  try {
+    const saved = await saveOfferSetup(job, req.body);
+    audit(req.user, 'job_offer_setup', `Position "${job.title}": offer letter ${saved.template_id ? 'set to be sent at the Offer stage' : 'removed'}`);
+    res.json(saved);
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+});
+// the team members who can sign for the company
+router.get('/offer-signers', requireAuth, staff, async (req, res) => {
+  const [rows] = await pool.query("SELECT id, name, email, role FROM users WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1 AND role IN ('admin','assessor') ORDER BY name", [req.user.company_id]);
+  res.json(rows);
 });
 
 // ---- the candidate profile: everything this person has done since applying

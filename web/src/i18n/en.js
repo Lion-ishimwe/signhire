@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    doc_fill_company_name: "Company name",
     ntf_g_candidates: "Sent to candidates",
     ntf_stage_change: "Tell candidates when they move to another stage",
     ntf_stage_change_d: "For the whole organisation. When a recruiter moves an applicant in a position’s pipeline, the applicant receives an email: a new step, selected, or not taken further. The drop reason is never included.",

@@ -1230,6 +1230,10 @@ export async function initSchema() {
     'ALTER TABLE companies ADD COLUMN notify_stage_change TINYINT(1) NOT NULL DEFAULT 0',
     // What recruiters keep on a candidate themselves (owner, vendor, rating, start / probation / leave dates)
     'ALTER TABLE applicants ADD COLUMN record JSON NULL',
+    // A position's offer letter: sent by itself when a candidate enters the Offer stage
+    'ALTER TABLE jobs ADD COLUMN offer_template_id INT NULL',
+    'ALTER TABLE jobs ADD COLUMN offer_salary VARCHAR(120) NULL',
+    'ALTER TABLE jobs ADD COLUMN offer_signer_id INT NULL',
     `CREATE TABLE IF NOT EXISTS offers (
       id INT AUTO_INCREMENT PRIMARY KEY,
       company_id INT NOT NULL,

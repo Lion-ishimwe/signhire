@@ -14,7 +14,7 @@ export const OFFER_STATUS = {
   declined: ['red', 'Declined'],
   withdrawn: ['gray', 'Withdrawn'],
 }
-const FILL_NAMES = { candidate_name: 'candidate name', position: 'position', salary: 'salary', start_date: 'start date' }
+const FILL_NAMES = { candidate_name: 'candidate name', position: 'position', salary: 'salary', start_date: 'start date', company_name: 'company name' }
 const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 const SHORT = { draft: 'Draft', sent: 'Sent' }

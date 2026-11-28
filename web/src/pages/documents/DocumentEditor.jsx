@@ -14,7 +14,7 @@ const API = import.meta.env.VITE_API_URL || ''
 export const SIGNER_COLORS = ['#0055FF', '#0AA77D', '#B45BD6', '#D9860B', '#D6457A', '#0E8FB0', '#6B7699', '#8A6D3B']
 const TYPES = ['signature', 'initials', 'name', 'date', 'text']
 // what a text field can be filled in with by the sender (offers write these for you)
-const FILLS = ['candidate_name', 'position', 'salary', 'start_date']
+const FILLS = ['candidate_name', 'position', 'salary', 'start_date', 'company_name']
 const TYPE_ICON = { signature: 'edit', initials: 'award', name: 'guest', date: 'calendar', text: 'file-text' }
 // default size of a new field, as a fraction of the page
 const SIZE = { signature: [0.26, 0.06], initials: [0.1, 0.05], name: [0.24, 0.032], date: [0.16, 0.032], text: [0.26, 0.032] }

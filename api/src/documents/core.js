@@ -20,7 +20,7 @@ export const FIELD_TYPES = ['signature', 'initials', 'name', 'date', 'text'];
 // A text field may be filled in by the sender instead of the signer. When a
 // document is prepared as an offer these are written for the sender (see
 // careers/offers.js); the signer sees the text and cannot change it.
-export const FILLS = ['candidate_name', 'position', 'salary', 'start_date'];
+export const FILLS = ['candidate_name', 'position', 'salary', 'start_date', 'company_name'];
 
 export async function moduleEnabled(companyId) {
   if (!companyId) return false;
@@ -73,6 +73,31 @@ export async function inviteLevel(doc) {
     logEvent(doc.id, 'invited', { signerId: s.id, detail: `${s.name} <${s.email}> was asked to sign (level ${doc.current_level})` });
   }
   return signers.length;
+}
+
+// Send a draft: every signer named, a signature field for each, then level 1 is invited.
+// Throws { status, message } when the document is not ready.
+const fail = (status, message) => Object.assign(new Error(message), { status });
+export async function sendDocument(doc, user, ip = '') {
+  if (doc.is_template) throw fail(409, 'A template is not sent: use it to start a document');
+  if (doc.status !== 'draft') throw fail(409, 'This document was already sent');
+  const [signers] = await pool.query('SELECT id, name, email, role, level FROM sign_signers WHERE document_id = ? ORDER BY level, id', [doc.id]);
+  if (!signers.length) throw fail(400, 'Add at least one signer');
+  const unnamed = signers.find((s) => !s.name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email || ''));
+  if (unnamed) throw fail(400, `Every signer needs a name and a valid email address${unnamed.role ? ` (${unnamed.role})` : ''}`);
+  const [sigs] = await pool.query("SELECT DISTINCT signer_id FROM sign_fields WHERE document_id = ? AND type = 'signature'", [doc.id]);
+  const missing = signers.filter((s) => !sigs.some((f) => f.signer_id === s.id));
+  if (missing.length) throw fail(400, `Place a signature field for ${missing.map((s) => s.name || s.role).join(', ')}`);
+  // someone with an account in this organisation finds the document under "My documents"
+  await pool.query(
+    `UPDATE sign_signers s LEFT JOIN users u ON u.email = s.email AND u.company_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
+     SET s.user_id = u.id WHERE s.document_id = ?`, [doc.company_id, doc.id]);
+  const first = Math.min(...signers.map((s) => s.level));
+  await pool.query("UPDATE sign_documents SET status = 'sent', sent_at = NOW(), current_level = ? WHERE id = ?", [first, doc.id]);
+  logEvent(doc.id, 'sent', { detail: `Sent to ${signers.length} signer(s)`, actor: user?.name || user?.email || '', ip });
+  const [[fresh]] = await pool.query('SELECT * FROM sign_documents WHERE id = ?', [doc.id]);
+  await inviteLevel(fresh);
+  return { doc: fresh, signers: signers.length };
 }
 
 // After a signature: move to the next level, or finish the document

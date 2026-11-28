@@ -13,6 +13,7 @@ export default {
     login_welcome: 'Bon retour ! Connectez-vous pour continuer.',
     remember_me: 'Se souvenir de moi',
     login_rights: '© {y} Signhire',
+    doc_fill_company_name: "Nom de l’entreprise",
     ntf_g_candidates: "Envoyés aux candidats",
     ntf_stage_change: "Prévenir les candidats lorsqu’ils changent d’étape",
     ntf_stage_change_d: "Pour toute l’organisation. Lorsqu’un recruteur déplace un candidat dans le pipeline d’un poste, le candidat reçoit un e-mail : nouvelle étape, retenu ou non retenu. Le motif d’abandon n’est jamais indiqué.",
