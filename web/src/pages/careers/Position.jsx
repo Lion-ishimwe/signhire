@@ -60,6 +60,7 @@ export default function PositionPage() {
     try {
       const r = await api.put(`/careers/applicants/${applicant.id}/stage`, { stage_id: stage.id, ...extra })
       if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id)
+      if (r.candidate_notified && !r.account_created && !r.account_linked) setInfo(`${applicant.name} moved to ${stage.name}. They were told by email.`)
       if (r.account_created) setInfo(`${applicant.name} moved to ${stage.name}. Candidate account ${r.account_restored ? 'restored' : 'created'}; the login was sent to ${applicant.email}.`)
       else if (r.account_linked) setInfo(`${applicant.name} moved to ${stage.name} and linked to their existing candidate account.`)
       else if (r.account_warning) setError(`${applicant.name} moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
@@ -151,7 +152,7 @@ function Board({ stages, onMove, onOpen, actions }) {
             {s.candidates.map((c) => (
               <div key={c.id} className="kanban-card" draggable onDragStart={() => setDragging(c)} onDragEnd={() => setDragging(null)} onClick={() => onOpen(c)}>
                 <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
-                  <span className="row" style={{ gap: 6, minWidth: 0, alignItems: 'center' }}><strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</strong><ScoreBadge score={c.ai_score} status={c.ai_status} /></span>
+                  <span className="row" style={{ gap: 6, minWidth: 0, alignItems: 'center' }}><strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</strong></span>
                   <CardMenu c={c} stages={stages} onMove={onMove} onOpen={() => onOpen(c)} actions={actions} />
                 </div>
                 {c.headline && <div className="small dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.headline}</div>}
@@ -159,6 +160,11 @@ function Board({ stages, onMove, onOpen, actions }) {
                   <span title="Applied"><Icon name="calendar" size={12} /> {fmtDay(c.applied_at)}</span>
                   <span title="Time in this stage"><Icon name="timer" size={12} /> {ago(c.stage_changed_at || c.applied_at)}</span>
                   {c.candidate_user_id && <span title="Has a candidate account"><Icon name="check" size={12} /> account</span>}
+                  <span className="kanban-ai">
+                    {c.ai_score != null || c.ai_status === 'pending'
+                      ? <ScoreBadge score={c.ai_score} status={c.ai_status} title={`AI match with this position: ${c.ai_score}%`} />
+                      : <span className="score-badge none sm" title="Not evaluated by AI yet. Use the ⋮ menu → Evaluate with AI.">AI —</span>}
+                  </span>
                 </div>
                 {s.kind === 'rejected' && c.drop_reason && <div className="small" style={{ color: 'var(--error)', marginTop: 4 }}>{c.drop_reason}</div>}
               </div>

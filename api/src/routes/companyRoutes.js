@@ -117,6 +117,20 @@ router.put('/notification-prefs', requireAuth, async (req, res) => {
   res.json(await savePrefs(req.user.id, req.body));
 });
 
+// Settings -> Notifications, for admins: what the organisation tells its applicants
+router.get('/candidate-notices', requireAuth, async (req, res) => {
+  if (req.user.role !== 'admin' || !req.user.company_id) return res.status(403).json({ error: 'Admins only' });
+  const [[c]] = await pool.query('SELECT careers_enabled, notify_stage_change FROM companies WHERE id = ?', [req.user.company_id]);
+  res.json({ available: !!c?.careers_enabled, stage_change: !!c?.notify_stage_change });
+});
+router.put('/candidate-notices', requireAuth, async (req, res) => {
+  if (req.user.role !== 'admin' || !req.user.company_id) return res.status(403).json({ error: 'Admins only' });
+  await pool.query('UPDATE companies SET notify_stage_change = ? WHERE id = ?', [req.body?.stage_change === true ? 1 : 0, req.user.company_id]);
+  audit(req.user, 'settings', `Email to candidates when they change stage switched ${req.body?.stage_change === true ? 'on' : 'off'}`);
+  const [[c]] = await pool.query('SELECT careers_enabled, notify_stage_change FROM companies WHERE id = ?', [req.user.company_id]);
+  res.json({ available: !!c?.careers_enabled, stage_change: !!c?.notify_stage_change });
+});
+
 // The bell: notices addressed to me (every role), plus platform broadcasts for admins
 router.get('/notifications', requireAuth, async (req, res) => {
   const list = [];

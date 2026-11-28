@@ -42,5 +42,15 @@ export async function linkDemoApplicants(companyId, admin) {
       [v.interview_id, v.id, admin.id, admin.name || 'Admin', JSON.stringify(scores), avg >= 4.3 ? 'strong_yes' : avg >= 3.5 ? 'yes' : avg >= 2.8 ? 'maybe' : 'no']);
     scored++;
   }
-  return { linked: n, scored };
+  // an AI match for demo applicants who have none: higher for those who went further
+  const [plain] = await pool.query(
+    `SELECT a.id, ps.kind, ps.position FROM applicants a LEFT JOIN pipeline_stages ps ON ps.id = a.stage_id
+     WHERE a.company_id = ? AND a.ai_score IS NULL AND a.job_id IS NOT NULL AND a.email LIKE 'applicant.%@signhire.demo'`, [companyId]);
+  for (const a of plain) {
+    const base = a.kind === 'hired' ? 84 : a.kind === 'rejected' ? 38 : 48 + Math.min(6, a.position || 0) * 6;
+    const score = Math.max(12, Math.min(97, base + ((a.id * 37) % 17) - 8));
+    await pool.query("UPDATE applicants SET ai_score = ?, ai_status = 'ready', ai_scored_at = NOW(), ai_review = ? WHERE id = ?",
+      [score, JSON.stringify({ model: 'demo data', summary: 'Demo evaluation. With AI configured, this is where the summary of the CV against the position appears, with strengths and gaps.' }), a.id]);
+  }
+  return { linked: n, scored, matched: plain.length };
 }

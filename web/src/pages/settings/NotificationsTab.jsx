@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../../api.js'
+import { api, auth } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
 
@@ -20,6 +20,12 @@ export default function NotificationsTab() {
   const { t } = useI18n()
   const [p, setP] = useState(null)
   const [error, setError] = useState('')
+  const [org, setOrg] = useState(null) // admins: what the organisation tells its applicants
+  useEffect(() => { if (auth.user?.role === 'admin') api('/company/candidate-notices').then(setOrg).catch(() => {}) }, [])
+  const saveOrg = async (stage_change) => {
+    setOrg({ ...org, stage_change }); setError('')
+    try { setOrg(await api.put('/company/candidate-notices', { stage_change })) } catch (e) { setError(e.message); api('/company/candidate-notices').then(setOrg).catch(() => {}) }
+  }
 
   useEffect(() => { api('/company/notification-prefs').then(setP).catch((e) => setError(e.message)) }, [])
 
@@ -59,6 +65,19 @@ export default function NotificationsTab() {
           </div>
         </div>
       ))}
+
+      {org?.available && (
+        <div className="ntf-group">
+          <div className="ntf-group-name">{t('ntf_g_candidates')}</div>
+          <div className="ntf-rows">
+            <div className="ntf-row">
+              <div className="ntf-text"><strong>{t('ntf_stage_change')}</strong><span>{t('ntf_stage_change_d')}</span></div>
+              <div className="ntf-col" />
+              <div className="ntf-col"><Switch checked={org.stage_change} label={t('ntf_stage_change')} onChange={saveOrg} /></div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="ntf-group">
         <div className="ntf-group-name">{t('ntf_g_always')}</div>

@@ -2232,3 +2232,6 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .cmp-th:hover { color: var(--accent); }
 @media (max-width: 1180px) { .cp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cp-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) { .cp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cp-section .cp-table { display: block; overflow-x: auto; } }
+
+/* The AI match on a pipeline card: bottom right */
+.kanban-ai { margin-left: auto; display: inline-flex; align-items: center; }

@@ -100,6 +100,38 @@ const cbell = (await j('/company/notifications', {}, C)).d;
 ok('with the default back, the candidate has a bell notice that opens the signing page', Array.isArray(cbell) && cbell.some((n) => n.subject === 'Please sign "For candidate again"' && /^\/sign\/[a-f0-9]{48}$/.test(n.link || '')), JSON.stringify(cbell).slice(0, 200));
 for (const d of [idc, idc2]) { await j(`/documents/${d}/cancel`, { method: 'POST' }, A); await j(`/documents/${d}`, { method: 'DELETE' }, A); }
 
+// ---- the organisation's choice: tell applicants when they move to another stage
+const [[coRow]] = await pool.query('SELECT careers_enabled FROM companies WHERE id = ?', [co.id]);
+await j(`/super/companies/${co.id}/careers`, { method: 'POST', body: { enabled: true } }, S);
+await pool.query('UPDATE companies SET notify_stage_change = 0 WHERE id = ?', [co.id]);
+const cn = await j('/company/candidate-notices', {}, A);
+ok('admins see the stage-change choice, off by default', cn.status === 200 && cn.d.available === true && cn.d.stage_change === false, JSON.stringify(cn.d));
+ok('only admins can see or change it', (await j('/company/candidate-notices', {}, C)).status === 403 && (await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: true } }, C)).status === 403);
+const nJob = (await j('/careers/jobs', { method: 'POST', body: { title: `Notified ${Date.now()}`, description: 'x' } }, A)).d;
+const nStages = (await j('/careers/stages', {}, A)).d;
+const opens = nStages.filter((x) => x.kind === 'open'), rej = nStages.find((x) => x.kind === 'rejected'), hir = nStages.find((x) => x.kind === 'hired');
+const appEmail = `moved-${Date.now()}@test.invalid`;
+const [ins] = await pool.query("INSERT INTO applicants (company_id, job_id, source, name, email, status, applied_at, stage_id, stage_changed_at, consent_at) VALUES (?, ?, 'job', 'Mona Moved', ?, 'new', NOW(), ?, NOW(), NOW())", [co.id, nJob.id, appEmail, opens[0].id]);
+const mails = async () => (await pool.query('SELECT subject, body FROM mail_outbox WHERE to_email = ? ORDER BY id', [appEmail]))[0];
+const moveTo = (stage, extra = {}) => j(`/careers/applicants/${ins.insertId}/stage`, { method: 'PUT', body: { stage_id: stage.id, ...extra } }, A);
+const quiet = await moveTo(opens[1]);
+ok('while it is off, a move sends nothing', quiet.status === 200 && quiet.d.candidate_notified === false && (await mails()).length === 0, JSON.stringify(quiet.d));
+const on = await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: true } }, A);
+const m1 = await moveTo(opens[2]);
+let sentMails = await mails();
+ok('once on, a move emails the applicant with the new step', on.d.stage_change === true && m1.d.candidate_notified === true && sentMails.length === 1 && /has moved forward$/.test(sentMails[0].subject) && sentMails[0].body.includes(opens[2].name) && sentMails[0].body.includes(nJob.title), JSON.stringify(sentMails));
+const same = await moveTo(opens[2]);
+ok('staying in the same stage sends nothing', same.d.candidate_notified === false && (await mails()).length === 1);
+const m2 = await moveTo(rej, { drop_reason: 'Salary expectations' });
+sentMails = await mails();
+ok('a drop is announced kindly, without the reason', m2.d.candidate_notified === true && sentMails.length === 2 && /an update on your application$/.test(sentMails[1].subject) && !/Salary expectations|Rejected/i.test(sentMails[1].body), JSON.stringify(sentMails[1]));
+await moveTo(hir);
+sentMails = await mails();
+ok('being hired is announced as good news', sentMails.length === 3 && /good news/.test(sentMails[2].subject) && /selected/.test(sentMails[2].body), JSON.stringify(sentMails[2]));
+await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: false } }, A);
+await pool.query('DELETE FROM applicants WHERE id = ?', [ins.insertId]);
+if (!coRow.careers_enabled) await j(`/super/companies/${co.id}/careers`, { method: 'POST', body: { enabled: false } }, S);
+
 // leave both accounts on the defaults for the other suites
 await pool.query('UPDATE users SET notify_prefs = NULL WHERE id IN (?, ?)', [admin.id, cand.id]);
 console.log(out.join('\n'));

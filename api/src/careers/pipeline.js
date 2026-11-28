@@ -3,6 +3,7 @@
 // is kept in a history with who, when and a note (a drop reason when rejected).
 import { pool } from '../db.js';
 import { ensureCandidateAccount } from './candidates.js';
+import { sendMail } from '../mailer.js';
 
 export const DEFAULT_STAGES = [
   { name: 'New', kind: 'open' }, { name: 'Screening', kind: 'open' }, { name: 'Shortlisted', kind: 'open' },
@@ -69,6 +70,26 @@ export async function moveApplicant({ applicant, stageId, user, note = '', dropR
     catch (e) { out.account_warning = e.message; }
   }
   return out;
+}
+
+// Tell the applicant that their application moved (only when the organisation switched it on:
+// Settings -> Notifications). The wording follows the kind of stage; a drop reason is never sent.
+export async function stageChangeEnabled(companyId) {
+  const [[c]] = await pool.query('SELECT notify_stage_change FROM companies WHERE id = ?', [companyId]);
+  return !!c?.notify_stage_change;
+}
+export async function notifyStageChange(applicant, stage) {
+  if (!applicant?.email || !applicant.job_id || !(await stageChangeEnabled(applicant.company_id))) return false;
+  const [[c]] = await pool.query('SELECT name FROM companies WHERE id = ?', [applicant.company_id]);
+  const org = c?.name || 'Signhire';
+  const job = applicant.job_title ? `the position "${applicant.job_title}"` : 'the position you applied for';
+  const text = stage.kind === 'hired'
+    ? ['good news about your application', `We are pleased to tell you that you have been selected for ${job}. We will contact you shortly about the next steps.`]
+    : stage.kind === 'rejected'
+      ? ['an update on your application', `Thank you for your interest in ${job} and for the time you gave to your application. After careful consideration, we will not be taking it further this time. We wish you every success.`]
+      : ['your application has moved forward', `Your application for ${job} has moved to a new step: ${stage.name}. We will contact you if anything is needed from you.`];
+  await sendMail({ companyId: applicant.company_id, to: applicant.email, subject: `${org}: ${text[0]}`, body: `Hello ${applicant.name},\n\n${text[1]}\n\n${org}` });
+  return true;
 }
 
 // Old status values (new / shortlisted / rejected / hired) map onto stages

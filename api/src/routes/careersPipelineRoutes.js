@@ -6,7 +6,7 @@ import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
 import { staff, adminOnly, str } from '../careers/access.js';
-import { ensureStages, listStages, moveApplicant, KINDS, KEY_FLAGS, DEFAULT_DROP_REASONS, OTHER_REASON, listDropReasons } from '../careers/pipeline.js';
+import { ensureStages, listStages, moveApplicant, notifyStageChange, KINDS, KEY_FLAGS, DEFAULT_DROP_REASONS, OTHER_REASON, listDropReasons } from '../careers/pipeline.js';
 
 const router = Router();
 // Sign-in is checked per route: this router shares /api/careers with the public pages
@@ -87,8 +87,10 @@ router.put('/applicants/:id/stage', requireAuth, staff, async (req, res) => {
   let r;
   try { r = await moveApplicant({ applicant: a, stageId: req.body?.stage_id, user: req.user, note: req.body?.note, dropReason: req.body?.drop_reason }); }
   catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  // the applicant hears about a real move, when the organisation switched that on
+  const notified = a.stage_id !== r.stage.id && await notifyStageChange(a, r.stage).catch((e) => { console.error('stage email not sent:', e.message); return false; });
   audit(req.user, 'applicant_stage', `${a.name} (${a.email}) → ${r.stage.name}${a.job_title ? ` for ${a.job_title}` : ''}${r.stage.kind === 'rejected' && req.body?.drop_reason ? ` (${String(req.body.drop_reason).slice(0, 80)})` : ''}`);
-  res.json({ ok: true, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null });
+  res.json({ ok: true, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null, candidate_notified: !!notified });
 });
 
 // ---- drop reasons: the built-in defaults plus the organisation's own
