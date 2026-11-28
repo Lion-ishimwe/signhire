@@ -12,7 +12,7 @@ import { sendMail, APP_URL } from '../mailer.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { hiringMode, ensureDefaultClient } from '../careers/access.js';
 import {
-  hr, moduleEnabled, canManage, STATUSES, SECTIONS, SECTION_KEYS, SELF_SECTIONS, str, day, json, isEmail, mergeSection,
+  hr, moduleEnabled, canManage, STATUSES, NO_ACCESS, SECTIONS, SECTION_KEYS, SELF_SECTIONS, str, day, json, isEmail, mergeSection,
   nextEmployeeNo, ensureFolders, listEmployees, loadEmployee, employeeOfUser, topLevel, applyAccess,
 } from '../people/core.js';
 import { convertApplicant } from '../people/convert.js';
@@ -183,7 +183,7 @@ router.post('/employees/import', hr, async (req, res) => {
   try { await wb.xlsx.load(buffer); } catch { return res.status(400).json({ error: 'This is not an Excel (.xlsx) file' }); }
   const ws = wb.worksheets[0];
   if (!ws) return res.status(400).json({ error: 'The file has no sheet' });
-  const head = ws.getRow(1).values.slice(1).map((h) => cellText(h).trim().toLowerCase());
+  const head = Array.from(ws.getRow(1).values).slice(1).map((h) => cellText(h).trim().toLowerCase()); // Array.from: a blank header cell is a hole
   const at = Object.fromEntries(IMPORT_COLS.map(([key, header]) => [key, head.findIndex((h) => h === header.toLowerCase() || h === header.replace(/ \*| \(.*\)/g, '').toLowerCase()) + 1]));
   if (!at.first_name || !at.last_name || !at.email) return res.status(400).json({ error: 'Use the template: the columns First name, Last name and Email are needed' });
   // departments and branches are created as they are met
@@ -287,6 +287,8 @@ router.delete('/employees/:id', hr, async (req, res) => {
 router.post('/employees/:id/invite', hr, async (req, res) => {
   const e = await load(req, res);
   if (!e) return;
+  // someone suspended or no longer employed is not given a way in
+  if (NO_ACCESS.has(e.status)) return res.status(409).json({ error: `${e.first_name} is ${e.status}: set them back to Active before inviting them` });
   const [[company]] = await pool.query('SELECT name FROM companies WHERE id = ?', [req.user.company_id]);
   const org = company?.name || 'Signhire';
   const name = `${e.first_name} ${e.last_name}`;

@@ -11,7 +11,7 @@ import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
 import {
   fail, today, getSettings, saveSettings, listTypes, cleanType, holidaySet, countDays, balancesFor, ensureCarried,
-  listApprovers, chainFor, parseChain, employeesFor, cleanDay,
+  listApprovers, chainFor, parseChain, employeesFor, cleanDay, resetCarried,
 } from '../people/leave.js';
 
 const router = Router();
@@ -25,7 +25,8 @@ router.use(async (req, res, next) => {
 });
 const hr = (req, res, next) => (req.hr ? next() : res.status(403).json({ error: 'You do not have access to People' }));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); } };
-const yearOf = (v) => { const y = parseInt(v, 10); return y >= 2000 && y <= 2100 ? y : new Date().getUTCFullYear(); };
+const thisYear = () => Number(today().slice(0, 4));
+const yearOf = (v) => { const y = parseInt(v, 10); return y >= 2000 && y <= 2100 ? y : thisYear(); };
 const xlsx = (res, name, wb) => wb.xlsx.writeBuffer().then((b) => {
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
@@ -46,7 +47,7 @@ async function readSheet(req) {
   try { await wb.xlsx.load(buffer); } catch { throw fail(400, 'This is not an Excel (.xlsx) file'); }
   const ws = wb.worksheets[0];
   if (!ws) throw fail(400, 'The file has no sheet');
-  const head = ws.getRow(1).values.slice(1).map((h) => cellText(h).toLowerCase().replace(/\s*\(.*\)|\s*\*/g, ''));
+  const head = Array.from(ws.getRow(1).values).slice(1).map((h) => cellText(h).toLowerCase().replace(/\s*\(.*\)|\s*\*/g, '')); // Array.from: a blank header cell is a hole
   const rows = [];
   for (let n = 2; n <= Math.min(ws.rowCount, 5001); n++) {
     const o = Object.fromEntries(head.map((h, i) => [h, cellText(ws.getRow(n).getCell(i + 1).value)]));
@@ -87,7 +88,7 @@ router.get('/me', wrap(async (req, res) => {
   const cid = req.user.company_id;
   let balances = [], requests = [];
   if (req.me) {
-    if (year === new Date().getUTCFullYear()) await ensureCarried(cid, [req.me.id], year);
+    if (year === thisYear()) await ensureCarried(cid, [req.me.id], year);
     balances = (await balancesFor(cid, [req.me.id], year)).get(req.me.id) || [];
     const [mine] = await pool.query(`${REQ} WHERE r.company_id = ? AND r.employee_id = ? AND (YEAR(r.start_date) = ? OR r.status = 'pending') ORDER BY r.start_date DESC, r.id DESC`, [cid, req.me.id, year]);
     requests = mine.map((r) => shape(r, viewerOf(req)));
@@ -97,7 +98,9 @@ router.get('/me', wrap(async (req, res) => {
   const approvals = pending.map((r) => shape(r, { employeeId: req.me?.id })).filter((r) => r.can_decide);
   const people = req.me ? (await employeesFor(cid)).filter((p) => p.id !== req.me.id && p.status === 'active').map((p) => ({ id: p.id, name: p.name })) : [];
   const { custom } = await getSettings(cid);
-  res.json({ is_employee: !!req.me, employee_id: req.me?.id || null, hr: req.hr, year, balances, requests, approvals, out: await whoIsOut(cid), people,
+  // who is away is for the organisation's own people: not for outside candidates or guests
+  const out = req.me || req.hr ? await whoIsOut(cid) : { today: [], upcoming: [] };
+  res.json({ is_employee: !!req.me, employee_id: req.me?.id || null, hr: req.hr, year, balances, requests, approvals, out, people,
     rules: { past_requests: custom.past_requests, negative: custom.negative, borrow_days: custom.borrow_days, min_service_months: custom.min_service_months } });
 }));
 
@@ -140,8 +143,9 @@ async function createRequest(req, body, { imported = false } = {}) {
   const [[clash]] = await pool.query("SELECT id FROM leave_requests WHERE employee_id = ? AND status IN ('pending','approved') AND start_date <= ? AND end_date >= ? LIMIT 1", [employeeId, end, start]);
   if (clash) throw fail(409, 'These dates overlap leave that was already requested');
   const year = Number(start.slice(0, 4));
-  if (year === new Date().getUTCFullYear()) await ensureCarried(cid, [employeeId], year);
-  const bal = (await balancesFor(cid, [employeeId], year)).get(employeeId)?.find((b) => b.type_id === type.id);
+  if (year === thisYear()) await ensureCarried(cid, [employeeId], year);
+  // judged as of the day the leave starts, so leave earned over time can be booked ahead
+  const bal = (await balancesFor(cid, [employeeId], year, start > today() ? start : today())).get(employeeId)?.find((b) => b.type_id === type.id);
   if (!bal) throw fail(400, `${type.name} does not apply to ${forOther ? employee.name : 'you'}`);
   // an employee cannot ask for more than they have, or than they may borrow; HR can (it shows as a negative balance)
   const floor = rules.negative ? -rules.borrow_days : 0;
@@ -170,6 +174,7 @@ async function createRequest(req, body, { imported = false } = {}) {
     const first = chain.filter((c) => c.order === 1);
     for (const c of first) if (c.user_id) await notifyUser(c.user_id, 'leave_to_approve', { subject: `${employee.name} asked for ${type.name}`, body: `${days} day${days === 1 ? '' : 's'}, from ${start} to ${end}. Open My leave to approve or decline.`, link: '/my/leave', companyId: cid }).catch(() => {});
   }
+  if (direct) await resetCarried(cid, employeeId, year); // leave recorded for a past year changes what was carried
   return r.insertId;
 }
 router.post('/requests', wrap(async (req, res) => {
@@ -204,8 +209,10 @@ router.post('/requests/:id/approve', wrap(async (req, res) => {
     for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
     chain.push({ employee_id: req.me?.id || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'approved', decided_at: new Date().toISOString() });
   }
-  await pool.query('UPDATE leave_requests SET chain = ?, current_step = ?, status = ?, decided_by_name = ?, decided_at = ? WHERE id = ?',
-    [JSON.stringify(chain), next, done ? 'approved' : 'pending', done ? who : null, done ? new Date() : null, r.id]);
+  const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, current_step = ?, status = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending' AND current_step = ?",
+    [JSON.stringify(chain), next, done ? 'approved' : 'pending', done ? who : null, done ? new Date() : null, r.id, r.current_step]);
+  if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
+  if (done) await resetCarried(req.user.company_id, r.employee_id, Number(r.start_date.slice(0, 4)));
   if (done) {
     await tellRequester({ ...r, company_id: req.user.company_id }, `Your ${r.type} was approved`, `${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Approved by ${who}.`);
   } else {
@@ -224,7 +231,8 @@ router.post('/requests/:id/decline', wrap(async (req, res) => {
   const mine = chain.find((c) => c.order === r.current_step && c.employee_id === req.me?.id && c.status === 'waiting');
   if (mine) { mine.status = 'declined'; mine.decided_at = new Date().toISOString(); } else chain.push({ employee_id: req.me?.id || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'declined', decided_at: new Date().toISOString() });
   for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
-  await pool.query("UPDATE leave_requests SET chain = ?, status = 'declined', decided_by_name = ?, decided_at = NOW(), decline_reason = ? WHERE id = ?", [JSON.stringify(chain), who, reason || null, r.id]);
+  const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, status = 'declined', decided_by_name = ?, decided_at = NOW(), decline_reason = ? WHERE id = ? AND status = 'pending'", [JSON.stringify(chain), who, reason || null, r.id]);
+  if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
   await tellRequester({ ...r, company_id: req.user.company_id }, `Your ${r.type} was declined`, `${r.start_date} to ${r.end_date}. Declined by ${who}.${reason ? ` Reason: ${reason}` : ''}`);
   audit(req.user, 'leave_declined', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) declined`);
   res.json({ ok: true });
@@ -232,7 +240,9 @@ router.post('/requests/:id/decline', wrap(async (req, res) => {
 router.post('/requests/:id/cancel', wrap(async (req, res) => {
   const r = await loadRequest(req);
   if (!shape(r, viewerOf(req)).can_cancel) throw fail(r.employee_id === req.me?.id || req.hr ? 409 : 403, 'This request can no longer be cancelled');
-  await pool.query("UPDATE leave_requests SET status = 'cancelled', decided_by_name = ?, decided_at = NOW() WHERE id = ?", [req.user.name || req.user.email, r.id]);
+  const [saved] = await pool.query("UPDATE leave_requests SET status = 'cancelled', decided_by_name = ?, decided_at = NOW() WHERE id = ? AND status = ?", [req.user.name || req.user.email, r.id, r.status]);
+  if (!saved.affectedRows) throw fail(409, 'This request changed a moment ago. Refresh to see where it stands.');
+  if (r.status === 'approved') await resetCarried(req.user.company_id, r.employee_id, Number(r.start_date.slice(0, 4)));
   audit(req.user, 'leave_cancelled', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) cancelled`);
   res.json({ ok: true });
 }));
@@ -405,7 +415,7 @@ async function allBalances(req) {
   const year = yearOf(req.query.year);
   const cid = req.user.company_id;
   const ids = Number(req.params.id) > 0 ? [Number(req.params.id)] : null;
-  if (year === new Date().getUTCFullYear()) await ensureCarried(cid, ids, year);
+  if (year === thisYear()) await ensureCarried(cid, ids, year);
   const people = (await employeesFor(cid, ids)).filter((p) => ids || !['terminated', 'deceased', 'retired'].includes(p.status));
   const map = await balancesFor(cid, people.map((p) => p.id), year);
   return { year, types: (await listTypes(cid)).filter((t) => t.active), employees: people.map((p) => ({ id: p.id, name: p.name, department: p.department, group: p.employee_group || null, balances: map.get(p.id) || [] })) };
@@ -442,6 +452,7 @@ async function addAdjustment(req, body) {
   const kind = body.direction === 'deduct' ? 'deduct' : 'add';
   const [r] = await pool.query('INSERT INTO leave_entries (company_id, employee_id, type_id, year, kind, days, recurring, reason, created_by, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [cid, employee.id, type.id, yearOf(body.year), kind, Math.round(days * 100) / 100, body.recurring ? 1 : 0, str(body.reason, 300) || null, req.user.id, req.user.name || req.user.email]);
+  await resetCarried(cid, employee.id, yearOf(body.year));
   return { id: r.insertId, employee: employee.name, type: type.name, kind, days };
 }
 router.get('/adjustments', hr, wrap(async (req, res) => {
@@ -490,7 +501,7 @@ router.post('/adjustments/import', hr, wrap(async (req, res) => {
 // ---- carried days: what each employee brought over, year by year
 router.get('/carried', hr, wrap(async (req, res) => {
   const cid = req.user.company_id;
-  await ensureCarried(cid, null, new Date().getUTCFullYear());
+  await ensureCarried(cid, null, thisYear());
   const [rows] = await pool.query(
     `SELECT x.employee_id, x.year, x.days, DATE_FORMAT(x.expires_on, '%Y-%m-%d') AS expires_on, CONCAT(e.first_name, ' ', e.last_name) AS employee, t.name AS type
      FROM leave_entries x JOIN employees e ON e.id = x.employee_id AND e.deleted_at IS NULL JOIN leave_types t ON t.id = x.type_id

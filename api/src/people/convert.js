@@ -11,7 +11,6 @@ import { ensureCandidateAccount } from '../careers/candidates.js';
 import { ensureFolders, json, day } from './core.js';
 
 const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
-const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 async function fileCopy({ companyId, employeeId, folderId, from, name, ext, source, user }) {
   let buffer;
@@ -24,8 +23,9 @@ async function fileCopy({ companyId, employeeId, folderId, from, name, ext, sour
 
 export async function convertApplicant({ user, applicantId, createEmployee }) {
   const [[a]] = await pool.query(
-    `SELECT a.*, j.title AS job_title, j.client_id, j.offer_salary, ps.kind AS stage_kind
-     FROM applicants a LEFT JOIN jobs j ON j.id = a.job_id LEFT JOIN pipeline_stages ps ON ps.id = a.stage_id WHERE a.id = ? AND a.company_id = ?`, [applicantId, user.company_id]);
+    `SELECT a.*, j.title AS job_title, cl.id AS client_id, j.offer_salary, ps.kind AS stage_kind
+     FROM applicants a LEFT JOIN jobs j ON j.id = a.job_id LEFT JOIN clients cl ON cl.id = j.client_id AND cl.deleted_at IS NULL
+     LEFT JOIN pipeline_stages ps ON ps.id = a.stage_id WHERE a.id = ? AND a.company_id = ?`, [applicantId, user.company_id]); // a deleted client: the organisation itself becomes the employer
   if (!a) throw fail(404, 'Applicant not found');
   if (a.stage_kind !== 'hired') throw fail(409, 'Only a hired candidate can become an employee. Move them to Hired first.');
   const [[already]] = await pool.query('SELECT id FROM employees WHERE company_id = ? AND (applicant_id = ? OR email = ?) AND deleted_at IS NULL', [user.company_id, a.id, String(a.email).toLowerCase()]);
@@ -35,13 +35,13 @@ export async function convertApplicant({ user, applicantId, createEmployee }) {
   const account = await ensureCandidateAccount({ applicant: a, actor: user });
   const answers = json(a.answers), record = json(a.record);
   const [offers] = await pool.query(
-    `SELECT o.kind, o.salary, o.start_date, d.title, d.status, d.signed_path FROM offers o JOIN sign_documents d ON d.id = o.document_id AND d.deleted_at IS NULL
+    `SELECT o.kind, o.salary, DATE_FORMAT(o.start_date, '%Y-%m-%d') AS start_date, d.title, d.status, d.signed_path FROM offers o JOIN sign_documents d ON d.id = o.document_id AND d.deleted_at IS NULL
      WHERE o.applicant_id = ? ORDER BY o.id DESC`, [a.id]);
   const agreed = offers.find((o) => o.status === 'completed' || o.status === 'sent');
   const parts = String(a.name).trim().split(/\s+/);
   const body = {
     first_name: parts[0], last_name: parts.slice(1).join(' ') || parts[0], email: a.email, phone: a.phone, job_title: a.job_title, client_id: a.client_id,
-    joining_date: day(record.start_date) || iso(agreed?.start_date),
+    joining_date: day(record.start_date) || day(agreed?.start_date),
     personal: { gender: answers.gender, date_of_birth: answers.date_of_birth, address: answers.address, education_level: answers.highest_qualification || answers.diploma },
     identification: { citizenship: answers.nationality },
     work: { probation_end_date: record.probation_end_date, salary: agreed?.salary || a.offer_salary, employment_type: answers.employment_type },

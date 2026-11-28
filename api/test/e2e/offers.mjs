@@ -84,7 +84,7 @@ ok('the candidate is the open signer; the countersigner is kept', doc.status ===
 ok('name, position, salary and start date are written into the document', val(doc, 'candidate_name') === 'Grace Offer' && val(doc, 'position') === job.title && val(doc, 'salary') === 'RWF 1,200,000 per month' && val(doc, 'start_date') === '4 January 2027', doc.fields);
 ok('the document says which offer it is', doc.offer?.applicant_id === grace.id && doc.offer.job_id === job.id && doc.title === 'Offer letter - Grace Offer', doc.offer);
 let offers = (await j(`/careers/applicants/${grace.id}/offers`, {}, A)).d;
-ok('the applicant shows the offer as being prepared', offers.length === 1 && offers[0].status === 'draft' && offers[0].salary === 'RWF 1,200,000 per month' && String(offers[0].start_date).startsWith('2027-01-0'), offers);
+ok('the applicant shows the offer as being prepared', offers.length === 1 && offers[0].status === 'draft' && offers[0].salary === 'RWF 1,200,000 per month' && offers[0].start_date === '2027-01-04', offers);
 const again = await j(`/careers/applicants/${grace.id}/offers`, { method: 'POST', body: { template_id: tplId } }, A);
 ok('one offer at a time', again.status === 409 && /already an offer/.test(again.d.error), again.d);
 

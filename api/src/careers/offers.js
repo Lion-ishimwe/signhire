@@ -26,7 +26,7 @@ export function offerStatus(o) {
   return 'sent';
 }
 
-const SELECT = `SELECT o.id, o.kind, o.applicant_id, o.job_id, o.document_id, o.salary, o.start_date, o.created_at, o.created_by_name,
+const SELECT = `SELECT o.id, o.kind, o.applicant_id, o.job_id, o.document_id, o.salary, DATE_FORMAT(o.start_date, '%Y-%m-%d') AS start_date, o.created_at, o.created_by_name,
          a.name AS applicant_name, d.title, d.status AS doc_status, d.sent_at, d.completed_at,
          s.status AS signer_status, s.signed_at, s.declined_at, s.decline_reason, s.viewed_at, t.title AS template_title
   FROM offers o
@@ -146,7 +146,7 @@ export async function autoContract({ applicant, stage, user, ip = '' }) {
   let record = applicant.record;
   if (typeof record === 'string') { try { record = JSON.parse(record); } catch { record = null; } }
   const accepted = (await offersOfApplicant(applicant.id)).find((o) => o.kind === 'offer' && o.status === 'accepted');
-  const fromOffer = accepted?.start_date ? new Date(accepted.start_date).toISOString().slice(0, 10) : null;
+  const fromOffer = accepted?.start_date || null; // already a calendar day ('YYYY-MM-DD')
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(record?.start_date || '') ? record.start_date : fromOffer;
   return sendByItself({ applicant, stage, user, ip, setup: { ...setup, salary: setup.salary || accepted?.salary || '' }, templateId, kind: 'contract', startDate });
 }

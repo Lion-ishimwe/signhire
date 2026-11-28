@@ -274,7 +274,7 @@ router.get('/positions', async (req, res) => {
 async function sharedJob(userId, jobId) {
   const [[job]] = await pool.query(
     `SELECT j.*, c.name AS client_name FROM jobs j JOIN clients c ON c.id = j.client_id JOIN client_guests g ON g.client_id = j.client_id AND g.user_id = ?
-     WHERE j.id = ? AND j.deleted_at IS NULL AND j.guest_from_stage_id IS NOT NULL AND j.status <> 'draft'`, [userId, jobId]);
+     WHERE j.id = ? AND j.deleted_at IS NULL AND c.deleted_at IS NULL AND j.guest_from_stage_id IS NOT NULL AND j.status <> 'draft'`, [userId, jobId]);
   if (!job) return null;
   const [[g]] = await pool.query('SELECT * FROM client_guests WHERE client_id = ? AND user_id = ?', [job.client_id, userId]);
   if (!inScope(g, job.id)) return null; // not one of the positions chosen for this guest

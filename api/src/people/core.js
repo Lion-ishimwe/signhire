@@ -165,7 +165,21 @@ export async function topLevel(companyId, body, cur = {}) {
 }
 
 // The account follows the status: suspended, terminated, retired and deceased cannot sign in
+// Only an ordinary (candidate-role) account: an admin, an assessor or a guest who also has an
+// employee record is never locked out through it. And only an account this closed is reopened:
+// one that was disabled in Settings -> Users stays disabled.
 export async function applyAccess(employee, status) {
   if (!employee.user_id) return;
-  await pool.query('UPDATE users SET is_active = ? WHERE id = ? AND company_id = ?', [NO_ACCESS.has(status) ? 0 : 1, employee.user_id, employee.company_id]);
+  const [[u]] = await pool.query('SELECT id, role, is_active FROM users WHERE id = ? AND company_id = ? AND deleted_at IS NULL', [employee.user_id, employee.company_id]);
+  if (!u || u.role !== 'candidate') return;
+  const [[e]] = await pool.query('SELECT access_closed FROM employees WHERE id = ?', [employee.id]);
+  if (NO_ACCESS.has(status)) {
+    if (u.is_active) {
+      await pool.query('UPDATE users SET is_active = 0 WHERE id = ?', [u.id]);
+      await pool.query('UPDATE employees SET access_closed = 1 WHERE id = ?', [employee.id]);
+    }
+  } else if (e?.access_closed) {
+    await pool.query('UPDATE users SET is_active = 1 WHERE id = ?', [u.id]);
+    await pool.query('UPDATE employees SET access_closed = 0 WHERE id = ?', [employee.id]);
+  }
 }

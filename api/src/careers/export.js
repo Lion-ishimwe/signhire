@@ -6,7 +6,7 @@
 // The export takes the columns the user ticked, in catalogue order, and the
 // organisation's own form questions can be added at the end.
 import ExcelJS from 'exceljs';
-import { pool } from '../db.js';
+import { pool, wallClock } from '../db.js';
 import { ensureStages } from './pipeline.js';
 import { FIELD_LIBRARY } from './defaults.js';
 import { hiringMode } from './access.js';
@@ -134,7 +134,7 @@ export async function exportRows(companyId, q = {}) {
             j.title AS job_title, cl.name AS client_name, ps.name AS stage_name, ps.kind AS stage_kind,
             (SELECT COUNT(*) FROM applicants x WHERE x.company_id = a.company_id AND x.email = a.email) AS applications,
             (SELECT MAX(h.created_at) FROM applicant_stage_history h JOIN pipeline_stages hs ON hs.id = h.to_stage_id WHERE h.applicant_id = a.id AND hs.kind = 'hired') AS hired_at,
-            (SELECT MAX(o.start_date) FROM offers o JOIN sign_documents d ON d.id = o.document_id AND d.deleted_at IS NULL AND d.status IN ('sent','completed') WHERE o.applicant_id = a.id) AS offer_start_date
+            (SELECT DATE_FORMAT(MAX(o.start_date), '%Y-%m-%d') FROM offers o JOIN sign_documents d ON d.id = o.document_id AND d.deleted_at IS NULL AND d.status IN ('sent','completed') WHERE o.applicant_id = a.id) AS offer_start_date
      FROM applicants a LEFT JOIN jobs j ON j.id = a.job_id LEFT JOIN clients cl ON cl.id = j.client_id LEFT JOIN pipeline_stages ps ON ps.id = a.stage_id
      WHERE ${where.join(' AND ')} ORDER BY a.applied_at DESC, a.id DESC LIMIT 5000`, params);
   return rows.map((r) => ({ ...r, answers: json(r.answers, {}) || {}, record: json(r.record, {}) || {} }));
@@ -145,8 +145,11 @@ function cell(col, r) {
   let v = col.get(r);
   if (v == null || v === '') return null;
   if (col.type === 'date' || col.type === 'datetime') {
-    const d = v instanceof Date ? v : new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T00:00:00Z` : v);
-    return Number.isNaN(d.getTime()) ? String(v) : d;
+    // a calendar day stays that day; a moment is written as the organisation's clock shows it (Excel has no time zone)
+    const isDay = /^\d{4}-\d{2}-\d{2}$/.test(String(v));
+    const d = isDay ? new Date(`${v}T00:00:00Z`) : wallClock(v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return col.type === 'date' && !isDay ? new Date(`${d.toISOString().slice(0, 10)}T00:00:00Z`) : d;
   }
   if (col.type === 'number') { const n = Number(String(v).replace(/,/g, '')); return Number.isFinite(n) ? n : String(v); }
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';

@@ -96,8 +96,22 @@ ok('an unknown status is refused', (await j(`/people/employees/${emp.d.id}/statu
 await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'suspended' } }, A);
 ok('a suspended employee cannot sign in', !(await login(empMail, `Emp-${stamp}-Pass1`)));
 await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'active' } }, A);
-const E2 = await login(empMail, `Emp-${stamp}-Pass1`); // signing in again replaces the earlier session
-ok('and can again once reactivated', !!E2);
+ok('and can again once reactivated', !!(await login(empMail, `Emp-${stamp}-Pass1`)));
+
+// ---- an employee record never locks a staff account, nor reopens one that was disabled elsewhere
+ok('someone suspended is not invited', (await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'suspended' } }, A)).status === 200 && (await j(`/people/employees/${emp.d.id}/invite`, { method: 'POST' }, A)).status === 409);
+await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'active' } }, A);
+const [[empAcct]] = await pool.query('SELECT id FROM users WHERE email = ?', [empMail]);
+await pool.query('UPDATE users SET is_active = 0 WHERE id = ?', [empAcct.id]); // as if an admin disabled the account in Settings -> Users
+await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'inactive' } }, A);
+await j(`/people/employees/${emp.d.id}/status`, { method: 'POST', body: { status: 'active' } }, A);
+ok('an account disabled in Settings is not reopened by an employee status', (await pool.query('SELECT is_active FROM users WHERE id = ?', [empAcct.id]))[0][0].is_active === 0);
+await pool.query('UPDATE users SET is_active = 1 WHERE id = ?', [empAcct.id]);
+const adminEmp = await mk({ first_name: 'Alice', last_name: 'Admin', email: 'admin@exam.local' });
+const linked = await j(`/people/employees/${adminEmp.d.id}/invite`, { method: 'POST' }, A);
+await j(`/people/employees/${adminEmp.d.id}/status`, { method: 'POST', body: { status: 'terminated' } }, A);
+ok('an admin with an employee record is never locked out through it', linked.d.created === false && (await pool.query("SELECT is_active FROM users WHERE email = 'admin@exam.local'"))[0][0].is_active === 1 && (await j('/people/status', {}, A)).status === 200);
+await j(`/people/employees/${adminEmp.d.id}`, { method: 'DELETE' }, A);
 
 // ---- documents
 const D = `/people/employees/${emp.d.id}`;
@@ -113,7 +127,7 @@ const moved = await j(`${D}/files/${up.d.id}`, { method: 'PUT', body: { folder_i
 ok('a file is moved and renamed', moved.d.folder_id === contracts.id && moved.d.name === 'First aid certificate.pdf' && (await j(`${D}/files/${up.d.id}`, { method: 'PUT', body: { folder_id: 99999999 } }, A)).status === 404);
 const dl = await fetch(`${B}${D}/files/${up.d.id}`, { headers: { Authorization: `Bearer ${A}` } });
 ok('HR downloads it', dl.status === 200 && Buffer.from(await dl.arrayBuffer()).subarray(0, 4).toString() === '%PDF');
-const own = await fetch(`${B}/people/me/files/${up.d.id}`, { headers: { Authorization: `Bearer ${E2}` } });
+const own = await fetch(`${B}/people/me/files/${up.d.id}`, { headers: { Authorization: `Bearer ${await login(empMail, `Emp-${stamp}-Pass1`)}` } }); // a fresh sign-in: the earlier session was replaced
 ok('the employee downloads their own file, nobody else\'s', own.status === 200 && (await fetch(`${B}/people/me/files/${up.d.id}`, { headers: { Authorization: `Bearer ${C}` } })).status === 404);
 await j(`${D}/folders/${contracts.id}`, { method: 'DELETE' }, A);
 docs = (await j(`${D}/documents`, {}, A)).d;

@@ -9,6 +9,13 @@ dotenv.config({ quiet: true });
 // API container runs.
 const APP_TZ = process.env.APP_TZ || '+02:00';
 
+// Minutes east of UTC of the business time zone ('+02:00' -> 120)
+const TZ_MINUTES = (() => { const m = /^([+-])(\d{2}):?(\d{2})$/.exec(APP_TZ); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0; })();
+// A moment as the wall clock of the business time zone shows it: a Date whose UTC parts are the local ones.
+// Use it to read a calendar day (toISOString().slice(0, 10)) or to write a time into a spreadsheet.
+export const wallClock = (d = new Date()) => new Date(new Date(d).getTime() + TZ_MINUTES * 60000);
+export const localDay = (d = new Date()) => wallClock(d).toISOString().slice(0, 10);
+
 export const pool = mysql.createPool({
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT || 3306),
@@ -1365,10 +1372,15 @@ export async function initSchema() {
     "ALTER TABLE leave_types ADD COLUMN color VARCHAR(9) NULL",
     "ALTER TABLE leave_types ADD COLUMN icon VARCHAR(20) NULL",
     'ALTER TABLE leave_requests ADD COLUMN reminded_at DATETIME NULL',
+    // Audit fixes: carried days are written once per employee, type and year (a unique key, so two requests at once cannot double them);
+    // an account closed by an employee status is remembered, so only that closing is undone
+    'ALTER TABLE leave_entries ADD COLUMN carry_key VARCHAR(60) NULL',
+    'ALTER TABLE leave_entries ADD UNIQUE KEY uq_leave_carry (carry_key)',
+    'ALTER TABLE employees ADD COLUMN access_closed TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {
-      if (e.code !== 'ER_DUP_FIELDNAME') throw e;
+      if (e.code !== 'ER_DUP_FIELDNAME' && e.code !== 'ER_DUP_KEYNAME') throw e;
     }
   }
 }

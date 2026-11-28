@@ -76,6 +76,7 @@ const bal = (d, name) => d.balances.find((b) => b.type === name);
 ok('an employee sees a balance per leave type that applies to them', m.is_employee && bal(m, 'Annual leave').remaining === 18 && bal(m, 'Annual leave').entitlement === 18 && !bal(m, 'Home leave') && !!bal(m, 'Study leave'), m.balances);
 const nowM = (await mine(emp, NOW_Y));
 ok('accrued leave grows month by month', bal(nowM, 'Study leave').entitlement === 2 * (new Date().getUTCMonth() + 1), bal(nowM, 'Study leave'));
+ok('an outside candidate is not shown who is away', (await j(`${L}/me`, {}, C)).d.out.today.length === 0 && (await j(`${L}/me`, {}, C)).d.out.upcoming.length === 0);
 ok('someone who is not an employee has no leave', (await j(`${L}/me`, {}, C)).d.is_employee === false && (await j(`${L}/requests`, { method: 'POST', body: { type_id: type('Annual leave').id, start_date: dayOf(1, 0), end_date: dayOf(1, 1) } }, C)).status === 400);
 const ask = (who, body) => j(`${L}/requests`, { method: 'POST', body }, who.token);
 const annual = type('Annual leave').id;
@@ -175,8 +176,23 @@ ok('a type that was used is switched off, not deleted', (await j(`${L}/types/${m
 const noCarry = bal(await mine(emp, NOW_Y), 'Annual leave').carried;
 const carrySave = await j(`${L}/settings`, { method: 'PUT', body: { carry: { type: 'expire', frequency: 'yearly', years: 1, max_days: 5 } } }, A);
 await pool.query("DELETE FROM leave_entries WHERE company_id = ? AND kind = 'carried'", [co.id]);
+ok('nothing is carried from a year that was not tracked here', bal(await mine(emp, NOW_Y), 'Annual leave').carried === 0);
+// as if the organisation, the employee and the policy were already here last year
+await pool.query('UPDATE employees SET created_at = ? WHERE company_id = ?', [`${NOW_Y - 1}-06-01`, co.id]);
+await pool.query('UPDATE leave_types SET created_at = ? WHERE company_id = ?', [`${NOW_Y - 1}-06-01`, co.id]);
+await pool.query("DELETE FROM leave_entries WHERE company_id = ? AND kind = 'carried'", [co.id]);
+const [w1, w2, w3] = await Promise.all([mine(emp, NOW_Y), mine(emp, NOW_Y), j(`${L}/balances?year=${NOW_Y}`, {}, A)]); // three readers at the same moment
 const withCarry = bal(await mine(emp, NOW_Y), 'Annual leave');
-ok('unused days carry over up to the limit, once', noCarry === 0 && carrySave.d.carry.max_days === 5 && withCarry.carried === 5 && bal(await mine(emp, NOW_Y), 'Annual leave').carried === 5 && !('carried' in {}) , withCarry);
+const [[rowsCarried]] = await pool.query("SELECT COUNT(*) AS n, COALESCE(SUM(days), 0) AS days FROM leave_entries WHERE employee_id = ? AND type_id = ? AND year = ? AND kind = 'carried'", [emp.id, annual, NOW_Y]);
+ok('unused days carry over up to the limit, once, even when asked for at the same moment', noCarry === 0 && carrySave.d.carry.max_days === 5 && withCarry.carried === 5 && rowsCarried.n === 1 && Number(rowsCarried.days) === 5 && !!w1 && !!w2 && w3.status === 200, { withCarry, rowsCarried });
+// a deadline is a real deadline: days carried into last year and not used do not come back with a new one
+await pool.query("DELETE FROM leave_entries WHERE company_id = ? AND kind = 'carried'", [co.id]);
+await pool.query("INSERT INTO leave_entries (company_id, employee_id, type_id, year, kind, days, expires_on, reason, carry_key) VALUES (?, ?, ?, ?, 'carried', 4, ?, 'test', ?)", [co.id, hana.id, annual, NOW_Y - 1, `${NOW_Y - 1}-12-31`, `t-${hana.id}-${stamp}`]);
+await j(`${L}/settings`, { method: 'PUT', body: { carry: { type: 'expire', frequency: 'yearly', years: 1, max_days: null } } }, A);
+const hanaCarry = (await j(`${L}/employees/${hana.id}/balances?year=${NOW_Y}`, {}, A)).d.balances.find((b) => b.type === 'Annual leave');
+ok('carried days that passed their deadline are not carried again', hanaCarry.carried === 18, hanaCarry);
+await j(`${L}/settings`, { method: 'PUT', body: { carry: { type: 'expire', frequency: 'yearly', years: 1, max_days: 5 } } }, A);
+await pool.query("DELETE FROM leave_entries WHERE company_id = ? AND kind = 'carried'", [co.id]);
 const carried = (await j(`${L}/carried`, {}, A)).d;
 ok('carried days are listed with where they come from and when they expire', carried.rows.some((r) => r.employee_id === emp.id && r.days === 5 && r.from_year === NOW_Y - 1 && r.expires_on === `${NOW_Y}-12-31` && r.expired === false), carried.rows.slice(0, 3));
 const newbie = (await j('/people/employees', { method: 'POST', body: { first_name: 'Nina', last_name: 'New', email: `nina-${stamp}@test.invalid`, joining_date: `${NOW_Y}-01-15` } }, A)).d;
@@ -257,6 +273,18 @@ const signedX = await sheetOf(`${L}/requests/export?employee_id=${emp.id}`, A);
 const lastHead = (x) => x.wb.worksheets[0].getRow(1).values.filter(Boolean).at(-1);
 ok('the export carries the approver\'s signature only when asked', lastHead(unsigned) === 'Decline reason' && lastHead(signedX) === 'Approver signature', { unsigned: lastHead(unsigned), signed: lastHead(signedX) });
 await setRules({ signature_on_report: false });
+
+// ---- an approver who left leaves no hole in the flow
+const gone = (await j('/people/employees', { method: 'POST', body: { first_name: 'Gone', last_name: 'Approver', email: `gone-${stamp}@test.invalid` } }, A)).d;
+const ruleGone = (await j(`${L}/approvers`, { method: 'POST', body: { kind: 'person', approver_id: gone.id, scope: 'company', step: 1 } }, A)).d;
+await j(`${L}/approvers/${rule1.id}`, { method: 'PUT', body: { kind: 'supervisor', scope: 'company', step: 2 } }, A);
+await j(`${L}/approvers/${rule2.id}`, { method: 'PUT', body: { kind: 'person', approver_id: hana.id, scope: 'department', scope_ids: [dep.id], step: 3 } }, A);
+await j(`/people/employees/${gone.id}`, { method: 'DELETE' }, A);
+const afterGone = await ask(emp, { type_id: annual, start_date: dayOf(4, 3), end_date: dayOf(4, 3) });
+const bossTurn = await j(`${L}/requests/${afterGone.d.id}/approve`, { method: 'POST' }, boss.token);
+ok('when an approver has left, the next one is asked straight away', afterGone.d.chain.map((c) => `${c.order}:${c.name}`).join() === '1:Boss Leave,2:Hana Leave' && afterGone.d.waiting_on.join() === 'Boss Leave' && bossTurn.status === 200 && bossTurn.d.current_step === 2, { chain: afterGone.d.chain, boss: bossTurn.d });
+ok('a request decided meanwhile is not decided twice', (await j(`${L}/requests/${afterGone.d.id}/cancel`, { method: 'POST' }, emp.token)).status === 200 && (await j(`${L}/requests/${afterGone.d.id}/approve`, { method: 'POST' }, hana.token)).status === 409);
+await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
 
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
