@@ -27,6 +27,7 @@ export const EVENTS = [
   { key: 'user_changed', group: 'users', roles: ['admin'], app: true, email: false },
   { key: 'leave_to_approve', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
   { key: 'leave_decided', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
+  { key: 'leave_reminder', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
 ];
 export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'users'];
 const BY_KEY = new Map(EVENTS.map((e) => [e.key, e]));

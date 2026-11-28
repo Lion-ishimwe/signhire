@@ -158,7 +158,7 @@ export default function EmployeeProfile() {
           ))}
         </div>
       )}
-      {tab === 'leave' && (leave ? <><div className="small dim" style={{ marginBottom: 10 }}>Balances for {leave.year || new Date().getFullYear()}. "Request" records leave on {e.first_name}'s behalf.</div><BalanceCards balances={leave.balances} onRequest={setAsking} /></> : <div className="dim">Loading…</div>)}
+      {tab === 'leave' && (leave ? <><div className="small dim" style={{ marginBottom: 10 }}>What {e.first_name} has left in {leave.year || new Date().getFullYear()}. "Take leave" files it on their behalf.</div><BalanceCards balances={leave.balances} onRequest={setAsking} /></> : <div className="dim">Loading…</div>)}
       {asking && leave && <RequestModal balances={leave.balances} type={asking} forEmployee={{ id: e.id, name: fullName(e) }} onClose={() => setAsking(null)} onDone={loadLeave} />}
       {tab === 'documents' && (docs ? <Documents base={base} data={docs} reload={loadDocs} setError={setError} /> : <div className="dim">Loading…</div>)}
       {signing && <SignaturePad title={`Signature of ${fullName(e)}`} name={fullName(e)} onCancel={() => setSigning(false)} onDone={(png) => { setSigning(false); put({ signature: png }) }} />}

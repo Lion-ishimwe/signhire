@@ -31,6 +31,7 @@ import careersExportRoutes from './routes/careersExportRoutes.js';
 import careersTemplateRoutes from './routes/careersTemplateRoutes.js';
 import peopleRoutes from './routes/peopleRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
+import { sendLeaveReminders } from './people/leaveReminders.js';
 import publicRoutes from './routes/publicRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
 import signRoutes from './routes/signRoutes.js';
@@ -141,6 +142,8 @@ async function start() {
       .catch((e) => console.error('lapsed-interview sweep failed:', e.message));
   sweepInterviews();
   setInterval(sweepInterviews, 60_000).unref();
+  // reminders of upcoming leave (Settings -> Leave settings -> Custom settings)
+  setInterval(() => sendLeaveReminders().catch((e) => console.error('leave reminders:', e.message)), 60 * 60_000).unref();
   // Automatic AI marking: pick up anything finalized while the API was down, then every few minutes
   startAutoMarkSweep();
 

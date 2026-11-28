@@ -29,7 +29,7 @@ export default function Employees() {
       <div className="page-head">
         <div><h1>Employees</h1><div className="small dim">Everyone who works for {agency ? 'you and the clients you manage staff for' : 'your organisation'}: their profile, status and documents. Departments and branches are in <Link to="/people/settings">People settings</Link>.</div></div>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Bulk import</button>
+          <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Import from Excel</button>
           <button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add employee</button>
         </div>
       </div>
@@ -138,7 +138,7 @@ function ImportEmployees({ opts, agency, onClose, onDone }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="card modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-        <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>Bulk import</h2><button className="btn ghost sm" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>Import from Excel</h2><button className="btn ghost sm" onClick={onClose} aria-label="Close">✕</button></div>
         {!result ? (
           <>
             <ol className="pp-ol">

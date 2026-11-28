@@ -1361,6 +1361,10 @@ export async function initSchema() {
       INDEX idx_leave_request (company_id, status), INDEX idx_leave_request_employee (employee_id, start_date),
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )`,
+    // Leave: a colour and an icon per type; when the reminder of an upcoming leave was sent
+    "ALTER TABLE leave_types ADD COLUMN color VARCHAR(9) NULL",
+    "ALTER TABLE leave_types ADD COLUMN icon VARCHAR(20) NULL",
+    'ALTER TABLE leave_requests ADD COLUMN reminded_at DATETIME NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

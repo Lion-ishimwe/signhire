@@ -6,7 +6,7 @@ import { when } from './common.jsx'
 import { RequestModal, RequestRow, WhoIsOut, ImportModal, REQ_STATUS, days } from './leaveCommon.jsx'
 
 // People -> Leave, for HR: Overview, All requests, All balances, Add / Deduct, Carried days.
-const TABS = [['overview', 'Overview'], ['requests', 'All requests'], ['balances', 'All balances'], ['adjust', 'Add / Deduct'], ['carried', 'Carried days']]
+const TABS = [['overview', 'At a glance'], ['requests', 'Requests'], ['balances', 'Balances'], ['adjust', 'Adjustments'], ['carried', 'Carry-over']]
 const YEAR = new Date().getFullYear()
 const n = (v) => (Number.isInteger(v) ? v : Number(v).toFixed(1))
 
@@ -16,7 +16,7 @@ export default function Leave() {
   const [error, setError] = useState('')
   return (
     <>
-      <div className="page-head"><div><h1>Leave</h1><div className="small dim">Requests, balances and adjustments for everyone. Leave types, approvers and holidays are in <Link to="/people/settings?tab=leave">People settings → Leave</Link>.</div></div></div>
+      <div className="page-head"><div><h1>Leave</h1><div className="small dim">Requests, balances and adjustments for everyone. Policies, the approval flow and your rules are in <Link to="/settings?tab=leave">Settings → Leave settings</Link>.</div></div></div>
       <div className="tabs">{TABS.map(([k, l]) => <button key={k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => { setError(''); setParams(k === 'overview' ? {} : { tab: k }) }}>{l}</button>)}</div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {tab === 'overview' && <Overview setError={setError} />}
@@ -36,14 +36,14 @@ function Overview({ setError }) {
   return (
     <>
       <div className="lv-stats">
-        <div><span>Waiting for a decision</span><strong>{d.pending.length}</strong></div>
-        <div><span>Out today</span><strong>{d.out.today.length}</strong></div>
+        <div><span>Awaiting sign-off</span><strong>{d.pending.length}</strong></div>
+        <div><span>Away today</span><strong>{d.out.today.length}</strong></div>
         <div><span>Approved this year</span><strong>{d.stats.approved}</strong></div>
         <div><span>Days taken this year</span><strong>{n(d.stats.days)}</strong></div>
       </div>
       <div className="lv-two">
         <div className="card">
-          <h2 className="cp-h">Leave approval {d.pending.length > 0 && <span className="badge amber">{d.pending.length}</span>}</h2>
+          <h2 className="cp-h">Awaiting sign-off {d.pending.length > 0 && <span className="badge amber">{d.pending.length}</span>}</h2>
           {d.pending.length === 0 ? <div className="small dim">Nothing is waiting.</div> : d.pending.map((r) => <RequestRow key={r.id} r={r} showEmployee reload={load} setError={setError} />)}
         </div>
         <WhoIsOut out={d.out} />
@@ -67,13 +67,13 @@ function Requests({ setError }) {
         <input type="date" style={{ width: 'auto' }} value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} aria-label="Until" title="Until" />
         {rows && <span className="small dim">{rows.length} request{rows.length === 1 ? '' : 's'}</span>}
         <span style={{ marginLeft: 'auto' }} className="row">
-          <Link className="btn ghost" to="/people/leave?tab=balances"><Icon name="plus" size={15} /> Request for someone</Link>
-          <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Bulk import</button>
-          <button className="btn ghost" onClick={() => downloadFile(`/people/leave/requests/export?${qs}`, `leave-requests-${new Date().toISOString().slice(0, 10)}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> Generate report</button>
+          <Link className="btn ghost" to="/people/leave?tab=balances"><Icon name="plus" size={15} /> File for someone</Link>
+          <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Import from Excel</button>
+          <button className="btn ghost" onClick={() => downloadFile(`/people/leave/requests/export?${qs}`, `leave-requests-${new Date().toISOString().slice(0, 10)}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> Export</button>
         </span>
       </div>
       <div className="card">{!rows ? <div className="dim">Loading…</div> : rows.length === 0 ? <div className="small dim">No leave request matches.</div> : rows.map((r) => <RequestRow key={r.id} r={r} showEmployee reload={load} setError={setError} />)}</div>
-      {importing && <ImportModal title="Import leave history" intro="Every line of the file is recorded as approved leave. Use it to bring in leave taken before you started with Signhire." template="/people/leave/requests/template" templateName="leave-history-template.xlsx" endpoint="/people/leave/requests/import" onClose={() => setImporting(false)} onDone={load} />}
+      {importing && <ImportModal title="Import past leave" intro="Every line of the file is recorded as leave already signed off. Use it to bring in leave taken before you started with Signhire." template="/people/leave/requests/template" templateName="leave-history-template.xlsx" endpoint="/people/leave/requests/import" onClose={() => setImporting(false)} onDone={load} />}
     </>
   )
 }
@@ -92,7 +92,7 @@ function Balances({ setError }) {
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <input style={{ width: 240 }} placeholder="Search an employee…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select style={{ width: 'auto' }} value={year} onChange={(e) => setYear(Number(e.target.value))}>{[YEAR + 1, YEAR, YEAR - 1, YEAR - 2].map((y) => <option key={y}>{y}</option>)}</select>
-        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={() => downloadFile(`/people/leave/balances/export?year=${year}`, `leave-balances-${year}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> Generate report</button>
+        <button className="btn ghost" style={{ marginLeft: 'auto' }} onClick={() => downloadFile(`/people/leave/balances/export?year=${year}`, `leave-balances-${year}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> Export</button>
       </div>
       <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
         <table className="table lv-table">
@@ -102,7 +102,7 @@ function Balances({ setError }) {
               <tr key={e.id}>
                 <td><Link to={`/people/employees/${e.id}?tab=leave`}><strong>{e.name}</strong></Link><div className="small dim">{e.department || ''}</div></td>
                 {d.types.map((t) => { const b = e.balances.find((x) => x.type_id === t.id); return <td key={t.id}>{b ? <span title={`Entitlement ${n(b.entitlement)}, carried ${n(b.carried)}, adjusted ${n(b.adjustments)}, taken ${n(b.used)}, waiting ${n(b.pending)}`}><strong className={b.remaining < 0 ? 'lv-neg' : ''}>{n(b.remaining)}</strong> <span className="small dim">/ {n(b.entitlement + b.carried + b.adjustments)}</span></span> : <span className="dim">—</span>}</td> })}
-                <td style={{ textAlign: 'right' }}><button className="btn ghost sm" disabled={!e.balances.length} onClick={() => setAsking(e)}>Request</button></td>
+                <td style={{ textAlign: 'right' }}><button className="btn ghost sm" disabled={!e.balances.length} onClick={() => setAsking(e)}>File leave</button></td>
               </tr>
             ))}
           </tbody>
@@ -129,13 +129,13 @@ function Adjust({ setError }) {
   return (
     <>
       <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div className="small dim" style={{ maxWidth: 640 }}>Set the right starting balances (leave earned or taken before Signhire), or correct a balance. Every adjustment is kept with who made it and why.</div>
-        <span className="row"><button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Bulk import</button><button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> Add new</button></span>
+        <div className="small dim" style={{ maxWidth: 640 }}>Credit or debit days by hand: opening balances from before Signhire, or a correction. Every adjustment is kept with who made it and why.</div>
+        <span className="row"><button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Import from Excel</button><button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={15} /> New adjustment</button></span>
       </div>
       <div className="card" style={{ padding: 0 }}>
         {!rows ? <div className="dim" style={{ padding: 16 }}>Loading…</div> : rows.length === 0 ? <div className="small dim" style={{ padding: 16 }}>No adjustment in {YEAR}.</div> : (
           <table className="table lv-table">
-            <thead><tr><th>Employee</th><th>Leave type</th><th>Days</th><th>Reason</th><th>By</th><th /></tr></thead>
+            <thead><tr><th>Employee</th><th>Policy</th><th>Days</th><th>Note</th><th>By</th><th /></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id}>
                 <td><strong>{r.employee}</strong></td><td>{r.type}</td>
@@ -150,20 +150,20 @@ function Adjust({ setError }) {
       {adding && opts && (
         <div className="modal-backdrop" onClick={() => setAdding(false)}>
           <form className="card modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()} onSubmit={save}>
-            <h2 style={{ marginTop: 0 }}>Add or deduct days</h2>
+            <h2 style={{ marginTop: 0 }}>New adjustment</h2>
             <div className="field"><label>Employee</label><select required value={f.employee_id} onChange={(e) => setF({ ...f, employee_id: e.target.value })}><option value="">Choose…</option>{opts.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-            <div className="field"><label>Leave type</label><select required value={f.type_id} onChange={(e) => setF({ ...f, type_id: e.target.value })}><option value="">Choose…</option>{opts.types.filter((t) => t.active).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+            <div className="field"><label>Policy</label><select required value={f.type_id} onChange={(e) => setF({ ...f, type_id: e.target.value })}><option value="">Choose…</option>{opts.types.filter((t) => t.active).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
             <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div className="field"><label>Days</label><input type="number" min="0.5" step="0.5" required value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></div>
-              <div className="field"><label>Added or deducted</label><select value={f.direction} onChange={(e) => setF({ ...f, direction: e.target.value })}><option value="add">Added</option><option value="deduct">Deducted</option></select></div>
+              <div className="field"><label>Direction</label><select value={f.direction} onChange={(e) => setF({ ...f, direction: e.target.value })}><option value="add">Credit (give days)</option><option value="deduct">Debit (take days back)</option></select></div>
             </div>
-            <label className="doc-check" style={{ marginBottom: 10 }}><input type="checkbox" checked={f.recurring} onChange={(e) => setF({ ...f, recurring: e.target.checked })} /> Apply it every month from now (instead of once)</label>
-            <div className="field"><label>Reason (optional)</label><input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
+            <label className="doc-check" style={{ marginBottom: 10 }}><input type="checkbox" checked={f.recurring} onChange={(e) => setF({ ...f, recurring: e.target.checked })} /> Repeat it every month from now (instead of once)</label>
+            <div className="field"><label>Note (optional)</label><input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
             <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}><button type="button" className="btn ghost" onClick={() => setAdding(false)}>Cancel</button><button className="btn">Save</button></div>
           </form>
         </div>
       )}
-      {importing && <ImportModal title="Import adjustments" intro="Add or deduct days for many employees at once." template="/people/leave/adjustments/template" templateName="leave-adjustments-template.xlsx" endpoint="/people/leave/adjustments/import" extra={{ year: YEAR }} onClose={() => setImporting(false)} onDone={load} />}
+      {importing && <ImportModal title="Import adjustments" intro="Credit or debit days for many employees at once." template="/people/leave/adjustments/template" templateName="leave-adjustments-template.xlsx" endpoint="/people/leave/adjustments/import" extra={{ year: YEAR }} onClose={() => setImporting(false)} onDone={load} />}
     </>
   )
 }
@@ -176,13 +176,13 @@ function Carried({ setError }) {
   return (
     <>
       <div className="muted-note" style={{ marginBottom: 12 }}>
-        {c.type === 'none' ? 'Unused days are not carried over: they end with the year.' : `Unused days of the leave types marked "carries over" move to the next year${c.max_days != null ? `, up to ${c.max_days} days` : ''}${c.type === 'no_expire' ? ' and never expire' : c.frequency === 'yearly' ? ` and expire after ${c.years} year${c.years === 1 ? '' : 's'}` : ` and expire on ${c.day}/${c.month} of that year`}.`} Change it in <Link to="/people/settings?tab=leave">People settings → Leave</Link>.
+        {c.type === 'none' ? 'Unused days lapse with the year: nothing rolls over.' : `Unused days of the policies set to "Roll over" move into the next year${c.max_days != null ? `, capped at ${c.max_days} days` : ''}${c.type === 'no_expire' ? ' and stay for good' : c.frequency === 'yearly' ? ` and must be used within ${c.years} year${c.years === 1 ? '' : 's'}` : ` and must be used by ${c.day}/${c.month} of that year`}.`} Change it in <Link to="/settings?tab=leave&part=carry">Settings → Leave settings</Link>.
       </div>
       <div className="card" style={{ padding: 0 }}>
-        {d.rows.length === 0 ? <div className="small dim" style={{ padding: 16 }}>Nobody has carried days.</div> : (
+        {d.rows.length === 0 ? <div className="small dim" style={{ padding: 16 }}>Nobody has days rolled over.</div> : (
           <table className="table lv-table">
-            <thead><tr><th>Employee</th><th>Leave type</th><th>From</th><th>Days carried</th><th>Expires</th></tr></thead>
-            <tbody>{d.rows.map((r, i) => <tr key={i}><td><strong>{r.employee}</strong></td><td>{r.type}</td><td>{r.from_year}</td><td>{days(r.days)}</td><td>{r.expires_on ? <span className={r.expired ? 'lv-neg' : ''}>{when(r.expires_on)}{r.expired ? ' (expired)' : ''}</span> : 'Never'}</td></tr>)}</tbody>
+            <thead><tr><th>Employee</th><th>Policy</th><th>From</th><th>Days rolled over</th><th>Use by</th></tr></thead>
+            <tbody>{d.rows.map((r, i) => <tr key={i}><td><strong>{r.employee}</strong></td><td>{r.type}</td><td>{r.from_year}</td><td>{days(r.days)}</td><td>{r.expires_on ? <span className={r.expired ? 'lv-neg' : ''}>{when(r.expires_on)}{r.expired ? ' (lapsed)' : ''}</span> : 'No deadline'}</td></tr>)}</tbody>
           </table>
         )}
       </div>

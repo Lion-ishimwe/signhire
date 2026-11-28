@@ -2371,3 +2371,18 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .lvs-week label.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .lvs-week input { width: auto; }
 @media (max-width: 1000px) { .lv-two { grid-template-columns: minmax(0, 1fr); } .lv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Leave settings (Settings -> Leave settings) and the coloured leave policies */
+.lv-dot { width: 24px; height: 24px; border-radius: 8px; display: inline-grid; place-items: center; color: #fff; flex-shrink: 0; }
+.lv-card { border-top: 3px solid var(--lv, var(--accent)); }
+.lv-card-head { display: flex; align-items: center; gap: 8px; }
+.lvs-name { display: inline-flex; align-items: center; gap: 10px; }
+.lvs-icons { display: flex; gap: 4px; flex-wrap: wrap; }
+.lvs-icons button { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); display: grid; place-items: center; cursor: pointer; }
+.lvs-icons button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.lvs-rules { display: grid; gap: 12px; max-width: 900px; }
+.lvs-rule { display: flex; align-items: flex-start; gap: 14px; }
+.lvs-rule-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.lvs-rule-fields { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.lvs-rule-fields label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); }
+.lvs-rule-fields input { width: 130px; padding: 7px 9px; }

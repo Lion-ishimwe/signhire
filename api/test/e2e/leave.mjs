@@ -184,6 +184,80 @@ ok('someone who joined this year carries nothing', (await j(`${L}/employees/${ne
 ok('working days can be changed, and one is needed', (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [] } }, A)).status === 400 && (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [1, 2, 3, 4, 5, 6] } }, A)).d.working_days.length === 6
   && (await j(`${L}/days?from=${dayOf(1, 5)}&to=${dayOf(1, 5)}`, {}, emp.token)).d.days === 1);
 
+// ---- the organisation's own rules (Settings -> Leave settings -> Rules)
+const rulesNow = async () => (await j(`${L}/settings`, {}, A)).d.custom;
+const setRules = (custom) => j(`${L}/settings`, { method: 'PUT', body: { custom } }, A);
+const r0 = await rulesNow();
+ok('every rule starts switched off', r0.past_requests === false && r0.negative === false && r0.borrow_days === 0 && r0.min_service_months === 0 && r0.loyalty.enabled === false && r0.reminders.enabled === false && r0.signature_on_report === false, r0);
+ok('rules are for HR, and odd values are tamed', (await j(`${L}/settings`, { method: 'PUT', body: { custom: { negative: true } } }, emp.token)).status === 403
+  && (await setRules({ borrow_days: 9999, min_service_months: -4, loyalty: { every_years: 0 } })).d.custom.borrow_days === 366 && (await rulesNow()).min_service_months === 0 && (await rulesNow()).loyalty.every_years === 1);
+await setRules({ borrow_days: 0, loyalty: { enabled: false, every_years: 3 } });
+// a policy can carry a colour and an icon
+await j(`${L}/types/${annual}`, { method: 'PUT', body: { ...type('Annual leave'), color: '#FF8800', icon: 'award' } }, A);
+const coloured = (await j(`${L}/settings`, {}, A)).d.types.find((t) => t.id === annual);
+await j(`${L}/types/${study.id}`, { method: 'PUT', body: { name: 'Study leave', accrual: 'accrued', days: 2, frequency: 'month', color: 'red', icon: 'rocket' } }, A);
+const plain = (await j(`${L}/settings`, {}, A)).d.types.find((t) => t.id === study.id);
+ok('a policy keeps its colour and icon; unknown ones are dropped', coloured.color === '#ff8800' && coloured.icon === 'award' && plain.color === null && plain.icon === null && bal(await mine(), 'Annual leave').color === '#ff8800', { coloured, plain });
+
+// backdated requests
+const back = new Date(Date.now() - 86400000); if (back.getUTCDay() === 0) back.setUTCDate(back.getUTCDate() - 1);
+const backDay = iso(back);
+ok('an employee cannot backdate leave by default', (await ask(emp, { type_id: annual, start_date: backDay, end_date: backDay })).status === 400);
+await setRules({ past_requests: true });
+const backReq = await ask(emp, { type_id: annual, start_date: backDay, end_date: backDay });
+ok('with backdated requests on, they can', backReq.status === 201 && (await mine()).rules.past_requests === true, backReq.d);
+await j(`${L}/requests/${backReq.d.id}/cancel`, { method: 'POST' }, A);
+await setRules({ past_requests: false });
+
+// an advance on future days
+const before = bal(await mine(), 'Annual leave');
+const spare = before.remaining - before.pending;
+await j(`${L}/adjustments`, { method: 'POST', body: { employee_id: emp.id, type_id: annual, days: spare - 1, direction: 'deduct', reason: 'Leaves one day', year: Y } }, A);
+const three = { type_id: annual, start_date: dayOf(5, 0), end_date: dayOf(5, 2) };
+ok('without an advance, nobody goes below zero', (await ask(emp, three)).status === 400);
+await setRules({ negative: true, borrow_days: 1 });
+const tooFar = await ask(emp, three);
+ok('an advance has a limit', tooFar.status === 400 && /can be borrowed/.test(tooFar.d.error), tooFar.d);
+await setRules({ borrow_days: 2 });
+const adv = await ask(emp, three);
+ok('within the limit the request goes through', adv.status === 201 && adv.d.days === 3 && (await mine()).rules.borrow_days === 2, adv.d);
+await j(`${L}/requests/${adv.d.id}/cancel`, { method: 'POST' }, A);
+await setRules({ negative: false, borrow_days: 0 });
+const debit = (await j(`${L}/adjustments?year=${Y}`, {}, A)).d.find((x) => x.reason === 'Leaves one day');
+await j(`${L}/adjustments/${debit.id}`, { method: 'DELETE' }, A);
+
+// a qualifying period
+await setRules({ min_service_months: 48 });
+const tooSoon = await ask(emp, { type_id: annual, start_date: dayOf(4, 2), end_date: dayOf(4, 2) });
+ok('leave opens only after the qualifying period', tooSoon.status === 400 && /48 months of service/.test(tooSoon.d.error), tooSoon.d);
+await setRules({ min_service_months: 0 });
+
+// service bonus days
+await setRules({ loyalty: { enabled: true, every_years: 1, extra_days: 2, max_extra: 3 } });
+const bonus = bal(await mine(emp, NOW_Y), 'Annual leave');
+ok('years of service add bonus days to annual leave only', bonus.loyalty === 2 && bonus.entitlement === 20 && bal(await mine(emp, NOW_Y), 'Short-term sick leave').loyalty === 0, bonus);
+ok('the bonus is capped', bal(await mine(emp, NOW_Y + 3), 'Annual leave').loyalty === 3);
+await setRules({ loyalty: { enabled: false } });
+
+// a heads-up before leave starts
+const soon = new Date(Date.now() + 86400000); if (soon.getUTCDay() === 0) soon.setUTCDate(soon.getUTCDate() + 1);
+const soonDay = iso(soon);
+const upcoming = await j(`${L}/requests`, { method: 'POST', body: { employee_id: boss.id, type_id: type('Short-term sick leave').id, start_date: soonDay, end_date: soonDay, approved: true } }, A);
+ok('reminders are off until switched on', upcoming.status === 201 && (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d.sent === 0, upcoming.d);
+await setRules({ reminders: { enabled: true, days_before: 5 } });
+const ran = await j(`${L}/reminders/run`, { method: 'POST' }, A);
+ok('the employee gets a heads-up, once', ran.d.sent >= 1 && (await pool.query('SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND subject = ?', [bossUser.id, `Your Short-term sick leave starts on ${soonDay}`]))[0][0].n === 1
+  && (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d.sent === 0 && (await j(`${L}/reminders/run`, { method: 'POST' }, emp.token)).status === 403, ran.d);
+await setRules({ reminders: { enabled: false } });
+
+// signed exports
+const unsigned = await sheetOf(`${L}/requests/export?employee_id=${emp.id}`, A);
+await setRules({ signature_on_report: true });
+const signedX = await sheetOf(`${L}/requests/export?employee_id=${emp.id}`, A);
+const lastHead = (x) => x.wb.worksheets[0].getRow(1).values.filter(Boolean).at(-1);
+ok('the export carries the approver\'s signature only when asked', lastHead(unsigned) === 'Decline reason' && lastHead(signedX) === 'Approver signature', { unsigned: lastHead(unsigned), signed: lastHead(signedX) });
+await setRules({ signature_on_report: false });
+
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
 ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);

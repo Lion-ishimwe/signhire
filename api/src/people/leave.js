@@ -26,6 +26,30 @@ const STARTER_TYPES = [
   { name: 'Circumstantial leave', accrual: 'constant', days: 5, frequency: 'year', carry_over: 0 },
 ];
 export const DEFAULT_SETTINGS = { working_days: [1, 2, 3, 4, 5], carry: { type: 'none', frequency: 'yearly', years: 1, month: 3, day: 31, max_days: null } };
+// The organisation's own rules (Settings -> Leave settings -> Custom settings)
+export const DEFAULT_CUSTOM = {
+  past_requests: false,                 // may an employee request leave that already started
+  negative: false, borrow_days: 0,      // may a balance go below zero, and how far
+  min_service_months: 0,                // months worked before leave can be requested (0 = no rule)
+  loyalty: { enabled: false, every_years: 3, extra_days: 1, max_extra: 5 }, // extra annual leave for years of service
+  reminders: { enabled: false, days_before: 2 },                            // tell the employee and their backup before leave starts
+  signature_on_report: false,           // the approver's signature on the leave report
+};
+export const LEAVE_ICONS = ['calendar', 'briefcase', 'award', 'timer', 'users', 'guest', 'map-pin', 'mail', 'flag', 'hourglass', 'clock', 'lightbulb'];
+const int = (v, min, max, dflt) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt; };
+function cleanCustom(given, cur) {
+  const g = given && typeof given === 'object' ? given : {};
+  const bool = (k) => (typeof g[k] === 'boolean' ? g[k] : cur[k]);
+  const lo = { ...cur.loyalty, ...(g.loyalty && typeof g.loyalty === 'object' ? g.loyalty : {}) };
+  const re = { ...cur.reminders, ...(g.reminders && typeof g.reminders === 'object' ? g.reminders : {}) };
+  return {
+    past_requests: bool('past_requests'), negative: bool('negative'), signature_on_report: bool('signature_on_report'),
+    borrow_days: g.borrow_days === undefined ? cur.borrow_days : int(g.borrow_days, 0, 366, 0),
+    min_service_months: g.min_service_months === undefined ? cur.min_service_months : int(g.min_service_months, 0, 60, 0),
+    loyalty: { enabled: lo.enabled === true, every_years: int(lo.every_years, 1, 40, 3), extra_days: int(lo.extra_days, 1, 30, 1), max_extra: int(lo.max_extra, 1, 60, 5) },
+    reminders: { enabled: re.enabled === true, days_before: int(re.days_before, 1, 30, 2) },
+  };
+}
 
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 const D = (s) => new Date(`${s}T00:00:00Z`);
@@ -37,7 +61,7 @@ export async function getSettings(companyId) {
   const [[c]] = await pool.query('SELECT leave_settings FROM companies WHERE id = ?', [companyId]);
   const s = json(c?.leave_settings);
   const wd = Array.isArray(s.working_days) ? [...new Set(s.working_days.map(Number).filter((n) => n >= 0 && n <= 6))] : [];
-  return { working_days: wd.length ? wd.sort() : DEFAULT_SETTINGS.working_days, carry: { ...DEFAULT_SETTINGS.carry, ...(s.carry || {}) } };
+  return { working_days: wd.length ? wd.sort() : DEFAULT_SETTINGS.working_days, carry: { ...DEFAULT_SETTINGS.carry, ...(s.carry || {}) }, custom: cleanCustom(s.custom, DEFAULT_CUSTOM) };
 }
 export async function saveSettings(companyId, body) {
   const cur = await getSettings(companyId);
@@ -57,17 +81,18 @@ export async function saveSettings(companyId, body) {
       max_days: max,
     };
   }
+  if (body?.custom) cur.custom = cleanCustom(body.custom, cur.custom);
   await pool.query('UPDATE companies SET leave_settings = ? WHERE id = ?', [JSON.stringify(cur), companyId]);
   return cur;
 }
 
 export async function listTypes(companyId) {
-  let [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
+  let [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active, color, icon FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
   if (!rows.length) {
     const [[any]] = await pool.query('SELECT COUNT(*) AS n FROM leave_types WHERE company_id = ?', [companyId]);
     if (!any.n) {
       for (const t of STARTER_TYPES) await pool.query('INSERT INTO leave_types (company_id, name, accrual, days, frequency, carry_over) VALUES (?, ?, ?, ?, ?, ?)', [companyId, t.name, t.accrual, t.days, t.frequency, t.carry_over]);
-      [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
+      [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active, color, icon FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
     }
   }
   return rows.map((t) => ({ ...t, days: Number(t.days), carry_over: !!t.carry_over, needs_attachment: !!t.needs_attachment, active: !!t.active }));
@@ -81,7 +106,8 @@ export function cleanType(body) {
   // constant leave is granted per year; accrued leave per month or per week
   const frequency = accrual === 'constant' ? 'year' : body?.frequency === 'week' ? 'week' : 'month';
   return { name, accrual, days: round(days), frequency, employee_group: ['Local', 'Expatriate'].includes(body?.employee_group) ? body.employee_group : 'all',
-    carry_over: body?.carry_over ? 1 : 0, needs_attachment: body?.needs_attachment ? 1 : 0, active: body?.active === false ? 0 : 1 };
+    carry_over: body?.carry_over ? 1 : 0, needs_attachment: body?.needs_attachment ? 1 : 0, active: body?.active === false ? 0 : 1,
+    color: /^#[0-9a-f]{6}$/i.test(body?.color || '') ? body.color.toLowerCase() : null, icon: LEAVE_ICONS.includes(body?.icon) ? body.icon : null };
 }
 
 export async function holidaySet(companyId, from, to) {
@@ -109,6 +135,14 @@ export function entitlement(type, employee, year, asOf) {
   return round(type.days * (D(to).getUTCMonth() - D(from).getUTCMonth() + 1));
 }
 
+// Extra annual leave for years of service: so many days for every N full years, up to a limit
+export function loyaltyDays(type, employee, year, custom) {
+  const lo = custom?.loyalty;
+  if (!lo?.enabled || !/annual/i.test(type.name) || !employee.joining_date) return 0;
+  const years = Math.floor((D(`${year}-01-01`) - D(employee.joining_date)) / (365.25 * 86400000));
+  return years < lo.every_years ? 0 : Math.min(lo.max_extra, Math.floor(years / lo.every_years) * lo.extra_days);
+}
+
 const empRows = async (companyId, ids) => {
   const [rows] = await pool.query(
     `SELECT e.id, e.first_name, e.last_name, e.status, e.department_id, e.branch_id, e.supervisor_id, e.user_id, DATE_FORMAT(e.joining_date, '%Y-%m-%d') AS joining_date,
@@ -126,6 +160,7 @@ export async function balancesFor(companyId, employeeIds, year, asOf = today()) 
   if (!people.length) return out;
   const ids = people.map((p) => p.id);
   const types = (await listTypes(companyId)).filter((t) => t.active);
+  const { custom } = await getSettings(companyId);
   const [entries] = await pool.query(
     "SELECT employee_id, type_id, kind, days, recurring, DATE_FORMAT(expires_on, '%Y-%m-%d') AS expires_on, DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM leave_entries WHERE company_id = ? AND year = ? AND employee_id IN (?)", [companyId, year, ids]);
   const [reqs] = await pool.query(
@@ -134,8 +169,10 @@ export async function balancesFor(companyId, employeeIds, year, asOf = today()) 
   for (const p of people) {
     const list = [];
     for (const t of types) {
-      const ent = entitlement(t, p, year, asOf);
-      if (ent == null) continue;
+      const base = entitlement(t, p, year, asOf);
+      if (base == null) continue;
+      const loyalty = loyaltyDays(t, p, year, custom);
+      const ent = round(base + loyalty);
       const mine = entries.filter((x) => x.employee_id === p.id && x.type_id === t.id);
       const taken = reqs.filter((x) => x.employee_id === p.id && x.type_id === t.id);
       const used = round(taken.filter((x) => x.status === 'approved').reduce((a, x) => a + Number(x.days), 0));
@@ -152,7 +189,7 @@ export async function balancesFor(companyId, employeeIds, year, asOf = today()) 
         const before = taken.filter((r) => r.status === 'approved' && r.start_date <= x.expires_on).reduce((s, r) => s + Number(r.days), 0);
         return a + Math.min(n, before);
       }, 0));
-      list.push({ type_id: t.id, type: t.name, accrual: t.accrual, needs_attachment: t.needs_attachment, entitlement: ent, carried, adjustments, used, pending, remaining: round(ent + carried + adjustments - used) });
+      list.push({ type_id: t.id, type: t.name, accrual: t.accrual, needs_attachment: t.needs_attachment, color: t.color, icon: t.icon, loyalty, entitlement: ent, carried, adjustments, used, pending, remaining: round(ent + carried + adjustments - used) });
     }
     out.set(p.id, list);
   }

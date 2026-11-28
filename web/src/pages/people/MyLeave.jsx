@@ -15,13 +15,13 @@ export default function MyLeave() {
   return (
     <>
       <div className="page-head">
-        <div><h1>My leave</h1><div className="small dim">Your balances for {d.year}, your requests and what waits for your approval.</div></div>
-        {d.is_employee && d.balances.length > 0 && <button className="btn" onClick={() => setAsking(true)}>Request leave</button>}
+        <div><h1>My leave</h1><div className="small dim">What you have left in {d.year}, your requests, and the requests that are with you to decide.</div></div>
+        {d.is_employee && d.balances.length > 0 && <button className="btn" onClick={() => setAsking(true)}>Take leave</button>}
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {d.approvals.length > 0 && (
         <div className="card lv-approvals">
-          <h2 className="cp-h">Waiting for your approval <span className="badge amber">{d.approvals.length}</span></h2>
+          <h2 className="cp-h">With you to decide <span className="badge amber">{d.approvals.length}</span></h2>
           {d.approvals.map((r) => <RequestRow key={r.id} r={r} showEmployee reload={load} setError={setError} />)}
         </div>
       )}
@@ -33,7 +33,7 @@ export default function MyLeave() {
         </div>
         <WhoIsOut out={d.out} />
       </div>
-      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} people={d.people} onClose={() => setAsking(null)} onDone={load} />}
+      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} people={d.people} rules={d.rules} onClose={() => setAsking(null)} onDone={load} />}
     </>
   )
 }

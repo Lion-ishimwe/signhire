@@ -10,6 +10,7 @@ import AppealsTab from './settings/AppealsTab.jsx'
 import AccessTab from './settings/AccessTab.jsx'
 import CareerTab from './settings/CareerTab.jsx'
 import NotificationsTab from './settings/NotificationsTab.jsx'
+import LeaveSettings from './people/LeaveSettings.jsx'
 import Icon from '../components/icons.jsx'
 
 // How the organisation recruits is decided by Signhire when the organisation is created
@@ -34,6 +35,8 @@ export default function Settings() {
   const isStaff = ['admin', 'assessor'].includes(user.role)
   const [careers, setCareers] = useState({})
   useEffect(() => { if (isStaff) api('/careers/status').then((x) => setCareers(x || {})).catch(() => {}) }, [isStaff])
+  const [people, setPeople] = useState({})
+  useEffect(() => { if (isStaff) api('/people/status').then((x) => setPeople(x || {})).catch(() => {}) }, [isStaff])
   // The page opens on a menu of cards; each card opens one section (?tab=...).
   // The section lives in the address, so the browser's Back button returns to the menu.
   const sections = [
@@ -47,10 +50,11 @@ export default function Settings() {
     isAdmin && { key: 'appeals', icon: 'scale', title: t('appeals'), text: t('set_appeals_d') },
     isAdmin && { key: 'access', icon: 'lock', title: t('access_tab'), text: t('set_access_d') },
     careers.can_view && { key: 'career', icon: 'briefcase', title: t('career_tab'), text: t('set_career_d') },
+    people.can_manage && { key: 'leave', icon: 'calendar', title: t('set_leave'), text: t('set_leave_d') },
   ].filter(Boolean)
   const asked = params.get('tab') === 'security' ? 'password' : params.get('tab')
   // Career appears once its status has loaded: keep the address while waiting
-  const tab = sections.some((x) => x.key === asked) || (asked === 'career' && isStaff) ? asked : ''
+  const tab = sections.some((x) => x.key === asked) || (['career', 'leave'].includes(asked) && isStaff) ? asked : ''
   const current = sections.find((x) => x.key === tab)
   const setTab = (key) => { setMsg(''); setError(''); setParams(key ? { tab: key } : {}) }
   const [profile, setProfile] = useState({
@@ -155,6 +159,7 @@ export default function Settings() {
       {['account', 'password', 'twofa'].includes(tab) && error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 
       {tab === 'notifications' && <NotificationsTab />}
+      {tab === 'leave' && people.can_manage && <LeaveSettings />}
       {tab === 'users' && <UsersTab />}
       {tab === 'organization' && <HiringModeNote />}
       {tab === 'organization' && <CompanySettings embedded />}

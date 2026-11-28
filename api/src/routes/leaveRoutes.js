@@ -6,6 +6,7 @@ import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { notifyUser } from '../notify.js';
+import { sendLeaveReminders } from '../people/leaveReminders.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
 import {
@@ -95,7 +96,9 @@ router.get('/me', wrap(async (req, res) => {
   const [pending] = req.me ? await pool.query(`${REQ} WHERE r.company_id = ? AND r.status = 'pending' AND r.employee_id <> ? ORDER BY r.created_at`, [cid, req.me.id]) : [[]];
   const approvals = pending.map((r) => shape(r, { employeeId: req.me?.id })).filter((r) => r.can_decide);
   const people = req.me ? (await employeesFor(cid)).filter((p) => p.id !== req.me.id && p.status === 'active').map((p) => ({ id: p.id, name: p.name })) : [];
-  res.json({ is_employee: !!req.me, employee_id: req.me?.id || null, hr: req.hr, year, balances, requests, approvals, out: await whoIsOut(cid), people });
+  const { custom } = await getSettings(cid);
+  res.json({ is_employee: !!req.me, employee_id: req.me?.id || null, hr: req.hr, year, balances, requests, approvals, out: await whoIsOut(cid), people,
+    rules: { past_requests: custom.past_requests, negative: custom.negative, borrow_days: custom.borrow_days, min_service_months: custom.min_service_months } });
 }));
 
 // Preview: how many working days between two dates
@@ -120,9 +123,16 @@ async function createRequest(req, body, { imported = false } = {}) {
   if (!start || !end) throw fail(400, 'Give the first and the last day of leave');
   if (end < start) throw fail(400, 'The last day cannot be before the first day');
   if (start.slice(0, 4) !== end.slice(0, 4)) throw fail(400, 'A request cannot run over two years: make one request per year');
-  // an employee asks for the future; HR may record leave already taken (sick leave logged afterwards)
-  if (!req.hr && start < today()) throw fail(400, 'Leave cannot start in the past. Ask HR to record leave already taken.');
   const settings = await getSettings(cid);
+  const rules = settings.custom;
+  // an employee asks for the future, unless the organisation allows requests in the past; HR may always record leave already taken
+  if (!req.hr && start < today() && !rules.past_requests) throw fail(400, 'Leave cannot start in the past. Ask HR to record leave already taken.');
+  // a minimum time worked before leave can be requested
+  if (!req.hr && rules.min_service_months > 0 && employee.joining_date) {
+    const from = new Date(`${employee.joining_date}T00:00:00Z`); from.setUTCMonth(from.getUTCMonth() + rules.min_service_months);
+    const earliest = from.toISOString().slice(0, 10);
+    if (start < earliest) throw fail(400, `Leave can be requested after ${rules.min_service_months} month${rules.min_service_months === 1 ? '' : 's'} of service: from ${earliest}`);
+  }
   let days = countDays(start, end, settings, await holidaySet(cid, start, end));
   if (!days) throw fail(400, 'There is no working day between these dates');
   const half = !!body.half_day && start === end;
@@ -133,8 +143,11 @@ async function createRequest(req, body, { imported = false } = {}) {
   if (year === new Date().getUTCFullYear()) await ensureCarried(cid, [employeeId], year);
   const bal = (await balancesFor(cid, [employeeId], year)).get(employeeId)?.find((b) => b.type_id === type.id);
   if (!bal) throw fail(400, `${type.name} does not apply to ${forOther ? employee.name : 'you'}`);
-  // an employee cannot ask for more than they have; HR can (it shows as a negative balance)
-  if (!req.hr && bal.remaining - bal.pending < days) throw fail(400, `Not enough days: ${Math.max(0, bal.remaining - bal.pending)} left of ${type.name}, ${days} asked`);
+  // an employee cannot ask for more than they have, or than they may borrow; HR can (it shows as a negative balance)
+  const floor = rules.negative ? -rules.borrow_days : 0;
+  if (!req.hr && bal.remaining - bal.pending - days < floor) {
+    throw fail(400, `Not enough days: ${Math.max(0, bal.remaining - bal.pending)} left of ${type.name}${rules.negative ? `, and up to ${rules.borrow_days} can be borrowed` : ''}; ${days} asked`);
+  }
   let backupId = Number(body.backup_id) || null;
   if (backupId) { const [bk] = await employeesFor(cid, [backupId]); if (!bk || bk.id === employeeId) backupId = null; }
   let att = { path: null, name: null, ext: null };
@@ -244,22 +257,24 @@ const settingsOf = async (cid) => {
 router.get('/settings', hr, wrap(async (req, res) => { res.json(await settingsOf(req.user.company_id)); }));
 router.put('/settings', hr, wrap(async (req, res) => {
   await saveSettings(req.user.company_id, req.body);
-  audit(req.user, 'leave_settings', 'Leave settings changed (working days or carried days)');
+  audit(req.user, 'leave_settings', `Leave settings changed (${Object.keys(req.body || {}).join(', ') || 'nothing'})`);
   res.json(await settingsOf(req.user.company_id));
 }));
+// Send the reminders of upcoming leave now (they also go out by themselves, every hour)
+router.post('/reminders/run', hr, wrap(async (req, res) => { res.json({ sent: await sendLeaveReminders(req.user.company_id) }); }));
 router.post('/types', hr, wrap(async (req, res) => {
   const t = cleanType(req.body);
   const [[dup]] = await pool.query('SELECT id FROM leave_types WHERE company_id = ? AND name = ? AND employee_group = ?', [req.user.company_id, t.name, t.employee_group]);
   if (dup) throw fail(409, `${t.name} already exists for this group`);
-  const [r] = await pool.query('INSERT INTO leave_types (company_id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user.company_id, t.name, t.accrual, t.employee_group, t.days, t.frequency, t.carry_over, t.needs_attachment, t.active]);
+  const [r] = await pool.query('INSERT INTO leave_types (company_id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active, color, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [req.user.company_id, t.name, t.accrual, t.employee_group, t.days, t.frequency, t.carry_over, t.needs_attachment, t.active, t.color, t.icon]);
   audit(req.user, 'leave_type', `Leave type "${t.name}" added`);
   res.status(201).json({ id: r.insertId });
 }));
 router.put('/types/:id', hr, wrap(async (req, res) => {
   const t = cleanType(req.body);
-  const [r] = await pool.query('UPDATE leave_types SET name = ?, accrual = ?, employee_group = ?, days = ?, frequency = ?, carry_over = ?, needs_attachment = ?, active = ? WHERE id = ? AND company_id = ?',
-    [t.name, t.accrual, t.employee_group, t.days, t.frequency, t.carry_over, t.needs_attachment, t.active, req.params.id, req.user.company_id]);
+  const [r] = await pool.query('UPDATE leave_types SET name = ?, accrual = ?, employee_group = ?, days = ?, frequency = ?, carry_over = ?, needs_attachment = ?, active = ?, color = ?, icon = ? WHERE id = ? AND company_id = ?',
+    [t.name, t.accrual, t.employee_group, t.days, t.frequency, t.carry_over, t.needs_attachment, t.active, t.color, t.icon, req.params.id, req.user.company_id]);
   if (!r.affectedRows) throw fail(404, 'Leave type not found');
   audit(req.user, 'leave_type', `Leave type "${t.name}" changed`);
   res.json({ ok: true });
@@ -339,7 +354,22 @@ router.get('/requests', hr, wrap(async (req, res) => { res.json((await requestRo
 router.get('/requests/export', hr, wrap(async (req, res) => {
   const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Leave requests', { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = [['Employee', 26], ['Leave type', 22], ['From', 13], ['To', 13], ['Days', 8], ['Status', 12], ['Backup person', 22], ['Reason', 34], ['Requested by', 22], ['Decided by', 22], ['Decline reason', 30]].map(([header, width]) => ({ header, width }));
-  for (const r of await requestRows(req)) ws.addRow([r.employee, r.type, r.start_date, r.end_date, Number(r.days), r.status, r.backup, r.reason, r.requested_by_name, r.decided_by_name, r.decline_reason]);
+  const rows = await requestRows(req);
+  for (const r of rows) ws.addRow([r.employee, r.type, r.start_date, r.end_date, Number(r.days), r.status, r.backup, r.reason, r.requested_by_name, r.decided_by_name, r.decline_reason]);
+  if ((await getSettings(req.user.company_id)).custom.signature_on_report) {
+    // the signature of the last person who approved, taken from their employee profile
+    const col = ws.columnCount + 1;
+    ws.getColumn(col).width = 24; ws.getRow(1).getCell(col).value = 'Approver signature';
+    const last = rows.map((r) => (r.status === 'approved' ? parseChain(r.chain).filter((c) => c.status === 'approved' && c.employee_id).at(-1)?.employee_id : null));
+    const ids = [...new Set(last.filter(Boolean))];
+    const [sigs] = ids.length ? await pool.query('SELECT id, signature FROM employees WHERE id IN (?) AND signature IS NOT NULL', [ids]) : [[]];
+    const images = new Map();
+    for (const sg of sigs) {
+      const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(sg.signature || '');
+      if (m) images.set(sg.id, wb.addImage({ base64: m[2], extension: m[1] }));
+    }
+    last.forEach((id, i) => { if (images.has(id)) { ws.getRow(i + 2).height = 34; ws.addImage(images.get(id), { tl: { col: col - 1 + 0.1, row: i + 1 + 0.1 }, ext: { width: 110, height: 38 } }); } });
+  }
   headRow(ws);
   await xlsx(res, `leave-requests-${today()}.xlsx`, wb);
 }));

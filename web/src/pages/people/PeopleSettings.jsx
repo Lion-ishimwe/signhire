@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
-import LeaveSettings from './LeaveSettings.jsx'
+import { Link } from 'react-router-dom'
 
 // People settings, kept apart from the organisation's general Settings.
 // Today: the organisation structure. Leave and Payroll settings join it as
@@ -17,8 +17,6 @@ const SOON = [['Payroll', 'PAYE, RSSB, RAMA, MMI and CBHI rules, approval levels
 export default function PeopleSettings() {
   const navigate = useNavigate()
   const confirm = useConfirm()
-  const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') || 'structure'
   const [opts, setOpts] = useState(null)
   const [error, setError] = useState('')
   const [name, setName] = useState({ departments: '', branches: '' })
@@ -31,13 +29,9 @@ export default function PeopleSettings() {
   return (
     <>
       <div className="page-head"><div><button className="btn ghost sm" onClick={() => navigate('/people')}>← Employees</button><h1 style={{ marginTop: 6 }}>People settings</h1><div className="small dim">How your organisation is structured. These settings are separate from the general Settings.</div></div></div>
-      <div className="tabs">
-        <button className={`tab${tab === 'structure' ? ' active' : ''}`} onClick={() => setParams({})}>Structure</button>
-        <button className={`tab${tab === 'leave' ? ' active' : ''}`} onClick={() => setParams({ tab: 'leave' })}>Leave</button>
-      </div>
+      <div className="muted-note" style={{ marginBottom: 12 }}>Leave policies, carry-over, the approval flow and your leave rules are in <Link to="/settings?tab=leave">Settings → Leave settings</Link>.</div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
-      {tab === 'leave' && <LeaveSettings />}
-      {tab === 'structure' && <div className="ct-grid">
+      <div className="ct-grid">
         {KINDS.map(([kind, title, ph, help]) => (
           <div className="card" key={kind}>
             <h2 style={{ marginTop: 0, marginBottom: 2 }}>{title}</h2>
@@ -70,7 +64,7 @@ export default function PeopleSettings() {
         {SOON.map(([title, text]) => (
           <div className="card pp-soon" key={title}><h2 style={{ marginTop: 0, marginBottom: 2 }}>{title} <span className="badge gray">Coming next</span></h2><div className="small dim">{text}</div></div>
         ))}
-      </div>}
+      </div>
     </>
   )
 }
