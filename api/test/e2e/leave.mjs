@@ -1,0 +1,197 @@
+// Leave (People, phase 2): settings, working days, requests and the approval
+// chain, balances, adjustments, carried days, import and export.
+import 'dotenv/config';
+import ExcelJS from 'exceljs';
+import { PDFDocument } from 'pdf-lib';
+const { pool } = await import('../../src/db.js');
+
+const B = (process.env.API_URL || 'http://localhost:4330') + '/api';
+let out = [];
+const ok = (n, c, x = '') => { out.push(`${c ? 'PASS' : 'FAIL'} ${n}${x && !c ? ' — ' + (typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 420) : ''}`); if (!c) process.exitCode = 1; };
+const j = async (path, opts = {}, token) => {
+  const r = await fetch(B + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  let d = null; try { d = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, d };
+};
+const login = async (email, password) => (await j('/auth/login', { method: 'POST', body: { email, password } })).d?.token;
+const L = '/people/leave';
+const stamp = `${Date.now()}`.slice(-7);
+const iso = (d) => d.toISOString().slice(0, 10);
+const xlsxUrl = async (rows) => { const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('s'); rows.forEach((r) => ws.addRow(r)); return 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + Buffer.from(await wb.xlsx.writeBuffer()).toString('base64'); };
+const sheetOf = async (path, token) => { const r = await fetch(B + path, { headers: { Authorization: `Bearer ${token}` } }); const wb = new ExcelJS.Workbook(); if (r.status === 200) await wb.xlsx.load(Buffer.from(await r.arrayBuffer())); return { status: r.status, wb }; };
+
+// Mondays to work with: six consecutive weeks, all in the same year, starting at least a week from now
+const base = new Date(); base.setUTCHours(0, 0, 0, 0); base.setUTCDate(base.getUTCDate() + 7 + ((8 - base.getUTCDay()) % 7));
+const end6 = new Date(base); end6.setUTCDate(end6.getUTCDate() + 7 * 6 + 4);
+if (end6.getUTCFullYear() !== base.getUTCFullYear()) { base.setTime(Date.UTC(end6.getUTCFullYear(), 0, 1)); base.setUTCDate(base.getUTCDate() + ((8 - base.getUTCDay()) % 7)); }
+const dayOf = (week, weekday) => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + week * 7 + weekday); return iso(d); }; // weekday 0 = Monday
+const Y = base.getUTCFullYear(), NOW_Y = new Date().getUTCFullYear();
+// 'who is out' looks 30 days ahead, and the year's figures count the current year: near the year end the test weeks fall outside both
+const SOON = (new Date(dayOf(1, 0)) - Date.now()) / 86400000 <= 29, SAME_YEAR = Y === NOW_Y;
+
+const S = await login('super@signhire.local', 'super123');
+const A = await login('admin@exam.local', 'admin123');
+const C = await login('candidate1@exam.local', 'cand1234');
+const [[co]] = await pool.query("SELECT id, people_enabled, leave_settings FROM companies WHERE name = 'Acme Assessments Ltd'");
+await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: false } }, S);
+ok('leave is part of People: off without it', (await j(`${L}/me`, {}, A)).status === 403);
+await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: true } }, S);
+await pool.query('UPDATE companies SET leave_settings = NULL WHERE id = ?', [co.id]);
+
+// ---- three employees with accounts: a supervisor, an employee, an HR officer
+const dep = (await j('/people/structure/departments', { method: 'POST', body: { name: `Ops ${stamp}` } }, A)).d;
+async function employee(first, extra = {}) {
+  const email = `${first.toLowerCase()}-${stamp}@test.invalid`;
+  const e = (await j('/people/employees', { method: 'POST', body: { first_name: first, last_name: 'Leave', email, joining_date: `${NOW_Y - 2}-03-01`, ...extra } }, A)).d;
+  const inv = (await j(`/people/employees/${e.id}/invite`, { method: 'POST' }, A)).d;
+  const t0 = await login(email, inv.temp_password);
+  await j('/auth/change-password', { method: 'POST', body: { current_password: inv.temp_password, new_password: `Leave-${stamp}-Pass1` } }, t0);
+  return { id: e.id, email, token: await login(email, `Leave-${stamp}-Pass1`) };
+}
+const boss = await employee('Boss', { department_id: dep.id });
+const emp = await employee('Emma', { department_id: dep.id, supervisor_id: boss.id, work: { employee_group: 'Local' } });
+const hana = await employee('Hana');
+
+// ---- settings
+let st = (await j(`${L}/settings`, {}, A)).d;
+const type = (name) => st.types.find((t) => t.name === name);
+ok('an organisation starts with editable leave types, a Monday to Friday week and no carry-over', st.types.length === 5 && type('Annual leave').days === 18 && type('Annual leave').carry_over === true && st.working_days.join() === '1,2,3,4,5' && st.carry.type === 'none', st.types.map((t) => t.name));
+ok('settings are for HR', (await j(`${L}/settings`, {}, emp.token)).status === 403 && (await j(`${L}/settings`)).status === 401);
+ok('a type needs a name and sensible days', (await j(`${L}/types`, { method: 'POST', body: { name: '', days: 2 } }, A)).status === 400 && (await j(`${L}/types`, { method: 'POST', body: { name: 'Odd', days: -1 } }, A)).status === 400 && (await j(`${L}/types`, { method: 'POST', body: { name: 'Annual leave', days: 20 } }, A)).status === 409);
+const study = (await j(`${L}/types`, { method: 'POST', body: { name: 'Study leave', accrual: 'accrued', days: 2, frequency: 'month' } }, A)).d;
+const expat = (await j(`${L}/types`, { method: 'POST', body: { name: 'Home leave', days: 10, employee_group: 'Expatriate' } }, A)).d;
+const medical = (await j(`${L}/types`, { method: 'POST', body: { name: 'Medical leave', days: 10, needs_attachment: true } }, A)).d;
+const scrap = (await j(`${L}/types`, { method: 'POST', body: { name: 'Scrap', days: 1 } }, A)).d;
+ok('an unused type is deleted outright', (await j(`${L}/types/${scrap.id}`, { method: 'DELETE' }, A)).d.deactivated === false);
+await j(`${L}/holidays`, { method: 'POST', body: { day: dayOf(0, 2), name: 'A public holiday' } }, A);
+st = (await j(`${L}/settings`, {}, A)).d;
+ok('types and holidays are saved', type('Study leave').frequency === 'month' && type('Home leave').employee_group === 'Expatriate' && st.holidays.some((h) => h.day === dayOf(0, 2)), st.holidays);
+const d1 = (await j(`${L}/days?from=${dayOf(0, 0)}&to=${dayOf(1, 0)}`, {}, emp.token)).d.days;
+ok('days are working days: weekends and public holidays are left out', d1 === 5 && (await j(`${L}/days?from=${dayOf(0, 5)}&to=${dayOf(0, 6)}`, {}, emp.token)).d.days === 0 && (await j(`${L}/days?from=${dayOf(1, 1)}&to=${dayOf(1, 1)}&half=1`, {}, emp.token)).d.days === 0.5, d1);
+
+// ---- my leave
+const mine = async (who = emp, y = Y) => (await j(`${L}/me?year=${y}`, {}, who.token)).d;
+let m = await mine();
+const bal = (d, name) => d.balances.find((b) => b.type === name);
+ok('an employee sees a balance per leave type that applies to them', m.is_employee && bal(m, 'Annual leave').remaining === 18 && bal(m, 'Annual leave').entitlement === 18 && !bal(m, 'Home leave') && !!bal(m, 'Study leave'), m.balances);
+const nowM = (await mine(emp, NOW_Y));
+ok('accrued leave grows month by month', bal(nowM, 'Study leave').entitlement === 2 * (new Date().getUTCMonth() + 1), bal(nowM, 'Study leave'));
+ok('someone who is not an employee has no leave', (await j(`${L}/me`, {}, C)).d.is_employee === false && (await j(`${L}/requests`, { method: 'POST', body: { type_id: type('Annual leave').id, start_date: dayOf(1, 0), end_date: dayOf(1, 1) } }, C)).status === 400);
+const ask = (who, body) => j(`${L}/requests`, { method: 'POST', body }, who.token);
+const annual = type('Annual leave').id;
+const yesterday = iso(new Date(Date.now() - 86400000));
+ok('leave cannot start in the past, end before it starts, or fall on no working day', (await ask(emp, { type_id: annual, start_date: yesterday, end_date: yesterday })).status === 400
+  && (await ask(emp, { type_id: annual, start_date: dayOf(1, 3), end_date: dayOf(1, 1) })).status === 400 && (await ask(emp, { type_id: annual, start_date: dayOf(1, 5), end_date: dayOf(1, 6) })).status === 400
+  && (await ask(emp, { type_id: expat.id, start_date: dayOf(1, 0), end_date: dayOf(1, 1) })).status === 400 && (await ask(emp, { start_date: dayOf(1, 0), end_date: dayOf(1, 1) })).status === 400);
+const r1 = await ask(emp, { type_id: annual, start_date: dayOf(1, 0), end_date: dayOf(1, 4), backup_id: hana.id, reason: 'Family visit' });
+ok('a request counts its working days and waits for approval', r1.status === 201 && r1.d.days === 5 && r1.d.status === 'pending' && r1.d.waiting_on.join() === 'HR' && r1.d.backup === 'Hana Leave' && r1.d.can_decide === false, r1.d);
+ok('overlapping dates are refused', (await ask(emp, { type_id: annual, start_date: dayOf(1, 4), end_date: dayOf(2, 0) })).status === 409);
+ok('nobody asks for more than they have', (await ask(emp, { type_id: annual, start_date: dayOf(2, 0), end_date: dayOf(4, 4) })).status === 400);
+ok('nobody approves their own leave, and others cannot step in', (await j(`${L}/requests/${r1.d.id}/approve`, { method: 'POST' }, emp.token)).status === 403 && (await j(`${L}/requests/${r1.d.id}/approve`, { method: 'POST' }, hana.token)).status === 403);
+const ap1 = await j(`${L}/requests/${r1.d.id}/approve`, { method: 'POST' }, A);
+m = await mine();
+ok('with no approver set, HR approves; the balance follows', ap1.status === 200 && ap1.d.status === 'approved' && bal(m, 'Annual leave').used === 5 && bal(m, 'Annual leave').remaining === 13 && bal(m, 'Annual leave').pending === 0, bal(m, 'Annual leave'));
+const [[empUser]] = await pool.query('SELECT id FROM users WHERE email = ?', [emp.email]);
+ok('the employee is told', (await pool.query("SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND subject = 'Your Annual leave was approved'", [empUser.id]))[0][0].n === 1 && (await j(`${L}/requests/${r1.d.id}/approve`, { method: 'POST' }, A)).status === 409);
+
+// ---- the approval chain: the supervisor first, then a named person
+ok('an approver rule needs a real person and a real scope', (await j(`${L}/approvers`, { method: 'POST', body: { kind: 'person', approver_id: 99999999 } }, A)).status === 400 && (await j(`${L}/approvers`, { method: 'POST', body: { kind: 'supervisor', scope: 'department', scope_ids: [] } }, A)).status === 400);
+const rule1 = (await j(`${L}/approvers`, { method: 'POST', body: { kind: 'supervisor', scope: 'company', step: 1 } }, A)).d;
+const rule2 = (await j(`${L}/approvers`, { method: 'POST', body: { kind: 'person', approver_id: hana.id, scope: 'department', scope_ids: [dep.id], step: 2 } }, A)).d;
+ok('approvers are listed in order', (await j(`${L}/settings`, {}, A)).d.approvers.map((a) => `${a.step}:${a.kind}:${a.approver || ''}`).join() === '1:supervisor:,2:person:Hana Leave');
+const r2 = await ask(emp, { type_id: annual, start_date: dayOf(2, 0), end_date: dayOf(2, 1) });
+ok('a request goes to the supervisor first', r2.d.chain.map((c) => `${c.order}:${c.name}`).join() === '1:Boss Leave,2:Hana Leave' && r2.d.waiting_on.join() === 'Boss Leave', r2.d.chain);
+const [[bossUser]] = await pool.query('SELECT id FROM users WHERE email = ?', [boss.email]);
+ok('the supervisor is told, and finds it under their approvals', (await pool.query("SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND subject = 'Emma Leave asked for Annual leave'", [bossUser.id]))[0][0].n === 1
+  && (await mine(boss)).approvals.some((x) => x.id === r2.d.id) && !(await mine(hana)).approvals.some((x) => x.id === r2.d.id));
+ok('the second approver waits their turn', (await j(`${L}/requests/${r2.d.id}/approve`, { method: 'POST' }, hana.token)).status === 403);
+const step1 = await j(`${L}/requests/${r2.d.id}/approve`, { method: 'POST' }, boss.token);
+ok('after the supervisor it goes to the named person', step1.d.status === 'pending' && step1.d.current_step === 2 && step1.d.waiting_on.join() === 'Hana Leave' && (await mine(hana)).approvals.some((x) => x.id === r2.d.id), step1.d);
+const step2 = await j(`${L}/requests/${r2.d.id}/approve`, { method: 'POST' }, hana.token);
+ok('and is approved when the last one agrees', step2.d.status === 'approved' && step2.d.chain.every((c) => c.status === 'approved') && bal(await mine(), 'Annual leave').remaining === 11, step2.d);
+const rb = await ask(boss, { type_id: annual, start_date: dayOf(2, 0), end_date: dayOf(2, 0) });
+const rh = await ask(hana, { type_id: annual, start_date: dayOf(2, 0), end_date: dayOf(2, 0) });
+ok('someone with no supervisor skips that step; an approver never approves themselves', rb.d.chain.map((c) => c.name).join() === 'Hana Leave' && rh.d.chain.length === 0 && rh.d.waiting_on.join() === 'HR', { boss: rb.d.chain, hana: rh.d.chain });
+
+// ---- decline, cancel, half days, attachments
+const r3 = await ask(emp, { type_id: annual, start_date: dayOf(3, 0), end_date: dayOf(3, 2) });
+const dec = await j(`${L}/requests/${r3.d.id}/decline`, { method: 'POST', body: { reason: 'Month-end closing' } }, boss.token);
+const after = (await mine()).requests.find((x) => x.id === r3.d.id);
+ok('a declined request gives its reason and costs no days', dec.status === 200 && after.status === 'declined' && after.decline_reason === 'Month-end closing' && bal(await mine(), 'Annual leave').remaining === 11, after);
+const r4 = await ask(emp, { type_id: annual, start_date: dayOf(3, 0), end_date: dayOf(3, 0), half_day: true });
+ok('a half day counts half', r4.d.days === 0.5 && r4.d.half_day === true && bal(await mine(), 'Annual leave').pending === 0.5, r4.d);
+ok('an employee cancels their own pending request, nobody else\'s', (await j(`${L}/requests/${r4.d.id}/cancel`, { method: 'POST' }, hana.token)).status === 403 && (await j(`${L}/requests/${r4.d.id}/cancel`, { method: 'POST' }, emp.token)).status === 200 && bal(await mine(), 'Annual leave').pending === 0);
+ok('approved leave that has not started can be cancelled, giving the days back', (await j(`${L}/requests/${r2.d.id}/cancel`, { method: 'POST' }, emp.token)).status === 200 && bal(await mine(), 'Annual leave').remaining === 13);
+const doc = await PDFDocument.create(); doc.addPage([300, 300]);
+const pdf = 'data:application/pdf;base64,' + Buffer.from(await doc.save()).toString('base64');
+ok('a type can require a supporting document', (await ask(emp, { type_id: medical.id, start_date: dayOf(4, 0), end_date: dayOf(4, 0) })).status === 400);
+const r5 = await ask(emp, { type_id: medical.id, start_date: dayOf(4, 0), end_date: dayOf(4, 0), attachment: { data: pdf, name: 'Medical note.pdf' } });
+const att = (who) => fetch(`${B}${L}/requests/${r5.d.id}/attachment`, { headers: { Authorization: `Bearer ${who}` } }).then((r) => r.status);
+ok('the document travels with the request to its approvers only', r5.status === 201 && r5.d.has_attachment && (await att(boss.token)) === 200 && (await att(A)) === 200 && (await att(C)) === 404);
+
+// ---- HR: on behalf, overview, all requests
+const past = `${NOW_Y}-01-0${[6, 7, 1, 2, 3, 4, 5][new Date(Date.UTC(NOW_Y, 0, 1)).getUTCDay()] + 1}`; // a Monday or later in the first days of January
+const hrReq = await j(`${L}/requests`, { method: 'POST', body: { employee_id: hana.id, type_id: type('Short-term sick leave').id, start_date: past <= iso(new Date()) ? past : yesterday, end_date: past <= iso(new Date()) ? past : yesterday, approved: true, reason: 'Logged after returning' } }, A);
+ok('HR records leave already taken, approved as it stands', [201, 400].includes(hrReq.status) && (hrReq.status === 400 ? /working day/.test(hrReq.d.error) : hrReq.d.status === 'approved' && hrReq.d.source === 'hr'), hrReq.d);
+ok('an employee cannot request for someone else', (await ask(emp, { employee_id: hana.id, type_id: annual, start_date: dayOf(5, 0), end_date: dayOf(5, 0) })).status === 403);
+const ov = (await j(`${L}/overview`, {}, A)).d;
+ok('HR sees everything that is waiting, and who is out', ov.pending.some((x) => x.id === rb.d.id) && ov.pending.every((x) => x.can_decide) && Array.isArray(ov.out.today) && (!SOON || ov.out.upcoming.some((x) => x.id === r1.d.id)) && (!SAME_YEAR || ov.stats.approved >= 1) && typeof ov.stats.days === 'number', ov.stats);
+ok('an employee also sees who is out, never the HR pages', (!SOON || (await mine()).out.upcoming.some((x) => x.id === r1.d.id)) && Array.isArray((await mine()).out.upcoming) && (await j(`${L}/overview`, {}, emp.token)).status === 403 && (await j(`${L}/requests`, {}, emp.token)).status === 403);
+const all = (await j(`${L}/requests?employee_id=${emp.id}&status=approved`, {}, A)).d;
+ok('all requests can be filtered', all.length === 1 && all[0].id === r1.d.id, all.map((x) => [x.id, x.status]));
+const exp = await sheetOf(`${L}/requests/export?employee_id=${emp.id}`, A);
+ok('and exported to Excel', exp.status === 200 && exp.wb.worksheets[0].getRow(1).getCell(1).value === 'Employee' && exp.wb.worksheets[0].rowCount >= 5);
+
+// ---- import of history
+const imp = await j(`${L}/requests/import`, { method: 'POST', body: { file: await xlsxUrl([
+  ['Employee email *', 'Leave type *', 'From (YYYY-MM-DD) *', 'To (YYYY-MM-DD) *', 'Reason'],
+  [hana.email, 'Annual leave', dayOf(5, 0), dayOf(5, 1), 'Imported'],
+  ['nobody@test.invalid', 'Annual leave', dayOf(5, 0), dayOf(5, 1), ''],
+  [hana.email, 'Moon leave', dayOf(5, 2), dayOf(5, 2), ''],
+  [hana.email, 'Annual leave', dayOf(5, 1), dayOf(5, 3), 'overlaps'],
+]) } }, A);
+ok('leave history is imported as approved; bad lines say why', imp.d.created === 1 && imp.d.skipped.length === 3 && /No employee/.test(imp.d.skipped[0].reason) && /Unknown leave type/.test(imp.d.skipped[1].reason) && /overlap/.test(imp.d.skipped[2].reason)
+  && (await j(`${L}/requests?employee_id=${hana.id}&status=approved`, {}, A)).d.some((x) => x.source === 'import' && x.days === 2), imp.d);
+ok('the import templates download', (await sheetOf(`${L}/requests/template`, A)).status === 200 && (await sheetOf(`${L}/adjustments/template`, A)).status === 200);
+
+// ---- balances, add / deduct
+const adj = await j(`${L}/adjustments`, { method: 'POST', body: { employee_id: emp.id, type_id: annual, days: 3, direction: 'add', reason: 'Worked a weekend', year: Y } }, A);
+await j(`${L}/adjustments`, { method: 'POST', body: { employee_id: emp.id, type_id: annual, days: 1, direction: 'deduct', year: Y } }, A);
+m = await mine();
+ok('HR adds and deducts days, and the balance explains itself', adj.status === 201 && bal(m, 'Annual leave').adjustments === 2 && bal(m, 'Annual leave').remaining === 15 && bal(m, 'Annual leave').entitlement === 18 && bal(m, 'Annual leave').used === 5, bal(m, 'Annual leave'));
+ok('an adjustment needs an employee, a type and days', (await j(`${L}/adjustments`, { method: 'POST', body: { employee_id: emp.id, type_id: annual, days: 0 } }, A)).status === 400 && (await j(`${L}/adjustments`, { method: 'POST', body: { type_id: annual, days: 1 } }, A)).status === 400);
+const adjList = (await j(`${L}/adjustments?year=${Y}`, {}, A)).d;
+ok('adjustments are listed and can be removed', adjList.length === 2 && adjList.some((x) => x.kind === 'deduct') && (await j(`${L}/adjustments/${adjList.find((x) => x.kind === 'deduct').id}`, { method: 'DELETE' }, A)).status === 200 && bal(await mine(), 'Annual leave').remaining === 16);
+const impAdj = await j(`${L}/adjustments/import`, { method: 'POST', body: { year: Y, file: await xlsxUrl([['Employee email *', 'Leave type *', 'Days *', 'Added or deducted *', 'Reason'], [boss.email, 'Annual leave', 4, 'Added', 'Opening balance'], [boss.email, 'Annual leave', 1, 'Deducted', ''], ['nobody@test.invalid', 'Annual leave', 1, 'Added', '']]) } }, A);
+ok('adjustments are imported in bulk', impAdj.d.created === 2 && impAdj.d.skipped.length === 1 && bal(await mine(boss), 'Annual leave').adjustments === 3, impAdj.d);
+const balances = (await j(`${L}/balances?year=${Y}`, {}, A)).d;
+const row = balances.employees.find((e) => e.id === emp.id);
+ok('all balances: every employee, every type', balances.employees.length >= 3 && row.balances.find((b) => b.type === 'Annual leave').remaining === 16 && (await j(`${L}/employees/${emp.id}/balances?year=${Y}`, {}, A)).d.balances.length === row.balances.length, row);
+const bx = await sheetOf(`${L}/balances/export?year=${Y}`, A);
+ok('the balance report has a sheet per leave type', bx.status === 200 && bx.wb.worksheets.some((w) => w.name === 'Annual leave') && bx.wb.worksheets.some((w) => w.name === 'Home leave (Expatriate)') && bx.wb.getWorksheet('Annual leave').rowCount >= 4, bx.wb.worksheets.map((w) => w.name));
+ok('a type that was used is switched off, not deleted', (await j(`${L}/types/${medical.id}`, { method: 'DELETE' }, A)).d.deactivated === true && !bal(await mine(), 'Medical leave') && (await j(`${L}/requests?type_id=${medical.id}`, {}, A)).d.length === 1);
+
+// ---- carried days
+const noCarry = bal(await mine(emp, NOW_Y), 'Annual leave').carried;
+const carrySave = await j(`${L}/settings`, { method: 'PUT', body: { carry: { type: 'expire', frequency: 'yearly', years: 1, max_days: 5 } } }, A);
+await pool.query("DELETE FROM leave_entries WHERE company_id = ? AND kind = 'carried'", [co.id]);
+const withCarry = bal(await mine(emp, NOW_Y), 'Annual leave');
+ok('unused days carry over up to the limit, once', noCarry === 0 && carrySave.d.carry.max_days === 5 && withCarry.carried === 5 && bal(await mine(emp, NOW_Y), 'Annual leave').carried === 5 && !('carried' in {}) , withCarry);
+const carried = (await j(`${L}/carried`, {}, A)).d;
+ok('carried days are listed with where they come from and when they expire', carried.rows.some((r) => r.employee_id === emp.id && r.days === 5 && r.from_year === NOW_Y - 1 && r.expires_on === `${NOW_Y}-12-31` && r.expired === false), carried.rows.slice(0, 3));
+const newbie = (await j('/people/employees', { method: 'POST', body: { first_name: 'Nina', last_name: 'New', email: `nina-${stamp}@test.invalid`, joining_date: `${NOW_Y}-01-15` } }, A)).d;
+ok('someone who joined this year carries nothing', (await j(`${L}/employees/${newbie.id}/balances?year=${NOW_Y}`, {}, A)).d.balances.find((b) => b.type === 'Annual leave').carried === 0);
+ok('working days can be changed, and one is needed', (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [] } }, A)).status === 400 && (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [1, 2, 3, 4, 5, 6] } }, A)).d.working_days.length === 6
+  && (await j(`${L}/days?from=${dayOf(1, 5)}&to=${dayOf(1, 5)}`, {}, emp.token)).d.days === 1);
+
+// ---- notifications catalogue, and tidy up
+const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
+ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);
+for (const id of [rule1.id, rule2.id]) await j(`${L}/approvers/${id}`, { method: 'DELETE' }, A);
+for (const id of [emp.id, boss.id, hana.id, newbie.id]) await j(`/people/employees/${id}`, { method: 'DELETE' }, A);
+await pool.query('DELETE FROM leave_types WHERE company_id = ? AND id IN (?)', [co.id, [study.id, expat.id, medical.id]]);
+await pool.query('DELETE FROM leave_holidays WHERE company_id = ?', [co.id]);
+await pool.query('UPDATE companies SET leave_settings = ? WHERE id = ?', [co.leave_settings ? JSON.stringify(co.leave_settings) : null, co.id]);
+await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: !!co.people_enabled } }, S);
+console.log(out.join('\n'));
+await pool.end();

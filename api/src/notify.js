@@ -25,8 +25,10 @@ export const EVENTS = [
   { key: 'interview_completed', group: 'interviews', roles: STAFF, module: 'interviews', app: true, email: false },
   { key: 'application_new', group: 'careers', roles: STAFF, module: 'careers', app: true, email: false },
   { key: 'user_changed', group: 'users', roles: ['admin'], app: true, email: false },
+  { key: 'leave_to_approve', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
+  { key: 'leave_decided', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
 ];
-export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'users'];
+export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'users'];
 const BY_KEY = new Map(EVENTS.map((e) => [e.key, e]));
 // roles whose emails cannot be switched off
 const EMAIL_LOCKED = new Set(['candidate', 'guest']);
@@ -55,8 +57,8 @@ export function wants(user, key) {
 export async function prefsFor(userId) {
   const [[u]] = await pool.query('SELECT id, role, company_id, notify_prefs FROM users WHERE id = ?', [userId]);
   if (!u) return null;
-  const [[c]] = u.company_id ? await pool.query('SELECT documents_enabled, interviews_enabled, careers_enabled FROM companies WHERE id = ?', [u.company_id]) : [[null]];
-  const on = { documents: !!c?.documents_enabled, interviews: !!c?.interviews_enabled, careers: !!c?.careers_enabled };
+  const [[c]] = u.company_id ? await pool.query('SELECT documents_enabled, interviews_enabled, careers_enabled, people_enabled FROM companies WHERE id = ?', [u.company_id]) : [[null]];
+  const on = { documents: !!c?.documents_enabled, interviews: !!c?.interviews_enabled, careers: !!c?.careers_enabled, people: !!c?.people_enabled };
   const p = parsePrefs(u.notify_prefs);
   const email_locked = EMAIL_LOCKED.has(u.role);
   const events = EVENTS.filter((e) => e.roles.includes(u.role) && (!e.module || on[e.module])).map((e) => {

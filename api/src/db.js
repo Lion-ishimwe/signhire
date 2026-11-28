@@ -1326,6 +1326,41 @@ export async function initSchema() {
       INDEX idx_file_employee (employee_id),
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )`,
+    // ---- Leave (People, phase 2)
+    'ALTER TABLE companies ADD COLUMN leave_settings JSON NULL',
+    `CREATE TABLE IF NOT EXISTS leave_types (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, name VARCHAR(80) NOT NULL,
+      accrual VARCHAR(10) NOT NULL DEFAULT 'constant', employee_group VARCHAR(12) NOT NULL DEFAULT 'all',
+      days DECIMAL(6,2) NOT NULL DEFAULT 0, frequency VARCHAR(6) NOT NULL DEFAULT 'year',
+      carry_over TINYINT(1) NOT NULL DEFAULT 0, needs_attachment TINYINT(1) NOT NULL DEFAULT 0, active TINYINT(1) NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_leave_type_company (company_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS leave_holidays (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, day DATE NOT NULL, name VARCHAR(120) NOT NULL,
+      UNIQUE KEY uq_leave_holiday (company_id, day)
+    )`,
+    `CREATE TABLE IF NOT EXISTS leave_approvers (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, kind VARCHAR(12) NOT NULL DEFAULT 'person', approver_id INT NULL,
+      scope VARCHAR(12) NOT NULL DEFAULT 'company', scope_ids JSON NULL, step INT NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_leave_approver_company (company_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS leave_entries (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, employee_id INT NOT NULL, type_id INT NOT NULL, year INT NOT NULL,
+      kind VARCHAR(10) NOT NULL, days DECIMAL(6,2) NOT NULL DEFAULT 0, recurring TINYINT(1) NOT NULL DEFAULT 0, expires_on DATE NULL,
+      reason VARCHAR(300) NULL, created_by INT NULL, created_by_name VARCHAR(190) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_leave_entry (company_id, employee_id, year),
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS leave_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, employee_id INT NOT NULL, type_id INT NOT NULL,
+      start_date DATE NOT NULL, end_date DATE NOT NULL, half_day TINYINT(1) NOT NULL DEFAULT 0, days DECIMAL(6,2) NOT NULL,
+      backup_id INT NULL, reason VARCHAR(1000) NULL, attachment_path VARCHAR(255) NULL, attachment_name VARCHAR(190) NULL, attachment_ext VARCHAR(8) NULL,
+      status VARCHAR(10) NOT NULL DEFAULT 'pending', chain JSON NULL, current_step INT NOT NULL DEFAULT 1,
+      requested_by INT NULL, requested_by_name VARCHAR(190) NULL, source VARCHAR(10) NOT NULL DEFAULT 'request',
+      decided_by_name VARCHAR(190) NULL, decided_at DATETIME NULL, decline_reason VARCHAR(500) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_leave_request (company_id, status), INDEX idx_leave_request_employee (employee_id, start_date),
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

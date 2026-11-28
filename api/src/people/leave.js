@@ -1,0 +1,216 @@
+// Leave: the rules.
+//
+//   Types      each with an accrual (constant: granted at the start of the year;
+//              accrued: earned per month or week worked), a group (everyone,
+//              local or expatriate staff) and whether unused days carry over.
+//   Balance    entitlement + carried days + adjustments - approved days, per
+//              employee, type and year. Nothing is stored as a running total:
+//              a balance is always worked out from the dated entries, so it can
+//              always be explained.
+//   Days       working days only: the organisation's working week, minus its
+//              public holidays. A half day counts 0.5.
+//   Approval   a chain of steps. A step is the employee's supervisor or a
+//              named person, for the whole organisation or for a department,
+//              a branch or chosen employees. Nobody approves their own leave.
+//              With no step, HR approves.
+import { pool } from '../db.js';
+import { json, day } from './core.js';
+
+export const LEAVE_NAMES = ['Annual leave', 'Business leave', 'Circumstantial leave', 'Compassionate leave', 'Long-term sick leave', 'Maternity leave', 'Miscellaneous leave', 'Paternity leave', 'Short-term sick leave'];
+// A starting point every organisation edits to match its policy and the law
+const STARTER_TYPES = [
+  { name: 'Annual leave', accrual: 'constant', days: 18, frequency: 'year', carry_over: 1 },
+  { name: 'Short-term sick leave', accrual: 'constant', days: 15, frequency: 'year', carry_over: 0 },
+  { name: 'Maternity leave', accrual: 'constant', days: 84, frequency: 'year', carry_over: 0 },
+  { name: 'Paternity leave', accrual: 'constant', days: 7, frequency: 'year', carry_over: 0 },
+  { name: 'Circumstantial leave', accrual: 'constant', days: 5, frequency: 'year', carry_over: 0 },
+];
+export const DEFAULT_SETTINGS = { working_days: [1, 2, 3, 4, 5], carry: { type: 'none', frequency: 'yearly', years: 1, month: 3, day: 31, max_days: null } };
+
+export const fail = (status, message) => Object.assign(new Error(message), { status });
+const D = (s) => new Date(`${s}T00:00:00Z`);
+const iso = (d) => d.toISOString().slice(0, 10);
+export const today = () => iso(new Date());
+const round = (n) => Math.round(n * 100) / 100;
+
+export async function getSettings(companyId) {
+  const [[c]] = await pool.query('SELECT leave_settings FROM companies WHERE id = ?', [companyId]);
+  const s = json(c?.leave_settings);
+  const wd = Array.isArray(s.working_days) ? [...new Set(s.working_days.map(Number).filter((n) => n >= 0 && n <= 6))] : [];
+  return { working_days: wd.length ? wd.sort() : DEFAULT_SETTINGS.working_days, carry: { ...DEFAULT_SETTINGS.carry, ...(s.carry || {}) } };
+}
+export async function saveSettings(companyId, body) {
+  const cur = await getSettings(companyId);
+  if (Array.isArray(body?.working_days)) {
+    const wd = [...new Set(body.working_days.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+    if (!wd.length) throw fail(400, 'Choose at least one working day');
+    cur.working_days = wd;
+  }
+  if (body?.carry && typeof body.carry === 'object') {
+    const c = body.carry;
+    const type = ['none', 'expire', 'no_expire'].includes(c.type) ? c.type : cur.carry.type;
+    const max = c.max_days === '' || c.max_days == null ? null : Math.max(0, Math.min(366, Number(c.max_days) || 0));
+    cur.carry = {
+      type, frequency: c.frequency === 'monthly' ? 'monthly' : 'yearly',
+      years: Math.max(1, Math.min(10, parseInt(c.years, 10) || 1)),
+      month: Math.max(1, Math.min(12, parseInt(c.month, 10) || 3)), day: Math.max(1, Math.min(31, parseInt(c.day, 10) || 31)),
+      max_days: max,
+    };
+  }
+  await pool.query('UPDATE companies SET leave_settings = ? WHERE id = ?', [JSON.stringify(cur), companyId]);
+  return cur;
+}
+
+export async function listTypes(companyId) {
+  let [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
+  if (!rows.length) {
+    const [[any]] = await pool.query('SELECT COUNT(*) AS n FROM leave_types WHERE company_id = ?', [companyId]);
+    if (!any.n) {
+      for (const t of STARTER_TYPES) await pool.query('INSERT INTO leave_types (company_id, name, accrual, days, frequency, carry_over) VALUES (?, ?, ?, ?, ?, ?)', [companyId, t.name, t.accrual, t.days, t.frequency, t.carry_over]);
+      [rows] = await pool.query('SELECT id, name, accrual, employee_group, days, frequency, carry_over, needs_attachment, active FROM leave_types WHERE company_id = ? ORDER BY active DESC, name', [companyId]);
+    }
+  }
+  return rows.map((t) => ({ ...t, days: Number(t.days), carry_over: !!t.carry_over, needs_attachment: !!t.needs_attachment, active: !!t.active }));
+}
+export function cleanType(body) {
+  const name = String(body?.name ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 80);
+  if (name.length < 2) throw fail(400, 'Give the leave type a name');
+  const accrual = body?.accrual === 'accrued' ? 'accrued' : 'constant';
+  const days = Number(body?.days);
+  if (!Number.isFinite(days) || days < 0 || days > 366) throw fail(400, 'Days allowed must be a number between 0 and 366');
+  // constant leave is granted per year; accrued leave per month or per week
+  const frequency = accrual === 'constant' ? 'year' : body?.frequency === 'week' ? 'week' : 'month';
+  return { name, accrual, days: round(days), frequency, employee_group: ['Local', 'Expatriate'].includes(body?.employee_group) ? body.employee_group : 'all',
+    carry_over: body?.carry_over ? 1 : 0, needs_attachment: body?.needs_attachment ? 1 : 0, active: body?.active === false ? 0 : 1 };
+}
+
+export async function holidaySet(companyId, from, to) {
+  const [rows] = await pool.query("SELECT DATE_FORMAT(day, '%Y-%m-%d') AS d FROM leave_holidays WHERE company_id = ? AND day BETWEEN ? AND ?", [companyId, from, to]);
+  return new Set(rows.map((r) => r.d));
+}
+// Working days from start to end, both included
+export function countDays(start, end, settings, holidays) {
+  let n = 0;
+  for (let d = D(start); d <= D(end); d.setUTCDate(d.getUTCDate() + 1)) if (settings.working_days.includes(d.getUTCDay()) && !holidays.has(iso(d))) n++;
+  return n;
+}
+
+// What the type grants this employee in a year, as of a date
+export function entitlement(type, employee, year, asOf) {
+  const group = employee.employee_group || null;
+  if (type.employee_group !== 'all' && group !== type.employee_group) return null; // not for this employee
+  const first = `${year}-01-01`, last = `${year}-12-31`;
+  const joined = employee.joining_date || null;
+  if (joined && joined > last) return 0;
+  if (type.accrual === 'constant') return type.days;
+  const from = joined && joined > first ? joined : first, to = asOf < last ? asOf : last;
+  if (to < from) return 0;
+  if (type.frequency === 'week') return round(type.days * (Math.floor((D(to) - D(from)) / (7 * 86400000)) + 1));
+  return round(type.days * (D(to).getUTCMonth() - D(from).getUTCMonth() + 1));
+}
+
+const empRows = async (companyId, ids) => {
+  const [rows] = await pool.query(
+    `SELECT e.id, e.first_name, e.last_name, e.status, e.department_id, e.branch_id, e.supervisor_id, e.user_id, DATE_FORMAT(e.joining_date, '%Y-%m-%d') AS joining_date,
+            JSON_UNQUOTE(JSON_EXTRACT(e.work, '$.employee_group')) AS employee_group, d.name AS department
+     FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.company_id = ? AND e.deleted_at IS NULL${ids ? ' AND e.id IN (?)' : ''} ORDER BY e.first_name, e.last_name`, ids ? [companyId, ids] : [companyId]);
+  return rows.map((r) => ({ ...r, name: `${r.first_name} ${r.last_name}` }));
+};
+export const employeesFor = empRows;
+
+// Balances of the given employees for a year: Map(employeeId -> [{ type..., entitlement, carried, adjustments, used, pending, remaining }])
+export async function balancesFor(companyId, employeeIds, year, asOf = today()) {
+  const out = new Map();
+  if (employeeIds && !employeeIds.length) return out;
+  const people = await empRows(companyId, employeeIds);
+  if (!people.length) return out;
+  const ids = people.map((p) => p.id);
+  const types = (await listTypes(companyId)).filter((t) => t.active);
+  const [entries] = await pool.query(
+    "SELECT employee_id, type_id, kind, days, recurring, DATE_FORMAT(expires_on, '%Y-%m-%d') AS expires_on, DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM leave_entries WHERE company_id = ? AND year = ? AND employee_id IN (?)", [companyId, year, ids]);
+  const [reqs] = await pool.query(
+    "SELECT employee_id, type_id, status, days, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date FROM leave_requests WHERE company_id = ? AND YEAR(start_date) = ? AND employee_id IN (?) AND status IN ('approved','pending')", [companyId, year, ids]);
+  const cut = asOf < `${year}-12-31` ? asOf : `${year}-12-31`;
+  for (const p of people) {
+    const list = [];
+    for (const t of types) {
+      const ent = entitlement(t, p, year, asOf);
+      if (ent == null) continue;
+      const mine = entries.filter((x) => x.employee_id === p.id && x.type_id === t.id);
+      const taken = reqs.filter((x) => x.employee_id === p.id && x.type_id === t.id);
+      const used = round(taken.filter((x) => x.status === 'approved').reduce((a, x) => a + Number(x.days), 0));
+      const pending = round(taken.filter((x) => x.status === 'pending').reduce((a, x) => a + Number(x.days), 0));
+      // an adjustment applies once, or every month from the month it was made
+      const adjustments = round(mine.filter((x) => x.kind !== 'carried').reduce((a, x) => {
+        const times = x.recurring ? Math.max(1, D(cut).getUTCMonth() - D(x.created_on < `${year}-01-01` ? `${year}-01-01` : x.created_on).getUTCMonth() + 1) : 1;
+        return a + (x.kind === 'deduct' ? -1 : 1) * Number(x.days) * times;
+      }, 0));
+      // carried days that expired only count for what was taken before they expired
+      const carried = round(mine.filter((x) => x.kind === 'carried').reduce((a, x) => {
+        const n = Number(x.days);
+        if (!x.expires_on || x.expires_on >= asOf) return a + n;
+        const before = taken.filter((r) => r.status === 'approved' && r.start_date <= x.expires_on).reduce((s, r) => s + Number(r.days), 0);
+        return a + Math.min(n, before);
+      }, 0));
+      list.push({ type_id: t.id, type: t.name, accrual: t.accrual, needs_attachment: t.needs_attachment, entitlement: ent, carried, adjustments, used, pending, remaining: round(ent + carried + adjustments - used) });
+    }
+    out.set(p.id, list);
+  }
+  return out;
+}
+
+// At the start of a year, unused days of the types that carry over become "carried" entries.
+// Done once per employee, type and year (a zero entry marks it as done).
+export async function ensureCarried(companyId, employeeIds, year) {
+  const settings = await getSettings(companyId);
+  const types = (await listTypes(companyId)).filter((t) => t.active && t.carry_over);
+  if (settings.carry.type === 'none' || !types.length || (employeeIds && !employeeIds.length)) return;
+  const people = await empRows(companyId, employeeIds);
+  if (!people.length) return;
+  const ids = people.map((p) => p.id);
+  const [done] = await pool.query("SELECT employee_id, type_id FROM leave_entries WHERE company_id = ? AND year = ? AND kind = 'carried' AND employee_id IN (?)", [companyId, year, ids]);
+  const todo = people.filter((p) => types.some((t) => !done.some((x) => x.employee_id === p.id && x.type_id === t.id)));
+  if (!todo.length) return;
+  const prev = await balancesFor(companyId, todo.map((p) => p.id), year - 1, `${year - 1}-12-31`);
+  const c = settings.carry;
+  const expires = c.type === 'no_expire' ? null : c.frequency === 'yearly' ? `${year - 1 + c.years}-12-31` : iso(new Date(Date.UTC(year, c.month - 1, Math.min(c.day, new Date(Date.UTC(year, c.month, 0)).getUTCDate()))));
+  for (const p of todo) {
+    for (const t of types) {
+      if (done.some((x) => x.employee_id === p.id && x.type_id === t.id)) continue;
+      // someone who joined this year has nothing from last year
+      const left = p.joining_date && p.joining_date >= `${year}-01-01` ? 0 : Math.max(0, prev.get(p.id)?.find((b) => b.type_id === t.id)?.remaining || 0);
+      const days = c.max_days == null ? left : Math.min(left, c.max_days);
+      await pool.query("INSERT INTO leave_entries (company_id, employee_id, type_id, year, kind, days, expires_on, reason) VALUES (?, ?, ?, ?, 'carried', ?, ?, ?)",
+        [companyId, p.id, t.id, year, round(days), expires, `Carried over from ${year - 1}`]);
+    }
+  }
+}
+
+// ---- approvals
+export async function listApprovers(companyId) {
+  const [rows] = await pool.query(
+    `SELECT a.id, a.kind, a.approver_id, a.scope, a.scope_ids, a.step, CONCAT(e.first_name, ' ', e.last_name) AS approver
+     FROM leave_approvers a LEFT JOIN employees e ON e.id = a.approver_id AND e.deleted_at IS NULL WHERE a.company_id = ? ORDER BY a.step, a.id`, [companyId]);
+  return rows.map((r) => ({ ...r, scope_ids: Array.isArray(json(r.scope_ids)) ? json(r.scope_ids) : [] }));
+}
+// The people who must approve this employee's leave, in order
+export async function chainFor(companyId, employee) {
+  const rules = await listApprovers(companyId);
+  const applies = (r) => r.scope === 'company'
+    || (r.scope === 'department' && r.scope_ids.includes(employee.department_id))
+    || (r.scope === 'branch' && r.scope_ids.includes(employee.branch_id))
+    || (r.scope === 'employee' && r.scope_ids.includes(employee.id));
+  const chain = [];
+  for (const r of rules.filter(applies)) {
+    const id = r.kind === 'supervisor' ? employee.supervisor_id : r.approver_id;
+    if (!id || id === employee.id || chain.some((c) => c.employee_id === id)) continue; // nobody approves their own leave, nobody approves twice
+    chain.push({ employee_id: id, step: r.step, via: r.kind });
+  }
+  if (!chain.length) return [];
+  const people = await empRows(companyId, chain.map((c) => c.employee_id));
+  // steps are renumbered 1, 2, 3...; people on the same step may approve in any order (one is enough)
+  const steps = [...new Set(chain.map((c) => c.step))].sort((a, b) => a - b);
+  return chain.map((c) => { const p = people.find((x) => x.id === c.employee_id); return p ? { employee_id: p.id, name: p.name, user_id: p.user_id, order: steps.indexOf(c.step) + 1, via: c.via, status: 'waiting' } : null; }).filter(Boolean);
+}
+export const parseChain = (v) => { const c = json(v); return Array.isArray(c) ? c : []; };
+export const cleanDay = day;
