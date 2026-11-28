@@ -2259,3 +2259,4 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 /* Which positions a client's guest follows */
 .guest-scope input { width: auto; }
 .guest-scope-list { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); max-height: 220px; overflow-y: auto; }
+.guest-modal { width: min(780px, 100vw - 32px); max-height: calc(100vh - 48px); overflow-y: auto; }

@@ -452,7 +452,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Guests of {c.name}</h2>
-          <button className="btn sm" onClick={() => setForm(form ? null : { ...EMPTY_GUEST })}><Icon name="plus" size={14} /> Add guest</button>
+          <button className="btn sm" onClick={() => setForm({ ...EMPTY_GUEST })}><Icon name="plus" size={14} /> Add guest</button>
         </div>
         <div className="small dim">People at the client who follow its recruitment from the guest portal. They see the positions shared with them ({shared.length} of {c.positions.length} position{c.positions.length === 1 ? '' : 's'} shared; set the visibility stage on each position), and only the details ticked for them below. Access is time-bound.</div>
       </div>
@@ -464,8 +464,12 @@ function GuestsTab({ c, reload, setError, setInfo }) {
         </div>
       )}
       {form && (
-        <div className="card" style={{ marginBottom: 12 }}>
-          <h2 style={{ marginTop: 0 }}>Add a guest</h2>
+        <div className="modal-backdrop" onClick={() => setForm(null)}>
+        <div className="card modal guest-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>Add a guest</h2>
+            <button className="btn ghost sm" onClick={() => setForm(null)} aria-label="Close">✕</button>
+          </div>
           <div className="field">
             <label>Guest account</label>
             <select value={form.user_id} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
@@ -499,6 +503,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
             <button className="btn ghost" onClick={() => setForm(null)}>Cancel</button>
             <button className="btn" disabled={busy || (!form.user_id && !form.email) || (Array.isArray(form.job_ids) && form.job_ids.length === 0)} onClick={add}>{busy ? 'Saving…' : picked ? 'Link to this client' : 'Add guest'}</button>
           </div>
+        </div>
         </div>
       )}
       {guests.length === 0 ? <div className="card muted-note">No guest yet.</div> : (
