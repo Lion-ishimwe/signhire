@@ -1231,6 +1231,8 @@ export async function initSchema() {
     // What recruiters keep on a candidate themselves (owner, vendor, rating, start / probation / leave dates)
     'ALTER TABLE applicants ADD COLUMN record JSON NULL',
     // A position's offer letter: sent by itself when a candidate enters the Offer stage
+    // A client's guest follows every position of the client (NULL) or only the listed ones
+    'ALTER TABLE client_guests ADD COLUMN job_ids JSON NULL',
     'ALTER TABLE jobs ADD COLUMN offer_template_id INT NULL',
     'ALTER TABLE jobs ADD COLUMN offer_salary VARCHAR(120) NULL',
     'ALTER TABLE jobs ADD COLUMN offer_signer_id INT NULL',

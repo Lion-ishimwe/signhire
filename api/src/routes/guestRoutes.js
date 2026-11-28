@@ -4,7 +4,7 @@ import { audit } from '../audit.js';
 import { requireAuth, requireRole, normalizeGuestPerms } from '../auth.js';
 import { validateQuestion, saveOptions } from './bankRoutes.js';
 import { listStages } from '../careers/pipeline.js';
-import { guestMemberships, visibleCandidates, grantsOf, guestFiles } from '../careers/guests.js';
+import { guestMemberships, visibleCandidates, grantsOf, guestFiles, inScope } from '../careers/guests.js';
 import { uploadPath, MIME } from '../uploads.js';
 import { numberQuestions } from '../questionNumbers.js';
 
@@ -254,10 +254,12 @@ router.get('/exams/:examId/report', async (req, res) => {
 router.get('/positions', async (req, res) => {
   const out = [];
   for (const m of await guestMemberships(req.user.id)) {
-    const [jobs] = await pool.query(
+    const [allJobs] = await pool.query(
       `SELECT j.id, j.title, j.department, j.location, j.employment_type, j.status, j.closes_at, j.created_at, j.guest_from_stage_id
        FROM jobs j WHERE j.client_id = ? AND j.deleted_at IS NULL AND j.guest_from_stage_id IS NOT NULL AND j.status <> 'draft'
        ORDER BY FIELD(j.status, 'published', 'closed'), j.created_at DESC`, [m.client_id]);
+    // a guest may follow every position of the client, or only the ones chosen for them
+    const jobs = allJobs.filter((jb) => inScope(m, jb.id));
     const stages = jobs.length ? await listStages(m.company_id) : [];
     const positions = [];
     for (const jb of jobs) {
@@ -275,6 +277,7 @@ async function sharedJob(userId, jobId) {
      WHERE j.id = ? AND j.deleted_at IS NULL AND j.guest_from_stage_id IS NOT NULL AND j.status <> 'draft'`, [userId, jobId]);
   if (!job) return null;
   const [[g]] = await pool.query('SELECT * FROM client_guests WHERE client_id = ? AND user_id = ?', [job.client_id, userId]);
+  if (!inScope(g, job.id)) return null; // not one of the positions chosen for this guest
   return { job, grants: grantsOf(g) };
 }
 

@@ -12,15 +12,34 @@ export const grantsOf = (row) => Object.fromEntries(GRANTS.map((k) => [k, !!row?
 // body → 0/1 per grant; keys left out keep the current value
 export const grantPatch = (body, cur = GRANT_DEFAULTS) => Object.fromEntries(GRANTS.map((k) => [k, body?.[k] === undefined ? (cur[k] ? 1 : 0) : (body[k] ? 1 : 0)]));
 
+// Which positions of the client a guest follows: null = all of them, otherwise the listed ones.
+// (A position is still only visible once it is shared: its "visible from stage".)
+export function scopeOf(row) {
+  let v = row?.job_ids;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
+  return Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : null;
+}
+export const inScope = (row, jobId) => { const s = scopeOf(row); return !s || s.includes(Number(jobId)); };
+// body.job_ids: left out = keep; null, 'all' or not a list = all positions; a list = those positions of this client
+export async function scopePatch(body, clientId, cur = null) {
+  if (body?.job_ids === undefined) return scopeOf(cur);
+  if (!Array.isArray(body.job_ids)) return null;
+  const ids = [...new Set(body.job_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+  if (!ids.length) throw Object.assign(new Error('Choose at least one position, or give access to all positions'), { status: 400 });
+  const [rows] = await pool.query('SELECT id FROM jobs WHERE client_id = ? AND deleted_at IS NULL AND id IN (?)', [clientId, ids]);
+  if (rows.length !== ids.length) throw Object.assign(new Error('One of the positions does not belong to this client'), { status: 400 });
+  return ids;
+}
+
 // Guests of one client, as the staff page shows them
 export async function clientGuests(clientId) {
   const [rows] = await pool.query(
-    `SELECT g.id, g.user_id, g.see_names, g.see_stages, g.see_cvs, g.see_contacts, g.see_notes, g.created_at, u.name, u.email, u.guest_expires_at, u.is_active, u.deleted_at
+    `SELECT g.id, g.user_id, g.see_names, g.see_stages, g.see_cvs, g.see_contacts, g.see_notes, g.job_ids, g.created_at, u.name, u.email, u.guest_expires_at, u.is_active, u.deleted_at
      FROM client_guests g JOIN users u ON u.id = g.user_id WHERE g.client_id = ? ORDER BY u.name`, [clientId]);
   return rows.map((r) => ({
     id: r.id, user_id: r.user_id, name: r.name, email: r.email, expires_at: r.guest_expires_at,
     expired: !!(r.guest_expires_at && new Date(r.guest_expires_at) < new Date()), active: !!r.is_active && !r.deleted_at, deleted: !!r.deleted_at,
-    grants: grantsOf(r), created_at: r.created_at,
+    grants: grantsOf(r), job_ids: scopeOf(r), created_at: r.created_at,
   }));
 }
 
@@ -29,7 +48,7 @@ export async function guestMemberships(userId) {
   const [rows] = await pool.query(
     `SELECT g.*, c.name AS client_name, c.industry, c.location, c.company_id AS client_company_id
      FROM client_guests g JOIN clients c ON c.id = g.client_id WHERE g.user_id = ? AND c.deleted_at IS NULL ORDER BY c.name`, [userId]);
-  return rows.map((r) => ({ client_id: r.client_id, client_name: r.client_name, industry: r.industry, location: r.location, company_id: r.client_company_id, grants: grantsOf(r) }));
+  return rows.map((r) => ({ client_id: r.client_id, client_name: r.client_name, industry: r.industry, location: r.location, company_id: r.client_company_id, grants: grantsOf(r), job_ids: scopeOf(r) }));
 }
 
 // Files shared with the client's guests: applicant id -> Set of file keys ('cv' or the form field key)

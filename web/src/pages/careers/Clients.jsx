@@ -396,13 +396,37 @@ function ClientFiles({ c, setError, setInfo }) {
 
 // ---------------- guests: people at the client who follow its positions ----------------
 const GRANT_LABELS = [['see_names', 'Names', 'Candidate names (otherwise "Candidate 3")'], ['see_stages', 'Stages', 'Pipeline stage of each candidate'], ['see_cvs', 'CVs', 'Download the CVs'], ['see_contacts', 'Contact', 'Email and phone of the candidates'], ['see_notes', 'Notes', 'Your internal notes on the candidates']]
-const EMPTY_GUEST = { user_id: '', name: '', email: '', days: 14, see_names: true, see_stages: true, see_cvs: false, see_contacts: false, see_notes: false }
+// Which positions a guest follows: all of the client's, or only the ticked ones
+function PositionScope({ positions, value, onChange }) {
+  const some = Array.isArray(value)
+  return (
+    <div className="guest-scope">
+      <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+        <label className="small row" style={{ gap: 5 }}><input type="radio" checked={!some} onChange={() => onChange(null)} /> All positions of this client</label>
+        <label className="small row" style={{ gap: 5 }}><input type="radio" checked={some} disabled={positions.length === 0} onChange={() => onChange([])} /> Specific positions</label>
+      </div>
+      {some && (
+        <div className="guest-scope-list">
+          {positions.map((p) => (
+            <label key={p.id} className="small row" style={{ gap: 6 }}>
+              <input type="checkbox" checked={value.includes(p.id)} onChange={(e) => onChange(e.target.checked ? [...value, p.id] : value.filter((x) => x !== p.id))} />
+              <span>{p.title}</span>
+              {!p.guest_from_stage_id && <span className="badge gray" title="Guests see a position once its visibility stage is set (Edit position → Client visibility)">not shared yet</span>}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+const EMPTY_GUEST = { job_ids: null, user_id: '', name: '', email: '', days: 14, see_names: true, see_stages: true, see_cvs: false, see_contacts: false, see_notes: false }
 function GuestsTab({ c, reload, setError, setInfo }) {
   const confirm = useConfirm()
   const [form, setForm] = useState(null)
   const [notice, setNotice] = useState(null) // the temporary password, shown once
   const [busy, setBusy] = useState(false)
   const [available, setAvailable] = useState(null) // guest accounts from Settings → Users not yet on this client
+  const [scoping, setScoping] = useState(null) // { user_id, job_ids } while a guest's positions are being changed
   const guests = c.guests || []
   const shared = c.positions.filter((p) => p.guest_from_stage_id)
   useEffect(() => { api(`/careers/clients/${c.id}/guests/available`).then(setAvailable).catch(() => setAvailable([])) }, [c.id, guests.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -467,22 +491,42 @@ function GuestsTab({ c, reload, setError, setInfo }) {
           <div className="row" style={{ gap: 14, flexWrap: 'wrap', marginBottom: 10 }}>
             {GRANT_LABELS.map(([k, label, help]) => <label key={k} className="small row" style={{ gap: 4 }} title={help}><input type="checkbox" checked={!!form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.checked })} /> {label}</label>)}
           </div>
+          <div className="field" style={{ marginBottom: 12 }}>
+            <label>Positions this guest follows</label>
+            <PositionScope positions={c.positions} value={form.job_ids} onChange={(job_ids) => setForm({ ...form, job_ids })} />
+          </div>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn ghost" onClick={() => setForm(null)}>Cancel</button>
-            <button className="btn" disabled={busy || (!form.user_id && !form.email)} onClick={add}>{busy ? 'Saving…' : picked ? 'Link to this client' : 'Add guest'}</button>
+            <button className="btn" disabled={busy || (!form.user_id && !form.email) || (Array.isArray(form.job_ids) && form.job_ids.length === 0)} onClick={add}>{busy ? 'Saving…' : picked ? 'Link to this client' : 'Add guest'}</button>
           </div>
         </div>
       )}
       {guests.length === 0 ? <div className="card muted-note">No guest yet.</div> : (
         <div className="card" style={{ padding: 0 }}>
           <table>
-            <thead><tr><th>Guest</th><th>Access until</th><th>Sees</th><th></th></tr></thead>
+            <thead><tr><th>Guest</th><th>Access until</th><th>Positions</th><th>Sees</th><th></th></tr></thead>
             <tbody>
               {guests.map((g) => (
                 <tr key={g.user_id}>
                   <td><strong>{g.name}</strong><div className="small dim">{g.email}</div></td>
                   <td className="small">{fmt(g.expires_at)}<div>{g.deleted ? <span className="badge red">Account deleted</span> : g.expired ? <span className="badge amber">Expired</span> : !g.active ? <span className="badge gray">Disabled</span> : <span className="badge green">Active</span>}</div>
                     <div className="row" style={{ gap: 4, marginTop: 4 }}><button className="btn ghost sm" onClick={() => patch(g, { days: 7 }, `${g.name}: access for 7 more days.`)}>+7 d</button><button className="btn ghost sm" onClick={() => patch(g, { days: 30 }, `${g.name}: access for 30 more days.`)}>+30 d</button></div></td>
+                  <td className="small" style={{ minWidth: 200 }}>
+                    {scoping?.user_id === g.user_id ? (
+                      <>
+                        <PositionScope positions={c.positions} value={scoping.job_ids} onChange={(job_ids) => setScoping({ ...scoping, job_ids })} />
+                        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                          <button className="btn sm" disabled={Array.isArray(scoping.job_ids) && scoping.job_ids.length === 0} onClick={async () => { await patch(g, { job_ids: scoping.job_ids }); setScoping(null) }}>Save</button>
+                          <button className="btn ghost sm" onClick={() => setScoping(null)}>Cancel</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {g.job_ids ? g.job_ids.map((id) => c.positions.find((p) => p.id === id)?.title).filter(Boolean).join(', ') || <span className="dim">None (removed positions)</span> : 'All positions'}
+                        <div><button className="btn ghost sm" style={{ marginTop: 4 }} onClick={() => setScoping({ user_id: g.user_id, job_ids: g.job_ids })}><Icon name="pencil" size={12} /> Change</button></div>
+                      </>
+                    )}
+                  </td>
                   <td>
                     <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
                       {GRANT_LABELS.map(([k, label, help]) => <label key={k} className="small row" style={{ gap: 4 }} title={help}><input type="checkbox" checked={!!g.grants[k]} onChange={(e) => patch(g, { [k]: e.target.checked })} /> {label}</label>)}

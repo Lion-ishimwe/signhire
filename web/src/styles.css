@@ -2255,3 +2255,7 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 /* The offer letter of a position, in the position editor */
 .job-offer { margin: 4px 0 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
 .job-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+
+/* Which positions a client's guest follows */
+.guest-scope input { width: auto; }
+.guest-scope-list { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); max-height: 220px; overflow-y: auto; }

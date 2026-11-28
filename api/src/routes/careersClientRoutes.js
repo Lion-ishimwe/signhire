@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { sendMail, APP_URL } from '../mailer.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, MAX_CV_BYTES, MIME } from '../uploads.js';
 import { staff, adminOnly, str, img, ensureDefaultClient } from '../careers/access.js';
-import { clientGuests, grantPatch, grantsOf, GRANTS } from '../careers/guests.js';
+import { clientGuests, grantPatch, grantsOf, GRANTS, scopePatch } from '../careers/guests.js';
 
 const router = Router();
 router.use(requireAuth, staff);
@@ -237,6 +237,8 @@ router.post('/:id/guests', async (req, res) => {
   const name = str(req.body?.name, 120) || email.split('@')[0];
   const hours = hoursOf(req.body?.days);
   const grants = grantPatch(req.body);
+  let scope;
+  try { scope = await scopePatch({ job_ids: req.body?.job_ids ?? null }, c.id); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   const [[existing]] = await pool.query('SELECT id, company_id, role, deleted_at FROM users WHERE email = ?', [email]);
   let userId, password = null, created = false;
   if (existing) {
@@ -254,9 +256,9 @@ router.post('/:id/guests', async (req, res) => {
     userId = r.insertId; created = true;
   }
   await pool.query(
-    `INSERT INTO client_guests (company_id, client_id, user_id, see_names, see_stages, see_cvs, see_contacts, see_notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE see_names = VALUES(see_names), see_stages = VALUES(see_stages), see_cvs = VALUES(see_cvs), see_contacts = VALUES(see_contacts), see_notes = VALUES(see_notes)`,
-    [req.user.company_id, c.id, userId, grants.see_names, grants.see_stages, grants.see_cvs, grants.see_contacts, grants.see_notes, req.user.id]);
+    `INSERT INTO client_guests (company_id, client_id, user_id, see_names, see_stages, see_cvs, see_contacts, see_notes, job_ids, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE see_names = VALUES(see_names), see_stages = VALUES(see_stages), see_cvs = VALUES(see_cvs), see_contacts = VALUES(see_contacts), see_notes = VALUES(see_notes), job_ids = VALUES(job_ids)`,
+    [req.user.company_id, c.id, userId, grants.see_names, grants.see_stages, grants.see_cvs, grants.see_contacts, grants.see_notes, scope ? JSON.stringify(scope) : null, req.user.id]);
   const [[u]] = await pool.query('SELECT guest_expires_at FROM users WHERE id = ?', [userId]);
   const [[company]] = await pool.query('SELECT name FROM companies WHERE id = ?', [req.user.company_id]);
   const until = u.guest_expires_at ? new Date(u.guest_expires_at).toUTCString() : 'further notice';
@@ -270,7 +272,7 @@ router.post('/:id/guests', async (req, res) => {
     });
   } catch { /* best effort */ }
   audit(req.user, 'client_guest_added', `${email} follows ${c.name}${created ? ' (new guest account)' : ''}`);
-  res.status(created ? 201 : 200).json({ ok: true, user_id: userId, created, temp_password: password, expires_at: u.guest_expires_at, grants: grantsOf(grants) });
+  res.status(created ? 201 : 200).json({ ok: true, user_id: userId, created, temp_password: password, expires_at: u.guest_expires_at, grants: grantsOf(grants), job_ids: scope });
 });
 
 // Grants and access duration of one guest of the client
@@ -280,11 +282,13 @@ router.put('/:id/guests/:uid', async (req, res) => {
   const [[g]] = await pool.query('SELECT * FROM client_guests WHERE client_id = ? AND user_id = ?', [c.id, req.params.uid]);
   if (!g) return res.status(404).json({ error: 'This person is not a guest of the client' });
   const grants = grantPatch(req.body, g);
-  await pool.query(`UPDATE client_guests SET ${GRANTS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...GRANTS.map((k) => grants[k]), g.id]);
+  let scope;
+  try { scope = await scopePatch(req.body, c.id, g); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  await pool.query(`UPDATE client_guests SET ${GRANTS.map((k) => `${k} = ?`).join(', ')}, job_ids = ? WHERE id = ?`, [...GRANTS.map((k) => grants[k]), scope ? JSON.stringify(scope) : null, g.id]);
   if (req.body?.days !== undefined) await pool.query('UPDATE users SET guest_expires_at = DATE_ADD(NOW(), INTERVAL ? HOUR), is_active = 1 WHERE id = ?', [hoursOf(req.body.days), g.user_id]);
   const [[u]] = await pool.query('SELECT name, email, guest_expires_at FROM users WHERE id = ?', [g.user_id]);
-  audit(req.user, 'client_guest_updated', `${u.email} on ${c.name}: ${GRANTS.filter((k) => grants[k]).map((k) => k.replace('see_', '')).join(', ') || 'nothing'}${req.body?.days !== undefined ? `, access ${req.body.days} day(s) from now` : ''}`);
-  res.json({ ok: true, grants: grantsOf(grants), expires_at: u.guest_expires_at });
+  audit(req.user, 'client_guest_updated', `${u.email} on ${c.name}: ${GRANTS.filter((k) => grants[k]).map((k) => k.replace('see_', '')).join(', ') || 'nothing'}${req.body?.days !== undefined ? `, access ${req.body.days} day(s) from now` : ''}${req.body?.job_ids !== undefined ? `, ${scope ? `${scope.length} position(s)` : 'all positions'}` : ''}`);
+  res.json({ ok: true, grants: grantsOf(grants), expires_at: u.guest_expires_at, job_ids: scope });
 });
 
 // Detach a guest from the client (the account itself stays; Settings → Users deletes it)
