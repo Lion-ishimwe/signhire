@@ -61,6 +61,10 @@ const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
 const PositionPage = lazy(() => import('./pages/careers/Position.jsx'))
 const CandidateProfile = lazy(() => import('./pages/careers/CandidateProfile.jsx'))
+const Employees = lazy(() => import('./pages/people/Employees.jsx'))
+const EmployeeProfile = lazy(() => import('./pages/people/EmployeeProfile.jsx'))
+const PeopleSettings = lazy(() => import('./pages/people/PeopleSettings.jsx'))
+const MyProfile = lazy(() => import('./pages/people/MyProfile.jsx'))
 const CareersJobs = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersJobs })))
 const CareersTalent = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersTalent })))
 
@@ -150,6 +154,9 @@ export default function App() {
           <Route path="/careers/clients/:id" element={<ClientPage />} />
           <Route path="/careers/positions/:id" element={<PositionPage />} />
           <Route path="/careers/applicants/:id" element={<CandidateProfile />} />
+          <Route path="/people" element={<Employees />} />
+          <Route path="/people/settings" element={<PeopleSettings />} />
+          <Route path="/people/employees/:id" element={<EmployeeProfile />} />
         </Route>
         {/* Interviews: staff, plus guests who sit on an interview panel */}
         <Route element={<RequireRole roles={['admin', 'assessor', 'guest']}><Layout /></RequireRole>}>
@@ -161,6 +168,7 @@ export default function App() {
         {/* Surveys to answer: candidates for company surveys, admins and
             assessors for platform surveys sent by the superadmin */}
         <Route element={<RequireRole roles={['admin', 'assessor', 'candidate']}><Layout /></RequireRole>}>
+          <Route path="/my/profile" element={<MyProfile />} />
           <Route path="/my/surveys" element={<MySurveys />} />
           <Route path="/my/surveys/:inviteId" element={<TakeSurvey />} />
           <Route path="/my/surveys/:inviteId/view" element={<TakeSurvey view />} />

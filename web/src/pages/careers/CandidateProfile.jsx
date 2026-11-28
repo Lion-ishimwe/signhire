@@ -49,6 +49,14 @@ export default function CandidateProfile() {
   const [offer, setOffer] = useState(false)
   const [offersKey, setOffersKey] = useState(0)
   const [editing, setEditing] = useState(false)
+  const [people, setPeople] = useState(null) // { can: may I manage employees, employeeId: already converted }
+  useEffect(() => {
+    api('/people/status').then((s) => (s?.can_manage ? api(`/people/convert/${id}`).then((c) => setPeople({ can: true, employeeId: c.employee_id })) : setPeople({ can: false }))).catch(() => setPeople({ can: false }))
+  }, [id])
+  const convert = async () => {
+    setError('')
+    try { const r = await api.post(`/people/convert/${id}`, {}); navigate(`/people/employees/${r.employee_id}`) } catch (e) { setError(e.message) }
+  }
 
   const load = () => Promise.all([
     api(`/careers/applicants/${id}`).then((r) => { setA(r); setNote(r.note || '') }),
@@ -97,6 +105,8 @@ export default function CandidateProfile() {
           )}
           <button className="btn ghost" onClick={() => setMail(true)}><Icon name="mail" size={15} /> Email</button>
           {a.cv_name && <button className="btn ghost" onClick={() => downloadFile(`/careers/applicants/${a.id}/cv`, a.cv_name)}><Icon name="download" size={15} /> CV</button>}
+          {people?.can && people.employeeId && <Link className="btn ghost" to={`/people/employees/${people.employeeId}`}><Icon name="users" size={15} /> Employee profile</Link>}
+          {people?.can && !people.employeeId && a.stage_kind === 'hired' && <button className="btn" onClick={convert} title="Creates their employee profile from this application, and files their CV, documents and signed contract"><Icon name="users" size={15} /> Convert to employee</button>}
           {!isTalent && !closed && <button className="btn" onClick={() => setOffer(true)}><Icon name="file-text" size={15} /> Make offer</button>}
         </div>
       </div>

@@ -26,6 +26,7 @@ export default function Layout() {
   const [interview, setInterview] = useState({ can_view: false, show_my: false }) // interview module rights
   const [careers, setCareers] = useState({})
   const [docs, setDocs] = useState({}) // documents to sign: may I send, is anything addressed to me
+  const [people, setPeople] = useState({}) // People (HRIS): may I manage employees, am I one
   const hasGuide = useGuideAvailable()
   const { pathname } = useLocation()
   // Which menu groups are open. The viewer's own choices are remembered on this device.
@@ -39,6 +40,7 @@ export default function Layout() {
     if (user.role === 'superadmin') return
     api('/psychometric/status').then((s) => setPsych(!!s?.enabled)).catch(() => {})
     api('/documents/status').then((d) => setDocs(d || {})).catch(() => {})
+    if (user.role !== 'guest') api('/people/status').then((p) => setPeople(p || {})).catch(() => {})
     api('/interviews/status').then((s) => setInterview(s || {})).catch(() => {}) // guests: only when on a panel
     if (user.role !== 'guest') {
       api('/surveys/status').then((s) => setSurvey(s || {})).catch(() => {})
@@ -65,6 +67,11 @@ export default function Layout() {
       ...(careers.can_view ? [{ to: '/careers', label: t('careers'), icon: 'briefcase' }] : []),
       ...(interview.can_view ? [{ to: '/interviews', label: t('interviews'), icon: 'interview' }] : []),
       ...(psych ? [{ to: '/psychometric', label: t('psychometric'), icon: 'psych' }] : []),
+    ] },
+    // People (HRIS): the employees, their settings, and my own employee profile if I have one
+    { id: 'people', title: t('nav_people'), items: [
+      ...(people.can_manage ? [{ to: '/people', label: t('employees'), icon: 'users', end: pathname === '/people/settings' }, { to: '/people/settings', label: t('people_settings'), icon: 'settings' }] : []),
+      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'card' }] : []),
     ] },
     // Documents to sign: its own group, with what was sent and what is addressed to me
     { id: 'documents', title: t('documents'), items: [
@@ -103,6 +110,7 @@ export default function Layout() {
     assessor: staffNav,
     candidate: [
       { to: '/my', label: t('dashboard'), icon: 'dashboard', end: true },
+      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'users' }] : []),
       { to: '/my/exams', label: t('my_exams'), icon: 'exams' },
       { to: '/my/appeals', label: t('my_appeals'), icon: 'submissions' },
       ...(psych ? [{ to: '/my/assessments', label: t('assessments'), icon: 'psych' }] : []),
@@ -210,7 +218,7 @@ export default function Layout() {
             <div className="avatar">{(user.name || user.email)[0]?.toUpperCase()}</div>
             <div className="who-block">
               <span className="who-name">{user.name || user.email}</span>
-              <span className="who-role">{user.role}</span>
+              <span className="who-role">{user.role === 'candidate' && people.is_employee ? t('role_employee') : user.role}</span>
             </div>
           </div>
           <button className="topbar-btn signout" title={t('sign_out')}

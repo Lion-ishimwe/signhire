@@ -2272,3 +2272,64 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 /* Settings -> Organisation: how the organisation recruits (set by Signhire) */
 .hm-note { max-width: 1040px; margin-bottom: 14px; }
 .hm-mode { font-size: 17px; font-weight: 800; margin: 4px 0; }
+
+/* ================= People (HRIS): employees, profile, documents ================= */
+.pp-avatar { border-radius: 50%; object-fit: cover; display: inline-grid; place-items: center; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+.pp-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.pp-chips button { border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); border-radius: 99px; padding: 6px 13px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.pp-chips button span { margin-left: 4px; font-weight: 800; color: var(--text); }
+.pp-chips button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.pp-chips button.on span { color: var(--accent); }
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.pp-card { display: flex; flex-direction: column; gap: 3px; padding: 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.pp-card:hover { border-color: var(--accent); box-shadow: var(--pop-shadow); }
+.pp-card-name { margin-top: 10px; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-card-meta { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; font-size: 12.5px; color: var(--text-dim); }
+.pp-card-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.pp-card-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.pp-modal { width: min(760px, 100vw - 32px); max-height: calc(100vh - 48px); overflow-y: auto; }
+.pp-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 16px; }
+.pp-steps span { font-size: 12.5px; font-weight: 700; padding: 5px 11px; border-radius: 99px; background: var(--surface-2); color: var(--text-dim); }
+.pp-steps span.on { background: var(--accent); color: #fff; }
+.pp-steps span.done { background: var(--accent-soft); color: var(--accent); }
+.pp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px 14px; }
+.pp-form .field { margin: 0; }
+.pp-form + .pp-form { margin-top: 10px; }
+.pp-ol { margin: 14px 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }
+.pp-skipped { display: grid; gap: 5px; margin-top: 6px; max-height: 240px; overflow-y: auto; font-size: 13.5px; }
+.pp-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 12px 0 18px; }
+.pp-photo { position: relative; }
+.pp-photo button { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); display: grid; place-items: center; cursor: pointer; }
+.pp-status { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-dim); }
+.pp-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pp-side hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.pp-side-row { display: flex; gap: 12px; align-items: flex-start; padding: 7px 0; }
+.pp-side-row > svg { margin-top: 3px; color: var(--text-dim); flex-shrink: 0; }
+.pp-side-row span { display: block; font-size: 12.5px; color: var(--text-dim); }
+.pp-side-row strong { font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
+.pp-signature { display: block; max-width: 100%; max-height: 90px; margin: 4px 0 10px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+.pp-section { margin-bottom: 14px; }
+.pp-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.pp-section-head h2 { margin: 0; font-size: 16.5px; }
+.pp-kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 26px; }
+.pp-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.pp-kv span { color: var(--text-dim); }
+.pp-kv strong { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.pp-team { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.pp-team:first-child { border-top: 0; }
+.pp-team .badge { margin-left: auto; }
+.pp-crumbs { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.pp-crumbs button { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
+.pp-crumbs button.on { color: var(--text); cursor: default; }
+.pp-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.pp-folder { display: flex; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); cursor: pointer; }
+.pp-folder:hover { border-color: var(--accent); }
+.pp-folder > svg { color: var(--accent); flex-shrink: 0; }
+.pp-files { display: grid; }
+.pp-file { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--border); }
+.pp-file > svg { color: var(--text-dim); flex-shrink: 0; }
+.pp-file-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.pp-soon { opacity: 0.75; }
+.btn.disabled { opacity: 0.6; pointer-events: none; }
+@media (max-width: 1000px) { .pp-layout { grid-template-columns: minmax(0, 1fr); } .pp-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .pp-kv { grid-template-columns: minmax(0, 1fr); } }
