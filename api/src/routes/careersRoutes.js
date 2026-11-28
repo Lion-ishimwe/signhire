@@ -14,7 +14,7 @@ import { sendMail, APP_URL } from '../mailer.js';
 import { readFile } from 'fs/promises';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, extractText, MAX_CV_BYTES, MIME } from '../uploads.js';
 import { defaultDesign, defaultForm, FIELD_LIBRARY, FIELD_TYPES, LOCKED_KEYS, FONTS } from '../careers/defaults.js';
-import { staff, adminOnly, ensureDefaultClient, moduleEnabled, rights } from '../careers/access.js';
+import { staff, adminOnly, ensureDefaultClient, moduleEnabled, rights, hiringMode } from '../careers/access.js';
 import { ensureStages, stageForStatus, moveApplicant, historyOf } from '../careers/pipeline.js';
 import { screenApplicant, screenInBackground, screeningGate, reviewOf } from '../careers/screening.js';
 import { ensureCandidateAccount } from '../careers/candidates.js';
@@ -287,7 +287,9 @@ router.use(requireAuth);
 router.get('/status', async (req, res) => {
   const enabled = req.user.company_id ? await moduleEnabled(req.user.company_id) : false;
   const can = enabled && await rights(req.user);
-  res.json({ enabled, can_view: can, can_manage: can });
+  // how the organisation recruits; when it hires for itself, its positions sit under its own (default) client
+  const mode = await hiringMode(req.user.company_id);
+  res.json({ enabled, can_view: can, can_manage: can, mode, own_client_id: can && mode === 'own' ? await ensureDefaultClient(req.user.company_id) : null });
 });
 
 const linksFor = (slug) => ({ jobs: `${APP_URL}/c/${slug}/jobs`, talent: `${APP_URL}/c/${slug}/talent` });

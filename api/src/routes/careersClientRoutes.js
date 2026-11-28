@@ -9,7 +9,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { sendMail, APP_URL } from '../mailer.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, MAX_CV_BYTES, MIME } from '../uploads.js';
-import { staff, adminOnly, str, img, ensureDefaultClient } from '../careers/access.js';
+import { staff, adminOnly, str, img, ensureDefaultClient, hiringMode } from '../careers/access.js';
 import { clientGuests, grantPatch, grantsOf, GRANTS, scopePatch } from '../careers/guests.js';
 
 const router = Router();
@@ -52,6 +52,7 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  if ((await hiringMode(req.user.company_id)) === 'own') return res.status(403).json({ error: 'Your organisation hires for itself, so it has no clients. Contact Signhire to recruit for clients.' });
   const b = clientBody(req.body || {});
   if (b.name.length < 2) return res.status(400).json({ error: 'Client name is required' });
   if (b.owner_id) {

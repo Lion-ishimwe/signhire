@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
+import useHiringMode from '../../lib/useHiringMode.js'
 
 // Positions (jobs) of the careers add-on: list, editor and actions menu.
 // Used by the Careers page (all clients) and by a client page (one client).
@@ -80,6 +81,7 @@ export function JobMenu({ job, onStatus, onEdit, onDelete }) {
 }
 
 export function JobEditor({ job, onClose, onSaved }) {
+  const hm = useHiringMode()
   const [f, setF] = useState({ guest_from_stage_id: job.guest_from_stage_id || '', client_id: job.client_id || '', title: job.title || '', department: job.department || '', location: job.location || '', employment_type: job.employment_type || '', description: job.description || '', closes_at: job.closes_at ? String(job.closes_at).slice(0, 10) : '', status: job.status || 'draft' })
   const [clients, setClients] = useState(null)
   const [stages, setStages] = useState([])
@@ -110,7 +112,7 @@ export function JobEditor({ job, onClose, onSaved }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="card modal" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><h2 style={{ margin: 0 }}>{job.id ? 'Edit position' : 'New position'}</h2><button className="btn ghost sm" onClick={onClose}>✕</button></div>
-        <div className="field"><label>Client *</label>{clients ? <select value={f.client_id} disabled={!!job.client_name && !job.id} onChange={(e) => setF({ ...f, client_id: e.target.value })}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_default ? ' (your organisation)' : ''}</option>)}</select> : <div className="dim small">Loading clients…</div>}</div>
+        {!hm.own && <div className="field"><label>Client *</label>{clients ? <select value={f.client_id} disabled={!!job.client_name && !job.id} onChange={(e) => setF({ ...f, client_id: e.target.value })}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_default ? ' (your organisation)' : ''}</option>)}</select> : <div className="dim small">Loading clients…</div>}</div>}
         <div className="field"><label>Title *</label><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Human Resources Assistant" /></div>
         <div className="grid grid-3" style={{ gap: 10 }}>
           <div className="field"><label>Department</label><input value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} /></div>
@@ -120,12 +122,12 @@ export function JobEditor({ job, onClose, onSaved }) {
         <div className="field"><label>Description *</label><textarea rows="10" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Responsibilities, requirements, what you offer, how the process works…" /></div>
         <div className="field" style={{ maxWidth: 240 }}><label>Closing date (optional)</label><input type="date" value={f.closes_at} onChange={(e) => setF({ ...f, closes_at: e.target.value })} /></div>
         <div className="field" style={{ maxWidth: 420 }}>
-          <label>Client visibility (guest accounts)</label>
+          <label>{hm.own ? 'Visible to reviewers (guest accounts)' : 'Client visibility (guest accounts)'}</label>
           <select value={f.guest_from_stage_id} onChange={(e) => setF({ ...f, guest_from_stage_id: e.target.value })}>
-            <option value="">Not shared with the client's guests</option>
+            <option value="">{hm.own ? 'Not shared with reviewers' : "Not shared with the client's guests"}</option>
             {stages.filter((st) => st.kind !== 'rejected').map((st) => <option key={st.id} value={st.id}>From “{st.name}” onwards</option>)}
           </select>
-          <div className="small dim">The client's guests see the candidates who reached this stage, with the details each guest was granted (Client → Guests).</div>
+          <div className="small dim">{hm.own ? 'Your reviewers see the candidates who reached this stage, with the details each one was granted (Careers → Reviewers).' : "The client's guests see the candidates who reached this stage, with the details each guest was granted (Client → Guests)."}</div>
         </div>
         {offerOpts?.can_send && (
           <div className="job-offer">
@@ -135,7 +137,7 @@ export function JobEditor({ job, onClose, onSaved }) {
               <div className="job-offer-grid">
                 <div className="field" style={{ margin: 0 }}><label>Offer template</label>
                   <select value={offer.template_id} onChange={(e) => setOffer({ ...offer, template_id: e.target.value })}>
-                    <option value="">{clientTpl ? `The client's offer letter: ${clientTpl.title}` : 'No automatic offer'}</option>
+                    <option value="">{clientTpl ? `${hm.own ? 'Your offer letter' : "The client's offer letter"}: ${clientTpl.title}` : 'No automatic offer'}</option>
                     {offerOpts.templates.map((x) => <option key={x.id} value={x.id} disabled={x.open_signers === 0}>{x.title}{x.open_signers === 0 ? ' (no open signer)' : ''}</option>)}
                   </select>
                 </div>

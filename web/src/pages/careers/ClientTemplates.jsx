@@ -21,7 +21,11 @@ const readFile = (file) => new Promise((resolve, reject) => {
 })
 const when = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
-export default function ClientTemplates({ c, setError, setInfo }) {
+const OWN_HELP = {
+  offer: 'Sent to the candidate to sign as soon as they are moved to the Offer stage of a position (a position can have its own letter instead). The newest one that is ready is used.',
+  contract: 'Kept ready. Send it to a candidate from Make offer, on the candidate.',
+}
+export default function ClientTemplates({ c, setError, setInfo, own = false }) {
   const navigate = useNavigate()
   const confirm = useConfirm()
   const [data, setData] = useState(null)
@@ -48,7 +52,7 @@ export default function ClientTemplates({ c, setError, setInfo }) {
     try { await api.put(`/careers/clients/${c.id}/templates/${pick[kind]}`, { kind }); setPick({ ...pick, [kind]: '' }); await load() } catch (e) { setError(e.message) } finally { setBusy('') }
   }
   const detach = async (t) => {
-    if (!(await confirm(`Remove "${t.title}" from ${c.name}? The template stays in Docs → Templates.`, { confirmText: 'Remove' }))) return
+    if (!(await confirm(`Remove "${t.title}" from ${own ? 'your templates here' : c.name}? The template stays in Docs → Templates.`, { confirmText: 'Remove' }))) return
     try { await api.delete(`/careers/clients/${c.id}/templates/${t.id}`); setInfo(`"${t.title}" is no longer a template of ${c.name}.`); load() } catch (e) { setError(e.message) }
   }
 
@@ -66,7 +70,7 @@ export default function ClientTemplates({ c, setError, setInfo }) {
               <button className="btn sm" disabled={busy === kind} onClick={() => inputs[kind].current?.click()}><Icon name="upload" size={14} /> {busy === kind ? 'Uploading…' : 'Upload PDF'}</button>
               <input ref={inputs[kind]} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(kind, f) }} />
             </div>
-            <div className="small dim" style={{ margin: '6px 0 12px' }}>{help}</div>
+            <div className="small dim" style={{ margin: '6px 0 12px' }}>{own ? OWN_HELP[kind] : help}</div>
             {list.length === 0 && <div className="ct-empty">No {name.toLowerCase()} template yet. Upload the PDF, then place the boxes: what the candidate fills in and signs, and what your side fills in and signs.</div>}
             {list.map((t) => (
               <div className="ct-row" key={t.id}>

@@ -1233,6 +1233,8 @@ export async function initSchema() {
     // A position's offer letter: sent by itself when a candidate enters the Offer stage
     // A client's guest follows every position of the client (NULL) or only the listed ones
     'ALTER TABLE client_guests ADD COLUMN job_ids JSON NULL',
+    // How the organisation recruits, set by the superadmin: 'agency' (for clients) or 'own' (for itself)
+    "ALTER TABLE companies ADD COLUMN hiring_mode VARCHAR(10) NOT NULL DEFAULT 'agency'",
     // A document template can belong to a client, as its offer letter or its contract
     'ALTER TABLE sign_documents ADD COLUMN client_id INT NULL',
     'ALTER TABLE sign_documents ADD COLUMN template_kind VARCHAR(20) NULL',

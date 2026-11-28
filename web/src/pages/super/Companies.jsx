@@ -60,7 +60,7 @@ export default function Companies({ flash, setError }) {
   return (
     <>
       <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 12 }}>
-        <button className="btn" onClick={() => setForm(form ? null : { name: '', admin_name: '', admin_email: '', contact_email: '' })}>
+        <button className="btn" onClick={() => setForm(form ? null : { name: '', admin_name: '', admin_email: '', contact_email: '', hiring_mode: '' })}>
           {form ? 'Close' : '+ New company'}
         </button>
       </div>
@@ -72,6 +72,13 @@ export default function Companies({ flash, setError }) {
             <div><label>Contact email</label><input type="email" value={form.contact_email} onChange={(e) => setForm({ ...form, contact_email: e.target.value })} /></div>
             <div><label>Admin name</label><input value={form.admin_name} onChange={(e) => setForm({ ...form, admin_name: e.target.value })} /></div>
             <div><label>Admin email *</label><input type="email" value={form.admin_email} onChange={(e) => setForm({ ...form, admin_email: e.target.value })} required /></div>
+            <div><label>How it recruits *</label>
+              <select value={form.hiring_mode} onChange={(e) => setForm({ ...form, hiring_mode: e.target.value })} required>
+                <option value="">Choose…</option>
+                <option value="agency">For clients (HR firm)</option>
+                <option value="own">For itself (company, NGO)</option>
+              </select>
+            </div>
           </div>
           <div style={{ marginTop: 10 }}><button className="btn">Create &amp; email credentials</button></div>
         </form>
@@ -182,6 +189,22 @@ export default function Companies({ flash, setError }) {
                   }} />
                 <span className="slider" />
               </label>
+            </div>
+            <div className="toggle-row">
+              <span className="small">How it recruits <span className="dim">· for clients: clients, their positions and guests · for itself: no clients on screen</span></span>
+              <select style={{ width: 'auto' }} value={detail.company.hiring_mode || 'agency'} aria-label="How it recruits"
+                onChange={async (e) => {
+                  const mode = e.target.value
+                  setError('')
+                  try {
+                    await api.post(`/super/companies/${detail.company.id}/hiring-mode`, { mode })
+                    setDetail((d) => ({ ...d, company: { ...d.company, hiring_mode: mode } }))
+                    flash(`${detail.company.name} now ${mode === 'own' ? 'hires for itself' : 'recruits for clients'}.`)
+                  } catch (err) { setError(err.message) }
+                }}>
+                <option value="agency">For clients (HR firm)</option>
+                <option value="own">For itself (company, NGO)</option>
+              </select>
             </div>
             <div className="toggle-row">
               <span className="small">Careers (public jobs page and talent pool, applicants with CVs)</span>

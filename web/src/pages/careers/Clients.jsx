@@ -5,6 +5,8 @@ import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 import { JobsTab, JOB_STATUS } from './Jobs.jsx'
 import ClientTemplates from './ClientTemplates.jsx'
+import { Navigate } from 'react-router-dom'
+import useHiringMode from '../../lib/useHiringMode.js'
 
 // Careers → Clients: the employers you recruit for. Each client has positions,
 // a summary (description, website, industry, location, address, contacts,
@@ -146,6 +148,9 @@ export default function ClientPage() {
   const [edit, setEdit] = useState(false)
   const load = () => api(`/careers/clients/${id}`).then(setC).catch((e) => setError(e.message))
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const hm = useHiringMode()
+  // an organisation that hires for itself has no client pages: everything is under Careers
+  if (hm.own) return <Navigate to={`/careers?tab=${tab === 'guests' ? 'reviewers' : tab === 'templates' ? 'templates' : 'jobs'}`} replace />
   if (error && !c) return <div className="error-text">{error}</div>
   if (!c) return <div className="dim">Loading…</div>
   const openCount = c.positions.filter((p) => p.status === 'published').length
@@ -400,12 +405,12 @@ function ClientFiles({ c, setError, setInfo }) {
 // ---------------- guests: people at the client who follow its positions ----------------
 const GRANT_LABELS = [['see_names', 'Names', 'Candidate names (otherwise "Candidate 3")'], ['see_stages', 'Stages', 'Pipeline stage of each candidate'], ['see_cvs', 'CVs', 'Download the CVs'], ['see_contacts', 'Contact', 'Email and phone of the candidates'], ['see_notes', 'Notes', 'Your internal notes on the candidates']]
 // Which positions a guest follows: all of the client's, or only the ticked ones
-function PositionScope({ positions, value, onChange }) {
+function PositionScope({ positions, value, onChange, own }) {
   const some = Array.isArray(value)
   return (
     <div className="guest-scope">
       <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
-        <label className="small row" style={{ gap: 5 }}><input type="radio" checked={!some} onChange={() => onChange(null)} /> All positions of this client</label>
+        <label className="small row" style={{ gap: 5 }}><input type="radio" checked={!some} onChange={() => onChange(null)} /> {own ? 'All positions' : 'All positions of this client'}</label>
         <label className="small row" style={{ gap: 5 }}><input type="radio" checked={some} disabled={positions.length === 0} onChange={() => onChange([])} /> Specific positions</label>
       </div>
       {some && (
@@ -423,7 +428,7 @@ function PositionScope({ positions, value, onChange }) {
   )
 }
 const EMPTY_GUEST = { job_ids: null, user_id: '', name: '', email: '', days: 14, see_names: true, see_stages: true, see_cvs: false, see_contacts: false, see_notes: false }
-function GuestsTab({ c, reload, setError, setInfo }) {
+export function GuestsTab({ c, reload, setError, setInfo, own = false }) {
   const confirm = useConfirm()
   const [form, setForm] = useState(null)
   const [notice, setNotice] = useState(null) // the temporary password, shown once
@@ -454,10 +459,10 @@ function GuestsTab({ c, reload, setError, setInfo }) {
     <>
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-          <h2 style={{ margin: 0 }}>Guests of {c.name}</h2>
-          <button className="btn sm" onClick={() => setForm({ ...EMPTY_GUEST })}><Icon name="plus" size={14} /> Add guest</button>
+          <h2 style={{ margin: 0 }}>{own ? 'Reviewers' : `Guests of ${c.name}`}</h2>
+          <button className="btn sm" onClick={() => setForm({ ...EMPTY_GUEST })}><Icon name="plus" size={14} /> {own ? 'Add reviewer' : 'Add guest'}</button>
         </div>
-        <div className="small dim">People at the client who follow its recruitment from the guest portal. They see the positions shared with them ({shared.length} of {c.positions.length} position{c.positions.length === 1 ? '' : 's'} shared; set the visibility stage on each position), and only the details ticked for them below. Access is time-bound.</div>
+        <div className="small dim">{own ? 'People in your organisation who follow recruitment without a staff account: hiring managers, panel or board members. They use the guest portal.' : 'People at the client who follow its recruitment from the guest portal.'} They see the positions shared with them ({shared.length} of {c.positions.length} position{c.positions.length === 1 ? '' : 's'} shared; set the visibility stage on each position), and only the details ticked for them below. Access is time-bound.</div>
       </div>
       {notice && (
         <div className="card" style={{ marginBottom: 12, borderColor: 'var(--success)' }}>
@@ -470,7 +475,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
         <div className="modal-backdrop" onClick={() => setForm(null)}>
         <div className="card modal guest-modal" onClick={(e) => e.stopPropagation()}>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-            <h2 style={{ margin: 0 }}>Add a guest</h2>
+            <h2 style={{ margin: 0 }}>{own ? 'Add a reviewer' : 'Add a guest'}</h2>
             <button className="btn ghost sm" onClick={() => setForm(null)} aria-label="Close">✕</button>
           </div>
           <div className="field">
@@ -489,8 +494,8 @@ function GuestsTab({ c, reload, setError, setInfo }) {
             </div>
           ) : (
             <div className="grid grid-3" style={{ gap: 10 }}>
-              <div className="field"><label>Name</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Person at the client" /></div>
-              <div className="field"><label>Email *</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@client.com" /></div>
+              <div className="field"><label>Name</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={own ? 'Hiring manager, panel member…' : 'Person at the client'} /></div>
+              <div className="field"><label>Email *</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={own ? 'name@yourorganisation.org' : 'name@client.com'} /></div>
               <div className="field"><label>Access (days)</label><input type="number" min="0.5" max="365" step="0.5" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} /></div>
             </div>
           )}
@@ -500,7 +505,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
           </div>
           <div className="field" style={{ marginBottom: 12 }}>
             <label>Positions this guest follows</label>
-            <PositionScope positions={c.positions} value={form.job_ids} onChange={(job_ids) => setForm({ ...form, job_ids })} />
+            <PositionScope own={own} positions={c.positions} value={form.job_ids} onChange={(job_ids) => setForm({ ...form, job_ids })} />
           </div>
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn ghost" onClick={() => setForm(null)}>Cancel</button>
@@ -509,7 +514,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
         </div>
         </div>
       )}
-      {guests.length === 0 ? <div className="card muted-note">No guest yet.</div> : (
+      {guests.length === 0 ? <div className="card muted-note">{own ? 'No reviewer yet.' : 'No guest yet.'}</div> : (
         <div className="card" style={{ padding: 0 }}>
           <table>
             <thead><tr><th>Guest</th><th>Access until</th><th>Positions</th><th>Sees</th><th></th></tr></thead>
@@ -522,7 +527,7 @@ function GuestsTab({ c, reload, setError, setInfo }) {
                   <td className="small" style={{ minWidth: 200 }}>
                     {scoping?.user_id === g.user_id ? (
                       <>
-                        <PositionScope positions={c.positions} value={scoping.job_ids} onChange={(job_ids) => setScoping({ ...scoping, job_ids })} />
+                        <PositionScope own={own} positions={c.positions} value={scoping.job_ids} onChange={(job_ids) => setScoping({ ...scoping, job_ids })} />
                         <div className="row" style={{ gap: 6, marginTop: 8 }}>
                           <button className="btn sm" disabled={Array.isArray(scoping.job_ids) && scoping.job_ids.length === 0} onClick={async () => { await patch(g, { job_ids: scoping.job_ids }); setScoping(null) }}>Save</button>
                           <button className="btn ghost sm" onClick={() => setScoping(null)}>Cancel</button>

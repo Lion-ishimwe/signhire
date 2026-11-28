@@ -126,7 +126,10 @@ router.get('/companies', async (_req, res) => {
 router.post('/companies', async (req, res) => {
   const { name, admin_email, admin_name = '', contact_email = null } = req.body || {};
   if (!name || !admin_email) return res.status(400).json({ error: 'name and admin_email required' });
-  const [c] = await pool.query('INSERT INTO companies (name, contact_email) VALUES (?, ?)', [name, contact_email]);
+  // how the organisation recruits: for clients (an HR firm) or for itself (a company, an NGO)
+  const mode = req.body?.hiring_mode === undefined ? 'agency' : req.body.hiring_mode;
+  if (!['agency', 'own'].includes(mode)) return res.status(400).json({ error: 'Choose how the organisation recruits: for clients, or for itself' });
+  const [c] = await pool.query('INSERT INTO companies (name, contact_email, hiring_mode) VALUES (?, ?, ?)', [name, contact_email, mode]);
   const password = tempPassword();
   try {
     await pool.query(
@@ -144,13 +147,13 @@ router.post('/companies', async (req, res) => {
     subject: `Signhire - ${name} workspace created`,
     body: `Hello ${admin_name},\n\nYour organization "${name}" has been created on Signhire.\n\nLogin: ${LOGIN_URL}/login\nEmail: ${admin_email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.`,
   });
-  audit(req.user, 'company_created', `Created company "${name}" (admin ${admin_email})`);
+  audit(req.user, 'company_created', `Created company "${name}" (admin ${admin_email}, ${mode === 'own' ? 'hires for itself' : 'recruits for clients'})`);
   res.status(201).json({ id: c.insertId, temp_password: password });
 });
 
 // Company detail
 router.get('/companies/:id', async (req, res) => {
-  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, slug FROM companies WHERE id = ?', [req.params.id]);
+  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, hiring_mode, slug FROM companies WHERE id = ?', [req.params.id]);
   if (!company) return res.status(404).json({ error: 'Company not found' });
   const [byRole] = await pool.query(
     "SELECT role, COUNT(*) AS n FROM users WHERE company_id = ? AND deleted_at IS NULL GROUP BY role", [company.id]
@@ -239,6 +242,30 @@ router.post('/companies/:id/careers', async (req, res) => {
   if (!r.affectedRows) return res.status(404).json({ error: 'Company not found' });
   audit(req.user, 'company_updated', `Careers ${enabled ? 'enabled' : 'disabled'} for company #${req.params.id}`);
   res.json({ ok: true });
+});
+
+// How the organisation recruits. Changing it only shows or hides screens: nothing is moved.
+// An organisation with positions under real clients cannot become "hires for itself":
+// those positions would disappear from its menus.
+router.post('/companies/:id/hiring-mode', async (req, res) => {
+  const mode = req.body?.mode;
+  if (!['agency', 'own'].includes(mode)) return res.status(400).json({ error: 'Choose how the organisation recruits: for clients, or for itself' });
+  const [[company]] = await pool.query('SELECT id, name, hiring_mode FROM companies WHERE id = ?', [req.params.id]);
+  if (!company) return res.status(404).json({ error: 'Company not found' });
+  if (mode === 'own') {
+    const [busy] = await pool.query(
+      `SELECT cl.name, COUNT(j.id) AS positions FROM clients cl JOIN jobs j ON j.client_id = cl.id AND j.deleted_at IS NULL
+       WHERE cl.company_id = ? AND cl.deleted_at IS NULL AND COALESCE(cl.is_default, 0) = 0 GROUP BY cl.id, cl.name ORDER BY cl.name`, [company.id]);
+    if (busy.length) {
+      return res.status(409).json({
+        error: `This organisation still has positions under ${busy.length === 1 ? 'a client' : 'clients'}: ${busy.map((b) => `${b.name} (${b.positions})`).join(', ')}. Move or delete those positions first.`,
+        clients: busy,
+      });
+    }
+  }
+  await pool.query('UPDATE companies SET hiring_mode = ? WHERE id = ?', [mode, company.id]);
+  audit(req.user, 'company_updated', `${company.name} (#${company.id}) now ${mode === 'own' ? 'hires for itself' : 'recruits for clients'}`);
+  res.json({ ok: true, hiring_mode: mode });
 });
 
 router.post('/companies/:id/activate', async (req, res) => {

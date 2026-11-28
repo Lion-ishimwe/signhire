@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, auth, fileToDataUrl } from '../api.js'
+import useHiringMode from '../lib/useHiringMode.js'
 import { useI18n } from '../i18n.jsx'
 import UsersTab from './settings/UsersTab.jsx'
 import CompanySettings from './admin/CompanySettings.jsx'
@@ -10,6 +11,19 @@ import AccessTab from './settings/AccessTab.jsx'
 import CareerTab from './settings/CareerTab.jsx'
 import NotificationsTab from './settings/NotificationsTab.jsx'
 import Icon from '../components/icons.jsx'
+
+// How the organisation recruits is decided by Signhire when the organisation is created
+function HiringModeNote() {
+  const hm = useHiringMode()
+  if (!hm.ready) return null
+  return (
+    <div className="card hm-note">
+      <div className="stat-label">How you recruit</div>
+      <div className="hm-mode">{hm.own ? 'For your own organisation' : 'For clients'}</div>
+      <div className="small dim">{hm.own ? 'Careers shows your positions directly, with no clients. ' : 'Careers is organised by client: each client has its positions, guests and templates. '}This is set by Signhire for your organisation. Contact us to change it.</div>
+    </div>
+  )
+}
 
 export default function Settings() {
   const user = auth.user
@@ -142,6 +156,7 @@ export default function Settings() {
 
       {tab === 'notifications' && <NotificationsTab />}
       {tab === 'users' && <UsersTab />}
+      {tab === 'organization' && <HiringModeNote />}
       {tab === 'organization' && <CompanySettings embedded />}
       {tab === 'endmessage' && <EndMessageTab />}
       {tab === 'appeals' && isAdmin && <AppealsTab />}

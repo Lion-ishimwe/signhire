@@ -5,7 +5,9 @@ import { ScoreBadge, AiReview, EmailModal } from './Screening.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 import { JobsTab } from './Jobs.jsx'
-import { ClientsTab } from './Clients.jsx'
+import { ClientsTab, GuestsTab } from './Clients.jsx'
+import ClientTemplates from './ClientTemplates.jsx'
+import useHiringMode from '../../lib/useHiringMode.js'
 import { DropReason } from './Position.jsx'
 import { OffersCard, OfferModal } from './Offers.jsx'
 import ExportModal from './ExportModal.jsx'
@@ -17,10 +19,36 @@ const fmt = (d) => (d ? new Date(d).toLocaleString([], { dateStyle: 'medium', ti
 
 export default function Careers() {
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') || 'clients'
+  const hm = useHiringMode()
+  const tab = params.get('tab') || (hm.own ? 'jobs' : 'clients')
   const setTab = (t) => setParams({ tab: t })
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
+  if (!hm.ready) return <div className="dim">Loading…</div>
+  // an organisation that hires for itself: no clients on screen, its positions come first
+  if (hm.own) {
+    const shown = tab === 'clients' ? 'jobs' : tab
+    return (
+      <>
+        <div className="page-head">
+          <div><h1>Careers</h1><div className="small dim">Your positions and the people who applied. The public pages, their design and the application form are in <Link to="/settings?tab=career">Settings → Career</Link>.</div></div>
+        </div>
+        <div className="tabs">
+          <button className={`tab${shown === 'jobs' ? ' active' : ''}`} onClick={() => setTab('jobs')}>Positions</button>
+          <button className={`tab${shown === 'applicants' ? ' active' : ''}`} onClick={() => setTab('applicants')}>Applicants</button>
+          <button className={`tab${shown === 'talent' ? ' active' : ''}`} onClick={() => setTab('talent')}>Talent pool</button>
+          <button className={`tab${shown === 'reviewers' ? ' active' : ''}`} onClick={() => setTab('reviewers')}>Reviewers</button>
+          <button className={`tab${shown === 'templates' ? ' active' : ''}`} onClick={() => setTab('templates')}>Templates</button>
+        </div>
+        {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
+        {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
+        {shown === 'jobs' && <JobsTab clientId={hm.ownClientId} setError={setError} setInfo={setInfo} />}
+        {shown === 'applicants' && <ApplicantsTab setError={setError} setInfo={setInfo} />}
+        {shown === 'talent' && <TalentTab setError={setError} setInfo={setInfo} />}
+        {(shown === 'reviewers' || shown === 'templates') && <OwnClient id={hm.ownClientId} show={shown} setError={setError} setInfo={setInfo} />}
+      </>
+    )
+  }
   return (
     <>
       <div className="page-head">
@@ -43,6 +71,15 @@ export default function Careers() {
 }
 
 // ---------------- applicants ----------------
+// The organisation's own (silent) client carries its reviewers and its templates
+function OwnClient({ id, show, setError, setInfo }) {
+  const [c, setC] = useState(null)
+  const load = () => (id ? api(`/careers/clients/${id}`).then(setC).catch((e) => setError(e.message)) : null)
+  useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!c) return <div className="dim">Loading…</div>
+  return show === 'reviewers' ? <GuestsTab c={c} own reload={load} setError={setError} setInfo={setInfo} /> : <ClientTemplates c={c} own setError={setError} setInfo={setInfo} />
+}
+
 function ApplicantsTab({ setError, setInfo }) {
   const confirm = useConfirm()
   const [rows, setRows] = useState(null)

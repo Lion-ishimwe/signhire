@@ -9,6 +9,11 @@ import ExcelJS from 'exceljs';
 import { pool } from '../db.js';
 import { ensureStages } from './pipeline.js';
 import { FIELD_LIBRARY } from './defaults.js';
+import { hiringMode } from './access.js';
+
+// an organisation that hires for itself has no clients to show
+const CLIENT_COLUMNS = ['placement_client', 'applied_client'];
+const columnsFor = async (companyId) => ((await hiringMode(companyId)) === 'own' ? COLUMNS_ALL().filter((c) => !CLIENT_COLUMNS.includes(c.key)) : COLUMNS_ALL());
 
 // What recruiters keep on a candidate themselves (never asked on the form)
 export const RECORD_FIELDS = [
@@ -82,6 +87,7 @@ export const COLUMNS = [
   { key: 'ai_match', label: 'AI Match (%)', group: 'pipeline', type: 'number', ...sys((r) => r.ai_score) },
   { key: 'drop_reason', label: 'Drop Reason', group: 'pipeline', ...sys((r) => r.drop_reason) },
 ];
+function COLUMNS_ALL() { return COLUMNS; }
 export const GROUPS = ['identity', 'contact', 'profile', 'education', 'pay', 'pipeline', 'referral', 'staff', 'custom'];
 const LIBRARY_KEYS = new Set(FIELD_LIBRARY.map((f) => f.key));
 
@@ -104,7 +110,7 @@ async function formFields(companyId) {
 // What the export dialog shows: every column, where it comes from, and whether the form asks for it
 export async function exportOptions(companyId) {
   const { asked, custom } = await formFields(companyId);
-  const out = [...COLUMNS, ...custom].map((c) => ({ key: c.key, label: c.label, group: c.group, from: c.from, asked: c.from === 'form' ? asked.has(c.field) : undefined }));
+  const out = [...(await columnsFor(companyId)), ...custom].map((c) => ({ key: c.key, label: c.label, group: c.group, from: c.from, asked: c.from === 'form' ? asked.has(c.field) : undefined }));
   return { columns: out, groups: GROUPS.filter((g) => out.some((c) => c.group === g)) };
 }
 
@@ -152,8 +158,9 @@ function cell(col, r) {
 
 export async function buildExport(companyId, { columns, filters }) {
   const { custom } = await formFields(companyId);
-  const all = [...COLUMNS, ...custom];
-  const wanted = Array.isArray(columns) && columns.length ? all.filter((c) => columns.includes(c.key)) : COLUMNS.slice(0, 46);
+  const base = await columnsFor(companyId);
+  const all = [...base, ...custom];
+  const wanted = Array.isArray(columns) && columns.length ? all.filter((c) => columns.includes(c.key)) : base.filter((c) => COLUMNS.indexOf(c) < 46);
   if (!wanted.length) throw Object.assign(new Error('Choose at least one column'), { status: 400 });
   const rows = await exportRows(companyId, filters);
   const [[co]] = await pool.query('SELECT name FROM companies WHERE id = ?', [companyId]);

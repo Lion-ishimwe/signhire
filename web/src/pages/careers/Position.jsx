@@ -11,6 +11,7 @@ import { AttachmentsBrowser } from './Clients.jsx'
 import { OfferModal } from './Offers.jsx'
 import Compare from './Compare.jsx'
 import ExportModal from './ExportModal.jsx'
+import useHiringMode from '../../lib/useHiringMode.js'
 
 // One position: its candidates on a kanban board (one column per pipeline
 // stage, drag a card or use its menu to move it), a summary and the files.
@@ -36,6 +37,7 @@ export default function PositionPage() {
   const [exporting, setExporting] = useState(false)
   const confirm = useConfirm()
   const navigate = useNavigate()
+  const hm = useHiringMode()
   const isAdmin = auth.user?.role === 'admin'
   // Moves whose request is still running (a move that creates an account takes a few
   // seconds): a board reload must not put those cards back, and a reload that was
@@ -93,7 +95,7 @@ if (r.offer_sent) setInfo(`${applicant.name} moved to ${stage.name}. The offer l
     <>
       <div className="page-head" style={{ alignItems: 'flex-start' }}>
         <div>
-          <div className="small"><Link to={job.client_id ? `/careers/clients/${job.client_id}` : '/careers?tab=jobs'}>← {job.client_name || 'All positions'}</Link></div>
+          <div className="small"><Link to={job.client_id && !hm.own ? `/careers/clients/${job.client_id}` : '/careers?tab=jobs'}>← {hm.own ? 'Positions' : job.client_name || 'All positions'}</Link></div>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><h1 style={{ margin: '2px 0' }}>{job.title}</h1><span className={`badge ${JOB_STATUS[job.status][0]}`}>{JOB_STATUS[job.status][1]}</span></div>
           <div className="small dim">{[job.client_is_default ? null : job.client_name, job.department, job.location, job.employment_type].filter(Boolean).join(' · ')}{job.closes_at ? ` · closes ${fmtDay(job.closes_at)}` : ''}</div>
         </div>

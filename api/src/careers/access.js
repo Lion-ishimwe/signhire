@@ -9,6 +9,14 @@ export async function moduleEnabled(companyId) {
   return !!c?.careers_enabled;
 }
 
+// 'agency': the organisation recruits for clients; 'own': it hires for itself (one silent client: itself)
+export const HIRING_MODES = ['agency', 'own'];
+export async function hiringMode(companyId) {
+  if (!companyId) return 'agency';
+  const [[c]] = await pool.query('SELECT hiring_mode FROM companies WHERE id = ?', [companyId]);
+  return c?.hiring_mode === 'own' ? 'own' : 'agency';
+}
+
 export async function rights(user) {
   if (user.role === 'admin') return true;
   if (user.role !== 'assessor') return false;

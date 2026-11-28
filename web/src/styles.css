@@ -2268,3 +2268,7 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .ct-attach { display: flex; gap: 8px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .ct-attach select { flex: 1; min-width: 0; padding: 7px 9px; font-size: 13.5px; }
 @media (max-width: 520px) { .ct-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Settings -> Organisation: how the organisation recruits (set by Signhire) */
+.hm-note { max-width: 1040px; margin-bottom: 14px; }
+.hm-mode { font-size: 17px; font-weight: 800; margin: 4px 0; }
