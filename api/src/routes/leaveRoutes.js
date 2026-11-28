@@ -5,7 +5,7 @@ import ExcelJS from 'exceljs';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
-import { notifyUser } from '../notify.js';
+import { REQ, shape, notifyApprovers, decide } from '../people/leaveFlow.js';
 import { sendLeaveReminders } from '../people/leaveReminders.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
@@ -56,22 +56,6 @@ async function readSheet(req) {
   return rows;
 }
 
-const REQ = `SELECT r.id, r.employee_id, r.type_id, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, r.half_day, r.days, r.backup_id, r.reason,
-         r.attachment_name, r.status, r.chain, r.current_step, r.requested_by, r.requested_by_name, r.source, r.decided_by_name, r.decided_at, r.decline_reason, r.created_at,
-         CONCAT(e.first_name, ' ', e.last_name) AS employee, e.job_title, e.user_id AS employee_user_id, t.name AS type, CONCAT(b.first_name, ' ', b.last_name) AS backup
-  FROM leave_requests r JOIN employees e ON e.id = r.employee_id JOIN leave_types t ON t.id = r.type_id LEFT JOIN employees b ON b.id = r.backup_id`;
-function shape(r, viewer = {}) {
-  const chain = parseChain(r.chain);
-  const waiting = r.status === 'pending' ? chain.filter((c) => c.order === r.current_step && c.status === 'waiting') : [];
-  const { chain: _c, employee_user_id, requested_by, ...rest } = r;
-  return {
-    ...rest, days: Number(r.days), half_day: !!r.half_day, has_attachment: !!r.attachment_name, chain,
-    waiting_on: r.status === 'pending' ? (waiting.length ? waiting.map((c) => c.name) : ['HR']) : [],
-    // may the viewer decide it now: their step, or HR (who can always step in); never one's own request
-    can_decide: r.status === 'pending' && viewer.employeeId !== r.employee_id && (viewer.hr || waiting.some((c) => c.employee_id === viewer.employeeId)),
-    can_cancel: ['pending', 'approved'].includes(r.status) && (viewer.hr || (viewer.employeeId === r.employee_id && (r.status === 'pending' || r.start_date > today()))),
-  };
-}
 const viewerOf = (req) => ({ hr: req.hr, employeeId: req.me?.id || null });
 
 // Who is out today and in the next 30 days
@@ -170,10 +154,7 @@ async function createRequest(req, body, { imported = false } = {}) {
                                  requested_by, requested_by_name, source, decided_by_name, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cid, employeeId, type.id, start, end, half ? 1 : 0, days, backupId, str(body.reason, 1000) || null, att.path, att.name, att.ext, direct ? 'approved' : 'pending', JSON.stringify(chain), 1,
       req.user.id, req.user.name || req.user.email, imported ? 'import' : forOther ? 'hr' : 'request', direct ? (req.user.name || req.user.email) : null, direct ? new Date() : null]);
-  if (!direct) {
-    const first = chain.filter((c) => c.order === 1);
-    for (const c of first) if (c.user_id) await notifyUser(c.user_id, 'leave_to_approve', { subject: `${employee.name} asked for ${type.name}`, body: `${days} day${days === 1 ? '' : 's'}, from ${start} to ${end}. Open My leave to approve or decline.`, link: '/my/leave', companyId: cid }).catch(() => {});
-  }
+  if (!direct) await notifyApprovers({ id: r.insertId, company_id: cid, employee: employee.name, type: type.name, days, start_date: start, end_date: end, reason: str(body.reason, 1000), backup: null }, chain.filter((c) => c.order === 1));
   if (direct) await resetCarried(cid, employeeId, year); // leave recorded for a past year changes what was carried
   return r.insertId;
 }
@@ -188,53 +169,13 @@ async function loadRequest(req) {
   if (!r) throw fail(404, 'Leave request not found');
   return r;
 }
-const tellRequester = (r, subject, body) => (r.employee_user_id ? notifyUser(r.employee_user_id, 'leave_decided', { subject, body, link: '/my/leave', companyId: r.company_id }).catch(() => {}) : null);
-
 router.post('/requests/:id/approve', wrap(async (req, res) => {
   const r = await loadRequest(req);
-  const view = shape(r, viewerOf(req));
-  if (!view.can_decide) throw fail(r.status === 'pending' ? 403 : 409, r.status !== 'pending' ? 'This request was already decided' : r.employee_id === req.me?.id ? 'You cannot approve your own leave' : 'It is not your turn to approve this request');
-  const chain = view.chain;
-  const mine = chain.find((c) => c.order === r.current_step && c.employee_id === req.me?.id && c.status === 'waiting');
-  const who = req.user.name || req.user.email;
-  let done = true, next = r.current_step;
-  if (mine) {
-    mine.status = 'approved'; mine.decided_at = new Date().toISOString();
-    // one approval is enough for a step; the others on it are no longer asked
-    for (const c of chain) if (c.order === r.current_step && c.status === 'waiting') c.status = 'skipped';
-    const later = chain.filter((c) => c.order > r.current_step).map((c) => c.order);
-    if (later.length) { done = false; next = Math.min(...later); }
-  } else {
-    // HR stepping in settles the request whatever the chain says
-    for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
-    chain.push({ employee_id: req.me?.id || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'approved', decided_at: new Date().toISOString() });
-  }
-  const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, current_step = ?, status = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending' AND current_step = ?",
-    [JSON.stringify(chain), next, done ? 'approved' : 'pending', done ? who : null, done ? new Date() : null, r.id, r.current_step]);
-  if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
-  if (done) await resetCarried(req.user.company_id, r.employee_id, Number(r.start_date.slice(0, 4)));
-  if (done) {
-    await tellRequester({ ...r, company_id: req.user.company_id }, `Your ${r.type} was approved`, `${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Approved by ${who}.`);
-  } else {
-    for (const c of chain.filter((x) => x.order === next)) if (c.user_id) await notifyUser(c.user_id, 'leave_to_approve', { subject: `${r.employee} asked for ${r.type}`, body: `${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Already approved by ${who}. Open My leave to approve or decline.`, link: '/my/leave', companyId: req.user.company_id }).catch(() => {});
-  }
-  audit(req.user, 'leave_approved', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) ${done ? 'approved' : 'approved at step ' + r.current_step}`);
-  res.json(shape((await pool.query(`${REQ} WHERE r.id = ?`, [r.id]))[0][0], viewerOf(req)));
+  res.json(await decide({ r, action: 'approve', viewer: viewerOf(req), who: req.user.name || req.user.email, user: req.user }));
 }));
 router.post('/requests/:id/decline', wrap(async (req, res) => {
   const r = await loadRequest(req);
-  const view = shape(r, viewerOf(req));
-  if (!view.can_decide) throw fail(r.status === 'pending' ? 403 : 409, r.status !== 'pending' ? 'This request was already decided' : 'It is not your turn to decide this request');
-  const reason = str(req.body?.reason, 500);
-  const who = req.user.name || req.user.email;
-  const chain = view.chain;
-  const mine = chain.find((c) => c.order === r.current_step && c.employee_id === req.me?.id && c.status === 'waiting');
-  if (mine) { mine.status = 'declined'; mine.decided_at = new Date().toISOString(); } else chain.push({ employee_id: req.me?.id || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'declined', decided_at: new Date().toISOString() });
-  for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
-  const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, status = 'declined', decided_by_name = ?, decided_at = NOW(), decline_reason = ? WHERE id = ? AND status = 'pending'", [JSON.stringify(chain), who, reason || null, r.id]);
-  if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
-  await tellRequester({ ...r, company_id: req.user.company_id }, `Your ${r.type} was declined`, `${r.start_date} to ${r.end_date}. Declined by ${who}.${reason ? ` Reason: ${reason}` : ''}`);
-  audit(req.user, 'leave_declined', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) declined`);
+  await decide({ r, action: 'decline', reason: req.body?.reason, viewer: viewerOf(req), who: req.user.name || req.user.email, user: req.user });
   res.json({ ok: true });
 }));
 router.post('/requests/:id/cancel', wrap(async (req, res) => {

@@ -200,6 +200,28 @@ ok('someone who joined this year carries nothing', (await j(`${L}/employees/${ne
 ok('working days can be changed, and one is needed', (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [] } }, A)).status === 400 && (await j(`${L}/settings`, { method: 'PUT', body: { working_days: [1, 2, 3, 4, 5, 6] } }, A)).d.working_days.length === 6
   && (await j(`${L}/days?from=${dayOf(1, 5)}&to=${dayOf(1, 5)}`, {}, emp.token)).d.days === 1);
 
+// ---- the buttons of the approval email
+const pub = (t, body) => j(`/public/leave/${t}`, body ? { method: 'POST', body } : {});
+const lastMail = async (to) => (await pool.query("SELECT body FROM mail_outbox WHERE to_email = ? AND subject = 'Emma Leave asked for Annual leave' ORDER BY id DESC LIMIT 1", [to]))[0][0]?.body || '';
+const viaMail = await ask(emp, { type_id: annual, start_date: dayOf(6, 0), end_date: dayOf(6, 0), reason: 'A day for the bank' });
+const bossMail = await lastMail(boss.email);
+const tok = /leave\/decide\/([a-f0-9]{48})\?do=approve/.exec(bossMail)?.[1];
+ok('the approval email carries Approve, Decline and View details', !!tok && /Approve: http\S+do=approve/.test(bossMail) && /Decline: http\S+do=decline/.test(bossMail) && /View details: http\S+do=view/.test(bossMail) && bossMail.includes('A day for the bank'), bossMail);
+const seen = await pub(tok);
+ok('opening the link shows the request and decides nothing', seen.status === 200 && seen.d.can_decide === true && seen.d.request.employee === 'Emma Leave' && seen.d.approver === 'Boss Leave' && seen.d.request.days === 1
+  && (await j(`${L}/requests?employee_id=${emp.id}&status=pending`, {}, A)).d.some((x) => x.id === viaMail.d.id && x.current_step === 1), seen.d);
+ok('a made-up link, or an unknown action, is refused', (await pub('0'.repeat(48))).status === 404 && (await pub('nope')).status === 404 && (await pub(tok, { action: 'dance' })).status === 400);
+const viaApprove = await pub(tok, { action: 'approve' });
+ok('Approve in the email approves that step and passes it on', viaApprove.status === 200 && viaApprove.d.request.status === 'pending' && viaApprove.d.request.waiting_on.join() === 'Hana Leave' && viaApprove.d.can_decide === false, viaApprove.d);
+ok('the same link cannot decide twice', (await pub(tok, { action: 'approve' })).status === 403 && (await pub(tok, { action: 'decline' })).status === 403);
+const hanaMail = await lastMail(hana.email);
+const tok2 = /leave\/decide\/([a-f0-9]{48})\?do=decline/.exec(hanaMail)?.[1];
+const viaDecline = await pub(tok2, { action: 'decline', reason: 'Too many people away that day' });
+const declinedRow = (await mine()).requests.find((x) => x.id === viaMail.d.id);
+ok('Decline in the email declines with the reason, and the employee is told', !!tok2 && tok2 !== tok && /Already approved by Boss Leave/.test(hanaMail) && viaDecline.d.request.status === 'declined' && declinedRow.status === 'declined' && declinedRow.decline_reason === 'Too many people away that day'
+  && (await pool.query("SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND subject = 'Your Annual leave was declined'", [empUser.id]))[0][0].n >= 1, { viaDecline: viaDecline.d, declinedRow });
+ok('once decided, the link only shows the outcome', (await pub(tok2)).d.can_decide === false && (await pub(tok2)).d.request.status === 'declined');
+
 // ---- the organisation's own rules (Settings -> Leave settings -> Rules)
 const rulesNow = async () => (await j(`${L}/settings`, {}, A)).d.custom;
 const setRules = (custom) => j(`${L}/settings`, { method: 'PUT', body: { custom } }, A);

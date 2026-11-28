@@ -259,7 +259,7 @@ router.post('/:id/remind', sender, async (req, res) => {
   for (const s of signers) {
     await pool.query('UPDATE sign_signers SET reminded_at = NOW() WHERE id = ?', [s.id]);
     await sendMail({ companyId: doc.company_id, to: s.email, subject: `Reminder: please sign "${doc.title}"`,
-      body: `Hello ${s.name},\n\nThis is a reminder that "${doc.title}" is waiting for your signature.\n\n${signLink(s.token)}\n` });
+      body: `Hello ${s.name},\n\nThis is a reminder that "${doc.title}" is waiting for your signature.`, buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
     logEvent(doc.id, 'reminded', { signerId: s.id, detail: `Reminder sent to ${s.name}`, actor: req.user.name || req.user.email });
   }
   res.json({ ok: true, reminded: signers.length });

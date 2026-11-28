@@ -2401,3 +2401,20 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .em-result.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); }
 .em-result.bad { background: color-mix(in srgb, var(--error) 10%, var(--surface)); color: var(--error); }
 @media (max-width: 1000px) { .em-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* The page behind the buttons of the leave approval email */
+.ld { min-height: 100vh; padding: 28px 16px 48px; background: var(--bg); }
+.ld-top { max-width: 560px; margin: 0 auto 18px; }
+.ld-card { max-width: 560px; margin: 0 auto; padding: 26px 28px; }
+.ld-card h1 { margin: 4px 0 8px; font-size: 24px; }
+.ld-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 9px 14px; margin-top: 6px; padding: 16px; border-radius: 12px; background: var(--bg); font-size: 14.5px; }
+.ld-kv span { color: var(--text-dim); }
+.ld-kv strong { overflow-wrap: anywhere; }
+.ld-state.ok { color: var(--success); } .ld-state.bad { color: var(--error); } .ld-state.wait { color: var(--warn); } .ld-state.dim { color: var(--text-dim); }
+.ld-result { padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; font-weight: 700; font-size: 14.5px; }
+.ld-result.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); }
+.ld-result.bad { background: color-mix(in srgb, var(--error) 10%, var(--surface)); color: var(--error); }
+.ld-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.ld-approve { background: var(--success); border-color: var(--success); }
+.ld-decline { color: var(--error); border-color: color-mix(in srgb, var(--error) 50%, var(--border)); }
+.ld-decline-go { background: var(--error); border-color: var(--error); }

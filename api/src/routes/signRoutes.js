@@ -87,6 +87,11 @@ router.post('/:token/code', limiter, async (req, res) => {
   const x = await load(req, res);
   if (!x) return;
   const { s, doc } = x;
+  // a signer who has a Signhire account signs in to it instead (the code is for people without an account)
+  if (s.user_id) {
+    const [[acct]] = await pool.query('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1', [s.user_id]);
+    if (acct) return res.status(403).json({ error: 'Sign in to your Signhire account to sign this document', need_login: true });
+  }
   if (s.code_sent_at && Date.now() - new Date(s.code_sent_at).getTime() < RESEND_SECONDS * 1000) {
     return res.status(429).json({ error: 'A code was just sent. Please wait a minute before asking for another one.' });
   }

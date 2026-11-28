@@ -90,7 +90,7 @@ export async function savePrefs(userId, body) {
 
 // Tell one person. subject + body go under the bell; the email uses emailSubject / emailBody when given.
 // link is a path inside the app ("/documents/12").
-export async function notifyUser(userId, key, { subject, body = '', link = null, emailSubject, emailBody, companyId = null, attachments = [] }) {
+export async function notifyUser(userId, key, { subject, body = '', link = null, emailSubject, emailBody, companyId = null, attachments = [], buttons = [] }) {
   if (!userId) return { app: false, email: false };
   const [[u]] = await pool.query('SELECT id, name, email, role, company_id, notify_prefs FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1', [userId]);
   if (!u) return { app: false, email: false };
@@ -99,8 +99,10 @@ export async function notifyUser(userId, key, { subject, body = '', link = null,
     await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [u.id, String(subject).slice(0, 255), String(body || ''), link ? String(link).slice(0, 255) : null]);
   }
   if (w.email && u.email) {
-    const text = emailBody || `Hello ${u.name || ''},\n\n${body || subject}${link ? `\n\n${APP_URL}${link}` : ''}\n\nSignhire`;
-    await sendMail({ companyId: companyId ?? u.company_id, to: u.email, subject: emailSubject || subject, body: text, attachments });
+    // with buttons the address is on the button; without, it is written out
+    const text = emailBody || `Hello ${u.name || ''},\n\n${body || subject}${link && !buttons.length ? `\n\n${APP_URL}${link}` : ''}`;
+    await sendMail({ companyId: companyId ?? u.company_id, to: u.email, subject: emailSubject || subject, body: text, attachments,
+      buttons: buttons.length ? buttons : link ? [{ label: 'Open in Signhire', url: `${APP_URL}${link}`, kind: 'primary' }] : [] });
   }
   return w;
 }

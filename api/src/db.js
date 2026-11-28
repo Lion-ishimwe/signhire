@@ -1379,6 +1379,13 @@ export async function initSchema() {
     'ALTER TABLE employees ADD COLUMN access_closed TINYINT(1) NOT NULL DEFAULT 0',
     // Why an email could not be sent (shown to the superadmin under Email)
     'ALTER TABLE mail_outbox ADD COLUMN error VARCHAR(300) NULL',
+    // The Approve / Decline / View details buttons of the leave approval email: one private link per approver and request
+    `CREATE TABLE IF NOT EXISTS leave_action_tokens (
+      id INT AUTO_INCREMENT PRIMARY KEY, token_hash CHAR(64) NOT NULL, request_id INT NOT NULL, employee_id INT NOT NULL,
+      expires_at DATETIME NOT NULL, used_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_leave_token (token_hash), INDEX idx_leave_token_request (request_id),
+      FOREIGN KEY (request_id) REFERENCES leave_requests(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

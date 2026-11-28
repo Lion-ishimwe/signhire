@@ -62,13 +62,13 @@ export async function inviteLevel(doc) {
   for (const s of signers) {
     await pool.query("UPDATE sign_signers SET status = 'notified', notified_at = NOW() WHERE id = ?", [s.id]);
     const subject = `${org}: please sign "${doc.title}"`;
-    const body = `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\nOpen it here to read and sign it:\n${signLink(s.token)}\n\nThis link is personal: please do not forward it. If you have an account on Signhire you will also find the document under "My documents".\n\n${org}`;
+    const bodyFor = (hasAccount) => `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? 'Use the button below. You will be asked to sign in to your Signhire account first, then the document opens for you to read and sign.' : 'Use the button below to read and sign it. To confirm it is you, a one-time code will be sent to this email address.'}\n\nThis link is personal: please do not forward it.`;
     // someone with an account gets a notice under the bell and follows their own choices;
     // someone without an account is always emailed (it is the only way to reach them)
     if (s.user_id) {
-      await notifyUser(s.user_id, 'doc_to_sign', { subject: `Please sign "${doc.title}"`, body: `${doc.created_by_name || org} sent you a document to sign.`, link: `/sign/${s.token}`, emailSubject: subject, emailBody: body, companyId: doc.company_id });
+      await notifyUser(s.user_id, 'doc_to_sign', { subject: `Please sign "${doc.title}"`, body: `${doc.created_by_name || org} sent you a document to sign.`, link: `/sign/${s.token}`, emailSubject: subject, emailBody: bodyFor(true), companyId: doc.company_id, buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
     } else {
-      await sendMail({ companyId: doc.company_id, to: s.email, subject, body });
+      await sendMail({ companyId: doc.company_id, to: s.email, subject, body: bodyFor(false), buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
     }
     logEvent(doc.id, 'invited', { signerId: s.id, detail: `${s.name} <${s.email}> was asked to sign (level ${doc.current_level})` });
   }

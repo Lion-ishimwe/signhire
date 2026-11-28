@@ -31,6 +31,7 @@ import careersExportRoutes from './routes/careersExportRoutes.js';
 import careersTemplateRoutes from './routes/careersTemplateRoutes.js';
 import peopleRoutes from './routes/peopleRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
+import leaveActionRoutes from './routes/leaveActionRoutes.js';
 import { sendLeaveReminders } from './people/leaveReminders.js';
 import publicRoutes from './routes/publicRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
@@ -78,6 +79,7 @@ app.use('/api/surveys', surveyRoutes);
 app.use('/api/interviews', interviewRoutes);
 app.use('/api/appeals', appealRoutes);
 app.use('/api/rtc', rtcRoutes);
+app.use('/api/public/leave', leaveActionRoutes); // the buttons of the approval email (no sign-in: the link is the proof)
 app.use('/api/people/leave', leaveRoutes);
 app.use('/api/people', peopleRoutes);
 app.use('/api/careers', careersTemplateRoutes);

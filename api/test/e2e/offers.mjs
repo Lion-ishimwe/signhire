@@ -108,8 +108,10 @@ offers = (await j(`/careers/applicants/${grace.id}/offers`, {}, A)).d;
 ok('the offer is waiting for an answer', offers[0].status === 'sent' && !!offers[0].sent_at, offers[0]);
 
 // ---- the candidate signs
-async function session(documentId, email) {
+// someone without an account confirms with a code sent to their email; someone with an account signs in (bearer)
+async function session(documentId, email, bearer = null) {
   const [[s]] = await pool.query('SELECT token FROM sign_signers WHERE document_id = ? AND email = ?', [documentId, email]);
+  if (bearer) return { token: s.token, session: (await j(`/sign/${s.token}/session`, { method: 'POST' }, bearer)).d.session };
   await j(`/sign/${s.token}/code`, { method: 'POST' });
   const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is your Signhire code' ORDER BY id DESC LIMIT 1", [email]);
   return { token: s.token, session: (await j(`/sign/${s.token}/verify`, { method: 'POST', body: { code: m.subject.slice(0, 6) } })).d.session };
@@ -225,7 +227,14 @@ const idBox = amyFields.find((x) => x.label === 'ID number');
 const amySigned = await j(`/sign/${am.token}/sign`, { method: 'POST', body: { consent: true, signature: png(), values: { [idBox.id]: '1199080000000000' } } }, null, am.session);
 const [toAdmin] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = 'admin@exam.local' AND subject LIKE ? ORDER BY id DESC LIMIT 1", [`%please sign "${autoDoc.title}"%`]);
 ok('after the candidate signs it comes to the company signer', amySigned.status === 200 && amySigned.d.completed === false && toAdmin.length === 1, { amySigned: amySigned.d, toAdmin });
-const ad = await session(atOffer.d.offer_document_id, 'admin@exam.local');
+const [[adSigner]] = await pool.query("SELECT token FROM sign_signers WHERE document_id = ? AND email = 'admin@exam.local'", [atOffer.d.offer_document_id]);
+const noCode = await j(`/sign/${adSigner.token}/code`, { method: 'POST' });
+ok('a signer who has an account signs in instead of asking for a code', noCode.status === 403 && noCode.d.need_login === true, noCode.d);
+const [[signMail]] = await pool.query("SELECT body FROM mail_outbox WHERE to_email = 'admin@exam.local' AND subject LIKE ? ORDER BY id DESC LIMIT 1", [`%please sign "${autoDoc.title}"%`]);
+ok('the signing email has a Sign button and says to sign in first', signMail.body.includes(`Sign document: `) && signMail.body.includes(`/sign/${adSigner.token}`) && /sign in to your Signhire account first/.test(signMail.body), signMail.body);
+const [[outMail]] = await pool.query('SELECT body FROM mail_outbox WHERE to_email = ? AND subject LIKE ? ORDER BY id LIMIT 1', [amy.email, '%please sign%']);
+ok('someone without an account is told a code will confirm it is them', /Sign document: http/.test(outMail.body) && /one-time code/.test(outMail.body), outMail.body);
+const ad = await session(atOffer.d.offer_document_id, 'admin@exam.local', A);
 const adminSigned = await j(`/sign/${ad.token}/sign`, { method: 'POST', body: { consent: true, signature: png() } }, null, ad.session);
 const done = async (email) => (await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [email, `%"${autoDoc.title}" is fully signed`]))[0][0].n;
 ok('when both have signed, the candidate and the company each receive the signed copy by email', adminSigned.d?.completed === true && (await done(amy.email)) === 1 && (await done('admin@exam.local')) === 1, { signed: adminSigned.d, candidate: await done(amy.email), company: await done('admin@exam.local') });

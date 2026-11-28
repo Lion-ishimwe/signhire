@@ -173,11 +173,15 @@ export default function SignPage() {
           <h1>{info.document.title}</h1>
           <p className="dim">{t('sign_from').replace('{name}', info.document.sent_by || info.document.organization).replace('{org}', info.document.organization)}</p>
           <div className="sign-who"><Icon name="guest" size={15} /> {info.signer.name} · {info.signer.email}</div>
-          {session && !content && !error ? <div className="dim">{t('loading')}</div> : !codeSent ? (
+          {session && !content && !error ? <div className="dim">{t('loading')}</div> : info.signer.has_account ? (
+            <>
+              <p className="small dim">{auth.token ? t('sign_other_account') : t('sign_login_intro')}</p>
+              <Link className="btn sign-wide" to={`/login?next=/sign/${token}`} onClick={() => { if (auth.token) auth.logout() }}><Icon name="lock" size={15} /> {t('sign_login_first')}</Link>
+            </>
+          ) : !codeSent ? (
             <>
               <p className="small dim">{t('sign_code_intro')}</p>
               <button className="btn sign-wide" disabled={busy === 'code'} onClick={sendCode}><Icon name="mail" size={15} /> {busy === 'code' ? '…' : t('sign_send_code')}</button>
-              {!auth.token && info.signer.has_account && <p className="small dim" style={{ marginTop: 12 }}>{t('sign_or_login')} <Link to="/login">{t('sign_in')}</Link></p>}
             </>
           ) : (
             <form onSubmit={verify}>

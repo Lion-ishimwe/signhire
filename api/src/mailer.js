@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { pool } from './db.js';
+import { renderEmail, buttonsAsText } from './emailTemplate.js';
 
 // Public URL of the web app — used in every email link. MUST be set in
 // production or candidates receive localhost links.
@@ -41,17 +42,27 @@ export function mailReason(e) {
   return m.slice(0, 280) || 'The email could not be sent';
 }
 
-// attachments: nodemailer attachment objects ({ filename, path, contentType }); only sent, never stored
-export async function sendMail({ companyId = null, to, subject, body, attachments = [] }) {
+async function organizationOf(companyId) {
+  if (!companyId) return '';
+  const [[c]] = await pool.query('SELECT name FROM companies WHERE id = ?', [companyId]);
+  return c?.name || '';
+}
+// attachments: nodemailer attachment objects ({ filename, path, contentType }); only sent, never stored.
+// buttons: [{ label, url, kind }] shown as buttons in the message (and as "label: address" lines in the plain text).
+// What is stored in the outbox is the plain text, buttons included, so an email can be read and sent again.
+export async function sendMail({ companyId = null, to, subject, body, attachments = [], buttons = [] }) {
+  const links = buttonsAsText(buttons);
+  const text = links ? `${body}\n\n${links}` : body;
   const [r] = await pool.query(
     'INSERT INTO mail_outbox (company_id, to_email, subject, body) VALUES (?, ?, ?, ?)',
-    [companyId, to, subject, body]
+    [companyId, to, subject, text]
   );
   if (!transport) return { id: r.insertId, delivered: false };
   try {
     await transport.sendMail({
       from: FROM(),
-      to, subject, text: body,
+      to, subject, text,
+      html: renderEmail({ subject, body, buttons, organization: await organizationOf(companyId) }),
       ...(attachments.length ? { attachments } : {}),
     });
     await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [r.insertId]);
@@ -71,7 +82,7 @@ export async function resendMail(id) {
   if (m.status === 'sent') throw Object.assign(new Error('This email was already sent'), { status: 409 });
   if (!transport) throw Object.assign(new Error('Email sending is not set up on this server'), { status: 409 });
   try {
-    await transport.sendMail({ from: FROM(), to: m.to_email, subject: m.subject, text: m.body });
+    await transport.sendMail({ from: FROM(), to: m.to_email, subject: m.subject, text: m.body, html: renderEmail({ subject: m.subject, body: m.body, organization: await organizationOf(m.company_id) }) });
     await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [m.id]);
     return { delivered: true };
   } catch (e) {

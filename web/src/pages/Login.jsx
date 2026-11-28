@@ -28,9 +28,12 @@ export default function Login() {
     document.documentElement.dataset.theme = 'light'
   }, [])
 
+  // ?next=/sign/... : where an email button was heading. Only a path of this site is accepted.
+  const next = searchParams.get('next') || ''
+  const safeNext = /^\/(?!\/)[\w\-./?=&%]*$/.test(next) ? next : ''
   function finish(r) {
     auth.login(r.token, r.user, remember)
-    navigate(homeFor(r.user), { replace: true })
+    navigate(safeNext || homeFor(r.user), { replace: true })
   }
 
   async function submit(e) {
