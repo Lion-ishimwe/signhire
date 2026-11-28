@@ -28,20 +28,22 @@ export function OffersCard({ applicantId, canOffer = true, refreshKey = 0, onMak
   const [offers, setOffers] = useState(null)
   useEffect(() => { api(`/careers/applicants/${applicantId}/offers`).then(setOffers).catch(() => setOffers([])) }, [applicantId, refreshKey])
   if (!offers) return null
-  const inProgress = offers.some((o) => o.status === 'draft' || o.status === 'sent')
-  const accepted = offers.some((o) => o.status === 'accepted')
+  // "Make offer" follows the offer letters; a contract in progress does not hide it
+  const letters = offers.filter((o) => o.kind !== 'contract')
+  const inProgress = letters.some((o) => o.status === 'draft' || o.status === 'sent')
+  const accepted = letters.some((o) => o.status === 'accepted')
   if (!offers.length && !canOffer) return null
   return (
     <div className="card offer-card">
       <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
-        <div className="stat-label">Offer</div>
-        {canOffer && !inProgress && !accepted && <button className="btn sm" onClick={onMake}><Icon name="file-text" size={14} /> {offers.length ? 'Make a new offer' : 'Make offer'}</button>}
+        <div className="stat-label">Offer and contract</div>
+        {canOffer && !inProgress && !accepted && <button className="btn sm" onClick={onMake}><Icon name="file-text" size={14} /> {letters.length ? 'Make a new offer' : 'Make offer'}</button>}
       </div>
       {offers.length === 0 && <div className="small dim" style={{ marginTop: 4 }}>No offer yet. An offer is prepared from one of your document templates and signed online by the candidate.</div>}
       {offers.map((o) => (
         <div className="offer-row" key={o.id}>
           <div style={{ minWidth: 0 }}>
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{o.title}</strong><OfferBadge status={o.status} />{o.status === 'accepted' && !o.fully_signed && <span className="small dim">other signatures still to come</span>}</div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{o.title}</strong><span className="badge gray">{o.kind === 'contract' ? 'Contract' : 'Offer letter'}</span><OfferBadge status={o.status} />{o.status === 'accepted' && !o.fully_signed && <span className="small dim">other signatures still to come</span>}</div>
             <div className="small dim">
               {[o.salary, o.start_date && `starts ${day(o.start_date)}`, o.status === 'draft' ? `prepared ${day(o.created_at)}` : `sent ${day(o.sent_at)}`, o.signed_at && `signed ${day(o.signed_at)}`].filter(Boolean).join(' · ')}
             </div>

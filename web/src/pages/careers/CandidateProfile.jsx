@@ -64,9 +64,11 @@ export default function CandidateProfile() {
       const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...extra })
       if (r.account_created) setInfo(`Candidate account created; the login was sent to ${a.email}.`)
       else if (r.account_warning) setError(`Moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
+      if (r.contract_sent) setInfo(`${a.name} moved to ${stage.name}. The contract was sent to them to sign.`)
+      else if (r.contract_warning) setError(r.contract_warning)
       if (r.offer_sent) setInfo(`${a.name} moved to ${stage.name}. The offer letter was sent to them to sign.`)
       else if (r.offer_warning) setError(r.offer_warning)
-      if (r.offer_sent) setOffersKey((k) => k + 1)
+      if (r.offer_sent || r.contract_sent) setOffersKey((k) => k + 1)
       load()
     } catch (e) { setError(e.message) }
   }
@@ -76,7 +78,7 @@ export default function CandidateProfile() {
   if (!a || !x) return <div className="dim">Loading…</div>
   const isTalent = !a.job_id
   const s = x.summary
-  const latestOffer = x.offers[0]
+  const latestOffer = x.offers.find((o) => o.kind !== 'contract')
   const closed = ['hired', 'rejected'].includes(a.stage_kind)
 
   return (

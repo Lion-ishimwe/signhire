@@ -118,17 +118,23 @@ router.put('/notification-prefs', requireAuth, async (req, res) => {
 });
 
 // Settings -> Notifications, for admins: what the organisation tells its applicants
+async function candidateNotices(companyId) {
+  const [[c]] = await pool.query('SELECT careers_enabled, documents_enabled, notify_stage_change, auto_offer, auto_contract FROM companies WHERE id = ?', [companyId]);
+  return { available: !!c?.careers_enabled, documents: !!c?.documents_enabled, stage_change: !!c?.notify_stage_change, auto_offer: !!c?.auto_offer, auto_contract: !!c?.auto_contract };
+}
 router.get('/candidate-notices', requireAuth, async (req, res) => {
   if (req.user.role !== 'admin' || !req.user.company_id) return res.status(403).json({ error: 'Admins only' });
-  const [[c]] = await pool.query('SELECT careers_enabled, notify_stage_change FROM companies WHERE id = ?', [req.user.company_id]);
-  res.json({ available: !!c?.careers_enabled, stage_change: !!c?.notify_stage_change });
+  res.json(await candidateNotices(req.user.company_id));
 });
 router.put('/candidate-notices', requireAuth, async (req, res) => {
   if (req.user.role !== 'admin' || !req.user.company_id) return res.status(403).json({ error: 'Admins only' });
-  await pool.query('UPDATE companies SET notify_stage_change = ? WHERE id = ?', [req.body?.stage_change === true ? 1 : 0, req.user.company_id]);
-  audit(req.user, 'settings', `Email to candidates when they change stage switched ${req.body?.stage_change === true ? 'on' : 'off'}`);
-  const [[c]] = await pool.query('SELECT careers_enabled, notify_stage_change FROM companies WHERE id = ?', [req.user.company_id]);
-  res.json({ available: !!c?.careers_enabled, stage_change: !!c?.notify_stage_change });
+  // only what is sent changes; what is left out stays as it is
+  const cur = await candidateNotices(req.user.company_id);
+  const next = Object.fromEntries(['stage_change', 'auto_offer', 'auto_contract'].map((k) => [k, typeof req.body?.[k] === 'boolean' ? req.body[k] : cur[k]]));
+  await pool.query('UPDATE companies SET notify_stage_change = ?, auto_offer = ?, auto_contract = ? WHERE id = ?', [next.stage_change ? 1 : 0, next.auto_offer ? 1 : 0, next.auto_contract ? 1 : 0, req.user.company_id]);
+  const NAMES = { stage_change: 'Email to candidates when they change stage', auto_offer: 'Offer letter sent by itself at the Offer stage', auto_contract: 'Contract sent by itself at Hired' };
+  for (const k of Object.keys(NAMES)) if (next[k] !== cur[k]) audit(req.user, 'settings', `${NAMES[k]} switched ${next[k] ? 'on' : 'off'}`);
+  res.json(await candidateNotices(req.user.company_id));
 });
 
 // The bell: notices addressed to me (every role), plus platform broadcasts for admins

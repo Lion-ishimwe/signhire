@@ -22,9 +22,9 @@ export default function NotificationsTab() {
   const [error, setError] = useState('')
   const [org, setOrg] = useState(null) // admins: what the organisation tells its applicants
   useEffect(() => { if (auth.user?.role === 'admin') api('/company/candidate-notices').then(setOrg).catch(() => {}) }, [])
-  const saveOrg = async (stage_change) => {
-    setOrg({ ...org, stage_change }); setError('')
-    try { setOrg(await api.put('/company/candidate-notices', { stage_change })) } catch (e) { setError(e.message); api('/company/candidate-notices').then(setOrg).catch(() => {}) }
+  const saveOrg = async (key, value) => {
+    setOrg({ ...org, [key]: value }); setError('')
+    try { setOrg(await api.put('/company/candidate-notices', { [key]: value })) } catch (e) { setError(e.message); api('/company/candidate-notices').then(setOrg).catch(() => {}) }
   }
 
   useEffect(() => { api('/company/notification-prefs').then(setP).catch((e) => setError(e.message)) }, [])
@@ -73,8 +73,15 @@ export default function NotificationsTab() {
             <div className="ntf-row">
               <div className="ntf-text"><strong>{t('ntf_stage_change')}</strong><span>{t('ntf_stage_change_d')}</span></div>
               <div className="ntf-col" />
-              <div className="ntf-col"><Switch checked={org.stage_change} label={t('ntf_stage_change')} onChange={saveOrg} /></div>
+              <div className="ntf-col"><Switch checked={org.stage_change} label={t('ntf_stage_change')} onChange={(v) => saveOrg('stage_change', v)} /></div>
             </div>
+            {org.documents && ['auto_offer', 'auto_contract'].map((k) => (
+              <div className="ntf-row" key={k}>
+                <div className="ntf-text"><strong>{t(`ntf_${k}`)}</strong><span>{t(`ntf_${k}_d`)}</span></div>
+                <div className="ntf-col" />
+                <div className="ntf-col"><Switch checked={org[k]} label={t(`ntf_${k}`)} onChange={(v) => saveOrg(k, v)} /></div>
+              </div>
+            ))}
           </div>
         </div>
       )}

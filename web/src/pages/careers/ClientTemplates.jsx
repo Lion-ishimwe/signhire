@@ -10,7 +10,7 @@ import Icon from '../../components/icons.jsx'
 // the client's positions enters the Offer stage.
 const KINDS = [
   ['offer', 'Offer letter', 'Sent to the candidate to sign as soon as they are moved to the Offer stage of one of this client\'s positions (a position can have its own letter instead). The newest one that is ready is used.'],
-  ['contract', 'Contract', 'Kept ready for this client. Send it to a candidate from Make offer, on the candidate.'],
+  ['contract', 'Contract', 'Sent to the candidate to sign as soon as they are moved to Hired in one of this client\'s positions. The newest one that is ready is used. It can also be sent by hand from Make offer, on the candidate.'],
 ]
 const MAX = 5 * 1024 * 1024
 const readFile = (file) => new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ const when = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numer
 
 const OWN_HELP = {
   offer: 'Sent to the candidate to sign as soon as they are moved to the Offer stage of a position (a position can have its own letter instead). The newest one that is ready is used.',
-  contract: 'Kept ready. Send it to a candidate from Make offer, on the candidate.',
+  contract: 'Sent to the candidate to sign as soon as they are moved to Hired. The newest one that is ready is used. It can also be sent by hand from Make offer, on the candidate.',
 }
 export default function ClientTemplates({ c, setError, setInfo, own = false }) {
   const navigate = useNavigate()
@@ -62,7 +62,7 @@ export default function ClientTemplates({ c, setError, setInfo, own = false }) {
     <div className="ct-grid">
       {KINDS.map(([kind, name, help]) => {
         const list = data[kind]
-        const inUse = kind === 'offer' ? list.find((t) => t.ready) : null
+        const inUse = list.find((t) => t.ready)
         return (
           <div className="card ct" key={kind}>
             <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>

@@ -6,7 +6,7 @@ import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
 import { staff, adminOnly, str } from '../careers/access.js';
-import { autoOffer } from '../careers/offers.js';
+import { autoOffer, autoContract } from '../careers/offers.js';
 import { ensureStages, listStages, moveApplicant, notifyStageChange, KINDS, KEY_FLAGS, DEFAULT_DROP_REASONS, OTHER_REASON, listDropReasons } from '../careers/pipeline.js';
 
 const router = Router();
@@ -92,10 +92,14 @@ router.put('/applicants/:id/stage', requireAuth, staff, async (req, res) => {
   // entering the Offer stage of a position with an offer letter: it is sent by itself
   const offer = a.stage_id !== r.stage.id ? await autoOffer({ applicant: a, stage: r.stage, user: req.user, ip: String(req.ip || '').slice(0, 64) }).catch((e) => { console.error('automatic offer failed:', e.message); return { warning: 'The offer letter could not be sent. Make the offer from the candidate.' }; }) : null;
   if (offer?.sent) audit(req.user, 'offer_sent', `Offer letter sent to ${a.name} (${a.email}) on entering "${r.stage.name}"`);
+  // moved to Hired, and the position's client has a contract template: the contract is sent by itself
+  const contract = a.stage_id !== r.stage.id ? await autoContract({ applicant: a, stage: r.stage, user: req.user, ip: String(req.ip || '').slice(0, 64) }).catch((e) => { console.error('automatic contract failed:', e.message); return { warning: 'The contract could not be sent. Send it from the candidate (Make offer).' }; }) : null;
+  if (contract?.sent) audit(req.user, 'contract_sent', `Contract sent to ${a.name} (${a.email}) on entering "${r.stage.name}"`);
   // (the offer email already tells them, so no second email about the stage)
-  const notified = a.stage_id !== r.stage.id && !offer?.sent && await notifyStageChange(a, r.stage).catch((e) => { console.error('stage email not sent:', e.message); return false; });
+  const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage).catch((e) => { console.error('stage email not sent:', e.message); return false; });
   audit(req.user, 'applicant_stage', `${a.name} (${a.email}) → ${r.stage.name}${a.job_title ? ` for ${a.job_title}` : ''}${r.stage.kind === 'rejected' && req.body?.drop_reason ? ` (${String(req.body.drop_reason).slice(0, 80)})` : ''}`);
-  res.json({ ok: true, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null, candidate_notified: !!notified, offer_sent: !!offer?.sent, offer_document_id: offer?.document_id || null, offer_warning: offer?.warning || null });
+  res.json({ ok: true, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null, candidate_notified: !!notified, offer_sent: !!offer?.sent, offer_document_id: offer?.document_id || null, offer_warning: offer?.warning || null,
+    contract_sent: !!contract?.sent, contract_document_id: contract?.document_id || null, contract_warning: contract?.warning || null });
 });
 
 // ---- drop reasons: the built-in defaults plus the organisation's own

@@ -1233,6 +1233,9 @@ export async function initSchema() {
     // A position's offer letter: sent by itself when a candidate enters the Offer stage
     // A client's guest follows every position of the client (NULL) or only the listed ones
     'ALTER TABLE client_guests ADD COLUMN job_ids JSON NULL',
+    // Settings -> Notifications (admins): send the offer letter / the contract by itself (on unless switched off)
+    'ALTER TABLE companies ADD COLUMN auto_offer TINYINT(1) NOT NULL DEFAULT 1',
+    'ALTER TABLE companies ADD COLUMN auto_contract TINYINT(1) NOT NULL DEFAULT 1',
     // How the organisation recruits, set by the superadmin: 'agency' (for clients) or 'own' (for itself)
     "ALTER TABLE companies ADD COLUMN hiring_mode VARCHAR(10) NOT NULL DEFAULT 'agency'",
     // A document template can belong to a client, as its offer letter or its contract
@@ -1259,6 +1262,8 @@ export async function initSchema() {
       FOREIGN KEY (applicant_id) REFERENCES applicants(id) ON DELETE CASCADE,
       FOREIGN KEY (document_id) REFERENCES sign_documents(id) ON DELETE CASCADE
     )`,
+    // An offers row is an offer letter or a contract (sent at the Hired stage)
+    "ALTER TABLE offers ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'offer'",
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {
