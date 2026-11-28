@@ -4,6 +4,7 @@ import { api, auth, downloadFile } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 import { JobsTab, JOB_STATUS } from './Jobs.jsx'
+import ClientTemplates from './ClientTemplates.jsx'
 
 // Careers → Clients: the employers you recruit for. Each client has positions,
 // a summary (description, website, industry, location, address, contacts,
@@ -169,6 +170,7 @@ export default function ClientPage() {
         <button className={`tab${tab === 'summary' ? ' active' : ''}`} onClick={() => setTab('summary')}>Summary</button>
         <button className={`tab${tab === 'attachments' ? ' active' : ''}`} onClick={() => setTab('attachments')}>Attachments</button>
         <button className={`tab${tab === 'guests' ? ' active' : ''}`} onClick={() => setTab('guests')}>Guests</button>
+        <button className={`tab${tab === 'templates' ? ' active' : ''}`} onClick={() => setTab('templates')}>Templates</button>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
@@ -176,6 +178,7 @@ export default function ClientPage() {
       {tab === 'summary' && <Summary c={c} reload={load} setError={setError} />}
       {tab === 'attachments' && <Attachments c={c} setError={setError} setInfo={setInfo} />}
       {tab === 'guests' && <GuestsTab c={c} reload={load} setError={setError} setInfo={setInfo} />}
+      {tab === 'templates' && <ClientTemplates c={c} setError={setError} setInfo={setInfo} />}
       {edit && <ClientEditor client={c} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); load() }} />}
     </>
   )

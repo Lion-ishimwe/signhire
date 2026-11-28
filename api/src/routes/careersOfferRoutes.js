@@ -7,7 +7,7 @@ import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { staff } from '../careers/access.js';
 import { canSend } from '../documents/core.js';
-import { createOffer, offersOfApplicant, offersOfJob, getOfferSetup, saveOfferSetup } from '../careers/offers.js';
+import { createOffer, offersOfApplicant, offersOfJob, getOfferSetup, saveOfferSetup, clientOfferTemplate } from '../careers/offers.js';
 import { assessmentsFor, summarise, documentsFor } from '../careers/profile.js';
 import { ensureStages } from '../careers/pipeline.js';
 
@@ -27,11 +27,19 @@ router.get('/offer-options', requireAuth, staff, async (req, res) => {
   const can = await canSend(req.user);
   if (!can) return res.json({ can_send: false, templates: [] });
   const [rows] = await pool.query(
-    `SELECT d.id, d.title, d.page_count,
+    `SELECT d.id, d.title, d.page_count, d.client_id, d.template_kind AS kind, cl.name AS client_name,
             (SELECT COUNT(*) FROM sign_signers s WHERE s.document_id = d.id AND (s.email IS NULL OR s.email = '')) AS open_signers,
             (SELECT GROUP_CONCAT(DISTINCT f.fill) FROM sign_fields f WHERE f.document_id = d.id AND f.fill IS NOT NULL) AS fills
-     FROM sign_documents d WHERE d.company_id = ? AND d.deleted_at IS NULL AND d.is_template = 1 ORDER BY d.title`, [req.user.company_id]);
-  res.json({ can_send: true, templates: rows.map((t) => ({ ...t, fills: t.fills ? t.fills.split(',') : [] })) });
+     FROM sign_documents d LEFT JOIN clients cl ON cl.id = d.client_id WHERE d.company_id = ? AND d.deleted_at IS NULL AND d.is_template = 1 ORDER BY d.title`, [req.user.company_id]);
+  // for one applicant: the templates of their position's client come first, its offer letter chosen
+  let clientId = null, preferred = null;
+  if (req.query.applicant_id) {
+    const [[a]] = await pool.query('SELECT j.client_id FROM applicants a JOIN jobs j ON j.id = a.job_id WHERE a.id = ? AND a.company_id = ?', [req.query.applicant_id, req.user.company_id]);
+    clientId = a?.client_id || null;
+    preferred = (await clientOfferTemplate(clientId))?.id || null;
+  }
+  const templates = rows.map((t) => ({ ...t, fills: t.fills ? t.fills.split(',') : [] })).sort((x, y) => (y.client_id === clientId && !!clientId) - (x.client_id === clientId && !!clientId));
+  res.json({ can_send: true, templates, client_id: clientId, preferred_template_id: preferred });
 });
 
 router.get('/applicants/:id/offers', requireAuth, staff, async (req, res) => {

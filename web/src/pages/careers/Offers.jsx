@@ -63,7 +63,7 @@ export function OfferModal({ applicant, jobTitle, onClose }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    api('/careers/offer-options').then((o) => { setOpts(o); const first = o.templates.find((x) => x.open_signers > 0); if (first) setTpl(String(first.id)) }).catch((e) => setError(e.message))
+    api(`/careers/offer-options?applicant_id=${applicant.id}`).then((o) => { setOpts(o); const first = o.templates.find((x) => x.id === o.preferred_template_id && x.open_signers > 0) || o.templates.find((x) => x.open_signers > 0); if (first) setTpl(String(first.id)) }).catch((e) => setError(e.message))
   }, [])
   const chosen = opts?.templates.find((x) => String(x.id) === tpl)
   const usable = opts?.templates.filter((x) => x.open_signers > 0) || []
@@ -90,9 +90,9 @@ export function OfferModal({ applicant, jobTitle, onClose }) {
         {opts?.can_send && usable.length > 0 && (
           <>
             <div className="field">
-              <label>Offer template</label>
+              <label>Template (offer letter or contract)</label>
               <select value={tpl} onChange={(e) => setTpl(e.target.value)} required>
-                {opts.templates.map((x) => <option key={x.id} value={x.id} disabled={x.open_signers === 0}>{x.title}{x.open_signers === 0 ? ' (no open signer)' : ''}</option>)}
+                {opts.templates.map((x) => <option key={x.id} value={x.id} disabled={x.open_signers === 0}>{x.title}{x.kind ? ` · ${x.kind === 'offer' ? 'offer letter' : 'contract'}${x.client_name ? ` of ${x.client_name}` : ''}` : ''}{x.open_signers === 0 ? ' (no open signer)' : ''}</option>)}
               </select>
               {chosen && <div className="small dim" style={{ marginTop: 4 }}>{chosen.fills.length ? `Filled in for you: ${chosen.fills.map((f) => FILL_NAMES[f] || f).join(', ')}.` : 'This template has no field filled in by you: the details below are kept on the offer only.'}</div>}
             </div>

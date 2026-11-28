@@ -86,9 +86,20 @@ export async function createOffer({ user, applicant, templateId, salary, startDa
 }
 
 // ---- a position's own offer letter: template, proposed salary, who signs for the company
+// The client's offer letter (client page -> Templates): the newest one that can carry an offer
+export async function clientOfferTemplate(clientId) {
+  if (!clientId) return null;
+  const [[t]] = await pool.query(
+    `SELECT d.id, d.title FROM sign_documents d
+     WHERE d.client_id = ? AND d.template_kind = 'offer' AND d.is_template = 1 AND d.deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM sign_signers s JOIN sign_fields f ON f.signer_id = s.id AND f.type = 'signature' WHERE s.document_id = d.id AND (s.email IS NULL OR s.email = ''))
+     ORDER BY d.created_at DESC, d.id DESC LIMIT 1`, [clientId]);
+  return t || null;
+}
+// The position's own letter wins; without one, the letter of its client is used
 export async function getOfferSetup(jobId) {
-  const [[j]] = await pool.query('SELECT offer_template_id, offer_salary, offer_signer_id FROM jobs WHERE id = ?', [jobId]);
-  return { template_id: j?.offer_template_id || null, salary: j?.offer_salary || '', signer_id: j?.offer_signer_id || null };
+  const [[j]] = await pool.query('SELECT client_id, offer_template_id, offer_salary, offer_signer_id FROM jobs WHERE id = ?', [jobId]);
+  return { template_id: j?.offer_template_id || null, salary: j?.offer_salary || '', signer_id: j?.offer_signer_id || null, client_template: await clientOfferTemplate(j?.client_id) };
 }
 export async function saveOfferSetup(job, body) {
   const templateId = parseInt(body?.template_id, 10) || null;
@@ -102,7 +113,8 @@ export async function saveOfferSetup(job, body) {
     if (!u) throw fail(400, 'Choose a member of your team to sign for the company');
   }
   const salary = String(body?.salary ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 120) || null;
-  await pool.query('UPDATE jobs SET offer_template_id = ?, offer_salary = ?, offer_signer_id = ? WHERE id = ?', [templateId, templateId ? salary : null, templateId ? signerId : null, job.id]);
+  // the salary and the signer are kept without a template too: the client's letter may be the one sent
+  await pool.query('UPDATE jobs SET offer_template_id = ?, offer_salary = ?, offer_signer_id = ? WHERE id = ?', [templateId, salary, signerId, job.id]);
   return getOfferSetup(job.id);
 }
 
@@ -113,11 +125,12 @@ export async function saveOfferSetup(job, body) {
 export async function autoOffer({ applicant, stage, user, ip = '' }) {
   if (!applicant.job_id || stage.kind !== 'open' || !(stage.key_offer || /offer/i.test(stage.name))) return null;
   const setup = await getOfferSetup(applicant.job_id);
-  if (!setup.template_id) return null;
+  const templateId = setup.template_id || setup.client_template?.id;
+  if (!templateId) return null;
   if (!(await documentsEnabled(applicant.company_id))) return { warning: 'The offer letter was not sent: Documents is not enabled for your organisation.' };
   if ((await offersOfApplicant(applicant.id)).some((o) => ['draft', 'sent', 'accepted'].includes(o.status))) return null;
   let made;
-  try { made = await createOffer({ user, applicant, templateId: setup.template_id, salary: setup.salary, startDate: null, title: '' }); }
+  try { made = await createOffer({ user, applicant, templateId, salary: setup.salary, startDate: null, title: '' }); }
   catch (e) { if (!e.status) throw e; return { warning: `The offer letter was not sent: ${e.message}` }; }
   // whoever is left open on the template signs for the company
   const [open] = await pool.query("SELECT id FROM sign_signers WHERE document_id = ? AND (email IS NULL OR email = '')", [made.document_id]);

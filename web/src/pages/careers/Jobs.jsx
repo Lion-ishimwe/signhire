@@ -89,19 +89,20 @@ export function JobEditor({ job, onClose, onSaved }) {
   const [err, setErr] = useState('')
   // the position's offer letter: sent by itself when a candidate enters the Offer stage
   const [offer, setOffer] = useState({ template_id: '', salary: '', signer_id: '' })
+  const [clientTpl, setClientTpl] = useState(null) // the offer letter of the position's client, used when the position has none
   const [offerOpts, setOfferOpts] = useState(null)
   const [team, setTeam] = useState([])
   useEffect(() => {
     api('/careers/offer-options').then(setOfferOpts).catch(() => setOfferOpts({ can_send: false, templates: [] }))
     api('/careers/offer-signers').then(setTeam).catch(() => {})
-    if (job.id) api(`/careers/jobs/${job.id}/offer-setup`).then((o) => setOffer({ template_id: o.template_id || '', salary: o.salary || '', signer_id: o.signer_id || '' })).catch(() => {})
+    if (job.id) api(`/careers/jobs/${job.id}/offer-setup`).then((o) => { setOffer({ template_id: o.template_id || '', salary: o.salary || '', signer_id: o.signer_id || '' }); setClientTpl(o.client_template || null) }).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (status) => {
     setBusy(true); setErr('')
     const body = { ...f, client_id: f.client_id || null, closes_at: f.closes_at || null, status: status || f.status, guest_from_stage_id: f.guest_from_stage_id ? Number(f.guest_from_stage_id) : null }
     try {
       const saved = job.id ? await api.put(`/careers/jobs/${job.id}`, body) : await api.post('/careers/jobs', body)
-      if (offerOpts?.can_send && (job.id || offer.template_id)) await api.put(`/careers/jobs/${saved.id}/offer-setup`, { template_id: offer.template_id || null, salary: offer.salary, signer_id: offer.signer_id || null }, { quiet: true })
+      if (offerOpts?.can_send && (job.id || offer.template_id || offer.salary || offer.signer_id)) await api.put(`/careers/jobs/${saved.id}/offer-setup`, { template_id: offer.template_id || null, salary: offer.salary, signer_id: offer.signer_id || null }, { quiet: true })
       onSaved()
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
@@ -134,13 +135,13 @@ export function JobEditor({ job, onClose, onSaved }) {
               <div className="job-offer-grid">
                 <div className="field" style={{ margin: 0 }}><label>Offer template</label>
                   <select value={offer.template_id} onChange={(e) => setOffer({ ...offer, template_id: e.target.value })}>
-                    <option value="">No automatic offer</option>
+                    <option value="">{clientTpl ? `The client's offer letter: ${clientTpl.title}` : 'No automatic offer'}</option>
                     {offerOpts.templates.map((x) => <option key={x.id} value={x.id} disabled={x.open_signers === 0}>{x.title}{x.open_signers === 0 ? ' (no open signer)' : ''}</option>)}
                   </select>
                 </div>
-                <div className="field" style={{ margin: 0 }}><label>Proposed salary</label><input value={offer.salary} disabled={!offer.template_id} maxLength={120} placeholder="RWF 1,200,000 per month" onChange={(e) => setOffer({ ...offer, salary: e.target.value })} /></div>
+                <div className="field" style={{ margin: 0 }}><label>Proposed salary</label><input value={offer.salary} disabled={!offer.template_id && !clientTpl} maxLength={120} placeholder="RWF 1,200,000 per month" onChange={(e) => setOffer({ ...offer, salary: e.target.value })} /></div>
                 <div className="field" style={{ margin: 0 }}><label>Signs for the company</label>
-                  <select value={offer.signer_id} disabled={!offer.template_id} onChange={(e) => setOffer({ ...offer, signer_id: e.target.value })}>
+                  <select value={offer.signer_id} disabled={!offer.template_id && !clientTpl} onChange={(e) => setOffer({ ...offer, signer_id: e.target.value })}>
                     <option value="">Whoever moves the candidate</option>
                     {team.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
                   </select>

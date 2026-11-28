@@ -2260,3 +2260,11 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .guest-scope input { width: auto; }
 .guest-scope-list { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); max-height: 220px; overflow-y: auto; }
 .guest-modal { width: min(780px, 100vw - 32px); max-height: calc(100vh - 48px); overflow-y: auto; }
+
+/* Client page -> Templates: the client's offer letter and contract */
+.ct-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+.ct-empty { padding: 14px; border: 1px dashed var(--border); border-radius: 12px; font-size: 13.5px; color: var(--text-dim); }
+.ct-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ct-attach { display: flex; gap: 8px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ct-attach select { flex: 1; min-width: 0; padding: 7px 9px; font-size: 13.5px; }
+@media (max-width: 520px) { .ct-grid { grid-template-columns: minmax(0, 1fr); } }
