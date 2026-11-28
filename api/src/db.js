@@ -1264,6 +1264,68 @@ export async function initSchema() {
     )`,
     // An offers row is an offer letter or a contract (sent at the Hired stage)
     "ALTER TABLE offers ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'offer'",
+    // ---- People (HRIS): employees, their employer, organisation structure and documents
+    'ALTER TABLE companies ADD COLUMN people_enabled TINYINT(1) NOT NULL DEFAULT 0',
+    `CREATE TABLE IF NOT EXISTS departments (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, name VARCHAR(120) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_department_company (company_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS branches (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, name VARCHAR(120) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_branch_company (company_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS employees (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      client_id INT NULL,
+      user_id INT NULL,
+      applicant_id INT NULL,
+      employee_no VARCHAR(30) NULL,
+      status VARCHAR(12) NOT NULL DEFAULT 'inactive',
+      first_name VARCHAR(80) NOT NULL,
+      last_name VARCHAR(80) NOT NULL,
+      email VARCHAR(190) NOT NULL,
+      phone VARCHAR(40) NULL,
+      job_title VARCHAR(120) NULL,
+      department_id INT NULL,
+      branch_id INT NULL,
+      supervisor_id INT NULL,
+      joining_date DATE NULL,
+      personal JSON NULL,
+      identification JSON NULL,
+      work JSON NULL,
+      payment JSON NULL,
+      signature MEDIUMTEXT NULL,
+      photo MEDIUMTEXT NULL,
+      invited_at DATETIME NULL,
+      created_by INT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      deleted_at DATETIME NULL,
+      INDEX idx_employee_company (company_id, status),
+      INDEX idx_employee_user (user_id),
+      INDEX idx_employee_email (company_id, email)
+    )`,
+    `CREATE TABLE IF NOT EXISTS employee_folders (
+      id INT AUTO_INCREMENT PRIMARY KEY, employee_id INT NOT NULL, name VARCHAR(80) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_folder_employee (employee_id),
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS employee_files (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      employee_id INT NOT NULL,
+      folder_id INT NULL,
+      name VARCHAR(190) NOT NULL,
+      path VARCHAR(255) NOT NULL,
+      ext VARCHAR(8) NOT NULL,
+      size INT NOT NULL DEFAULT 0,
+      source VARCHAR(20) NOT NULL DEFAULT 'upload',
+      uploaded_by INT NULL,
+      uploaded_by_name VARCHAR(190) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_file_employee (employee_id),
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

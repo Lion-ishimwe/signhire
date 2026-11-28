@@ -13,11 +13,11 @@ export const ASSESSOR_PERMS = [
   'create_exams', 'edit_exams', 'delete_exams', 'manage_guests',
   'view_marks', 'comment_marks', 'view_answers',
   'view_surveys', 'manage_surveys',
-  'view_interviews', 'manage_interviews', 'second_chance_interviews', 'second_chance_exams', 'manage_careers', 'manage_documents',
+  'view_interviews', 'manage_interviews', 'second_chance_interviews', 'second_chance_exams', 'manage_careers', 'manage_documents', 'manage_people',
 ];
 // Surveys and interviews are granted capabilities: an assessor gets them only
 // when the admin switches them on.
-export const ASSESSOR_OFF_BY_DEFAULT = new Set(['view_surveys', 'manage_surveys', 'view_interviews', 'manage_interviews', 'second_chance_interviews', 'second_chance_exams', 'manage_careers', 'manage_documents']);
+export const ASSESSOR_OFF_BY_DEFAULT = new Set(['view_surveys', 'manage_surveys', 'view_interviews', 'manage_interviews', 'second_chance_interviews', 'second_chance_exams', 'manage_careers', 'manage_documents', 'manage_people']);
 export const ASSESSOR_DEFAULTS = Object.fromEntries(ASSESSOR_PERMS.map((k) => [k, !ASSESSOR_OFF_BY_DEFAULT.has(k)]));
 
 // Guest permissions: what an external reviewer may see/do. "comment" lets a
