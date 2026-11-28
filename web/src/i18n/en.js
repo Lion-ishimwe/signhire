@@ -13,6 +13,8 @@ export default {
     login_welcome: 'Welcome back! Please sign in to continue.',
     remember_me: 'Remember me',
     login_rights: '© {y} Signhire',
+    leave: "Leave",
+    my_leave: "My leave",
     ntf_g_leave: "Leave",
     ntf_leave_to_approve: "A leave request waits for my approval",
     ntf_leave_to_approve_d: "When someone asks for leave and it is your turn to approve or decline.",

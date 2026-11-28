@@ -65,6 +65,8 @@ const Employees = lazy(() => import('./pages/people/Employees.jsx'))
 const EmployeeProfile = lazy(() => import('./pages/people/EmployeeProfile.jsx'))
 const PeopleSettings = lazy(() => import('./pages/people/PeopleSettings.jsx'))
 const MyProfile = lazy(() => import('./pages/people/MyProfile.jsx'))
+const Leave = lazy(() => import('./pages/people/Leave.jsx'))
+const MyLeave = lazy(() => import('./pages/people/MyLeave.jsx'))
 const CareersJobs = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersJobs })))
 const CareersTalent = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersTalent })))
 
@@ -156,6 +158,7 @@ export default function App() {
           <Route path="/careers/applicants/:id" element={<CandidateProfile />} />
           <Route path="/people" element={<Employees />} />
           <Route path="/people/settings" element={<PeopleSettings />} />
+          <Route path="/people/leave" element={<Leave />} />
           <Route path="/people/employees/:id" element={<EmployeeProfile />} />
         </Route>
         {/* Interviews: staff, plus guests who sit on an interview panel */}
@@ -169,6 +172,7 @@ export default function App() {
             assessors for platform surveys sent by the superadmin */}
         <Route element={<RequireRole roles={['admin', 'assessor', 'candidate']}><Layout /></RequireRole>}>
           <Route path="/my/profile" element={<MyProfile />} />
+          <Route path="/my/leave" element={<MyLeave />} />
           <Route path="/my/surveys" element={<MySurveys />} />
           <Route path="/my/surveys/:inviteId" element={<TakeSurvey />} />
           <Route path="/my/surveys/:inviteId/view" element={<TakeSurvey view />} />

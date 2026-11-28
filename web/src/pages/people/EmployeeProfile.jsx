@@ -5,6 +5,7 @@ import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 import SignaturePad from '../../components/SignaturePad.jsx'
 import { STATUS, SECTION_NAMES, Avatar, StatusBadge, SectionFields, SectionView, Documents, fullName, tenure, when } from './common.jsx'
+import { BalanceCards, RequestModal } from './leaveCommon.jsx'
 
 // One employee: the header card (contact, supervisor, joining date, signature),
 // and the tabs Profile, Team and Documents. More tabs arrive with Leave and Payroll.
@@ -25,11 +26,14 @@ export default function EmployeeProfile() {
   const [draft, setDraft] = useState({})
   const [signing, setSigning] = useState(false)
   const [statusOpen, setStatusOpen] = useState(false)
+  const [leave, setLeave] = useState(null)
+  const [asking, setAsking] = useState(null)
+  const loadLeave = () => api(`/people/leave/employees/${id}/balances`).then(setLeave).catch(() => setLeave({ balances: [] }))
   const photo = useRef(null)
   const base = `/people/employees/${id}`
   const load = () => api(base).then(setD).catch((e) => setError(e.message))
   const loadDocs = () => api(`${base}/documents`).then(setDocs).catch((e) => setError(e.message))
-  useEffect(() => { setD(null); setDocs(null); load(); loadDocs() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setD(null); setDocs(null); setLeave(null); load(); loadDocs(); loadLeave() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/people/options').then(setOpts).catch(() => {}) }, [])
 
   if (error && !d) return <div className="error-text">{error}</div>
@@ -94,6 +98,7 @@ export default function EmployeeProfile() {
       <div className="tabs">
         <button className={`tab${tab === 'profile' ? ' active' : ''}`} onClick={() => setParams({})}>Profile</button>
         <button className={`tab${tab === 'team' ? ' active' : ''}`} onClick={() => setParams({ tab: 'team' })}>Team{d.team.length ? ` (${d.team.length})` : ''}</button>
+        <button className={`tab${tab === 'leave' ? ' active' : ''}`} onClick={() => setParams({ tab: 'leave' })}>Leave</button>
         <button className={`tab${tab === 'documents' ? ' active' : ''}`} onClick={() => setParams({ tab: 'documents' })}>Documents{docs?.files.length ? ` (${docs.files.length})` : ''}</button>
       </div>
 
@@ -153,6 +158,8 @@ export default function EmployeeProfile() {
           ))}
         </div>
       )}
+      {tab === 'leave' && (leave ? <><div className="small dim" style={{ marginBottom: 10 }}>Balances for {leave.year || new Date().getFullYear()}. "Request" records leave on {e.first_name}'s behalf.</div><BalanceCards balances={leave.balances} onRequest={setAsking} /></> : <div className="dim">Loading…</div>)}
+      {asking && leave && <RequestModal balances={leave.balances} type={asking} forEmployee={{ id: e.id, name: fullName(e) }} onClose={() => setAsking(null)} onDone={loadLeave} />}
       {tab === 'documents' && (docs ? <Documents base={base} data={docs} reload={loadDocs} setError={setError} /> : <div className="dim">Loading…</div>)}
       {signing && <SignaturePad title={`Signature of ${fullName(e)}`} name={fullName(e)} onCancel={() => setSigning(false)} onDone={(png) => { setSigning(false); put({ signature: png }) }} />}
     </div>

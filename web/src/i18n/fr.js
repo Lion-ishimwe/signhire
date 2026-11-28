@@ -13,6 +13,8 @@ export default {
     login_welcome: 'Bon retour ! Connectez-vous pour continuer.',
     remember_me: 'Se souvenir de moi',
     login_rights: '© {y} Signhire',
+    leave: "Congés",
+    my_leave: "Mes congés",
     ntf_g_leave: "Congés",
     ntf_leave_to_approve: "Une demande de congé attend mon approbation",
     ntf_leave_to_approve_d: "Lorsque quelqu’un demande un congé et que c’est à vous d’approuver ou de refuser.",

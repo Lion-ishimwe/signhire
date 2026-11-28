@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
+import LeaveSettings from './LeaveSettings.jsx'
 
 // People settings, kept apart from the organisation's general Settings.
 // Today: the organisation structure. Leave and Payroll settings join it as
@@ -11,11 +12,13 @@ const KINDS = [
   ['departments', 'Departments', 'Finance, Operations, Programmes…', 'Used to filter employees and, later, to route leave approvals.'],
   ['branches', 'Branches', 'Kigali, Musanze, Head office…', 'The places your employees work from.'],
 ]
-const SOON = [['Leave', 'Leave types, carry-over rules, approvers and public holidays.'], ['Payroll', 'PAYE, RSSB, RAMA, MMI and CBHI rules, approval levels, banks and pay components.']]
+const SOON = [['Payroll', 'PAYE, RSSB, RAMA, MMI and CBHI rules, approval levels, banks and pay components.']]
 
 export default function PeopleSettings() {
   const navigate = useNavigate()
   const confirm = useConfirm()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') || 'structure'
   const [opts, setOpts] = useState(null)
   const [error, setError] = useState('')
   const [name, setName] = useState({ departments: '', branches: '' })
@@ -28,8 +31,13 @@ export default function PeopleSettings() {
   return (
     <>
       <div className="page-head"><div><button className="btn ghost sm" onClick={() => navigate('/people')}>← Employees</button><h1 style={{ marginTop: 6 }}>People settings</h1><div className="small dim">How your organisation is structured. These settings are separate from the general Settings.</div></div></div>
+      <div className="tabs">
+        <button className={`tab${tab === 'structure' ? ' active' : ''}`} onClick={() => setParams({})}>Structure</button>
+        <button className={`tab${tab === 'leave' ? ' active' : ''}`} onClick={() => setParams({ tab: 'leave' })}>Leave</button>
+      </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
-      <div className="ct-grid">
+      {tab === 'leave' && <LeaveSettings />}
+      {tab === 'structure' && <div className="ct-grid">
         {KINDS.map(([kind, title, ph, help]) => (
           <div className="card" key={kind}>
             <h2 style={{ marginTop: 0, marginBottom: 2 }}>{title}</h2>
@@ -62,7 +70,7 @@ export default function PeopleSettings() {
         {SOON.map(([title, text]) => (
           <div className="card pp-soon" key={title}><h2 style={{ marginTop: 0, marginBottom: 2 }}>{title} <span className="badge gray">Coming next</span></h2><div className="small dim">{text}</div></div>
         ))}
-      </div>
+      </div>}
     </>
   )
 }
