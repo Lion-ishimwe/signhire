@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { pool } from '../db.js';
 import { requireAuth, requireRole, signToken } from '../auth.js';
 import { audit } from '../audit.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, mailStatus, verifyMail, mailReason, resendMail } from '../mailer.js';
 import { PROVIDER, describe, keyInfo, configured, complete, AIError, billingSettings, saveBillingSettings, monthSpend, DEFAULT_PRICES } from '../ai.js';
 
 const router = Router();
@@ -544,6 +544,28 @@ router.post('/broadcast', async (req, res) => {
   );
   audit(req.user, 'broadcast', `Broadcast "${subject}" to ${n} admin(s)`);
   res.json({ ok: true, sent: n });
+});
+
+// ---- Email: is sending set up, a test, what went out and what did not
+router.get('/mail', async (_req, res) => {
+  const [counts] = await pool.query('SELECT status, COUNT(*) AS n FROM mail_outbox WHERE created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY status');
+  const [recent] = await pool.query(
+    `SELECT m.id, m.to_email, m.subject, m.status, m.error, m.created_at, c.name AS company
+     FROM mail_outbox m LEFT JOIN companies c ON c.id = m.company_id ORDER BY m.id DESC LIMIT 60`);
+  res.json({ ...mailStatus(), week: Object.fromEntries(counts.map((c) => [c.status, c.n])), recent });
+});
+router.post('/mail/test', async (req, res) => {
+  const to = String(req.body?.to || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return res.status(400).json({ error: 'Enter the address to send the test to' });
+  // first sign in to the mail server, so a wrong password is reported as such
+  try { await verifyMail(); } catch (e) { return res.json({ delivered: false, error: mailReason(e) }); }
+  const r = await sendMail({ to, subject: 'Signhire: test email', body: `This is a test email from Signhire.\n\nIf you are reading it, sending works: candidates, employees and signers will receive their emails.\n\nSent from ${mailStatus().from} on ${new Date().toUTCString()}.` });
+  audit(req.user, 'mail_test', `Test email to ${to}: ${r.delivered ? 'sent' : 'failed'}`);
+  res.json({ delivered: !!r.delivered, error: r.error || null });
+});
+router.post('/mail/:id/resend', async (req, res) => {
+  try { res.json(await resendMail(req.params.id)); }
+  catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
 });
 
 router.get('/outbox', async (_req, res) => {

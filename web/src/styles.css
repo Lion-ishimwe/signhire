@@ -2386,3 +2386,18 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .lvs-rule-fields { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .lvs-rule-fields label { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-dim); }
 .lvs-rule-fields input { width: 130px; padding: 7px 9px; }
+
+/* Superadmin -> Email */
+.em-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 16px; }
+.em-state { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; margin-bottom: 10px; }
+.em-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--text-dim); flex-shrink: 0; }
+.em-dot.on { background: var(--success); } .em-dot.off { background: var(--warn); }
+.em-kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 12px; font-size: 14px; }
+.em-kv span { color: var(--text-dim); }
+.em-kv strong { font-weight: 600; overflow-wrap: anywhere; }
+.em-steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 7px; font-size: 14px; }
+.em-steps code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+.em-result { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+.em-result.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); color: var(--success); }
+.em-result.bad { background: color-mix(in srgb, var(--error) 10%, var(--surface)); color: var(--error); }
+@media (max-width: 1000px) { .em-grid { grid-template-columns: minmax(0, 1fr); } }

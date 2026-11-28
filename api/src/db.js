@@ -1377,6 +1377,8 @@ export async function initSchema() {
     'ALTER TABLE leave_entries ADD COLUMN carry_key VARCHAR(60) NULL',
     'ALTER TABLE leave_entries ADD UNIQUE KEY uq_leave_carry (carry_key)',
     'ALTER TABLE employees ADD COLUMN access_closed TINYINT(1) NOT NULL DEFAULT 0',
+    // Why an email could not be sent (shown to the superadmin under Email)
+    'ALTER TABLE mail_outbox ADD COLUMN error VARCHAR(300) NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

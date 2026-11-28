@@ -11,8 +11,9 @@ import Rescue from './super/Rescue.jsx'
 import Audit from './super/Audit.jsx'
 import Broadcast from './super/Broadcast.jsx'
 import Superadmins from './super/Superadmins.jsx'
+import Email from './super/Email.jsx'
 
-const TABS = ['Overview', 'Companies', 'Users', 'AI billing', 'Talent Insights', 'Surveys', 'Deleted', 'Rescue', 'Audit', 'Broadcast', 'Superadmins']
+const TABS = ['Overview', 'Companies', 'Users', 'AI billing', 'Talent Insights', 'Surveys', 'Deleted', 'Rescue', 'Audit', 'Broadcast', 'Email', 'Superadmins']
 
 export default function SuperAdmin() {
   const [params] = useSearchParams()
@@ -45,6 +46,7 @@ export default function SuperAdmin() {
       {tab === 'Rescue' && <Rescue flash={flash} setError={setError} />}
       {tab === 'Audit' && <Audit />}
       {tab === 'Broadcast' && <Broadcast flash={flash} setError={setError} />}
+      {tab === 'Email' && <Email flash={flash} setError={setError} />}
       {tab === 'Superadmins' && <Superadmins flash={flash} setError={setError} />}
     </>
   )

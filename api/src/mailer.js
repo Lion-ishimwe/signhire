@@ -19,6 +19,28 @@ if (process.env.SMTP_HOST) {
   });
 }
 
+const FROM = () => process.env.SMTP_FROM || 'no-reply@signhire.local';
+// What the superadmin sees under Email: is sending set up, and with which account (never the password)
+export const mailStatus = () => ({
+  configured: !!transport, host: process.env.SMTP_HOST || null, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true',
+  user: process.env.SMTP_USER || null, has_password: !!process.env.SMTP_PASS, from: FROM(), app_url: APP_URL,
+});
+// Sign in to the mail server without sending anything: resolves, or throws with the server's reason
+export async function verifyMail() {
+  if (!transport) throw new Error('Email sending is not set up on this server (SMTP_HOST is empty)');
+  await transport.verify();
+}
+// A reason a person can act on, from what the mail server answered
+export function mailReason(e) {
+  const m = String(e?.message || e || '');
+  if (/Username and Password not accepted|BadCredentials|535/i.test(m)) return 'The mail server refused the sign-in. For Gmail, use an App password (not the normal password) and check the address.';
+  if (/Application-specific password required|534/i.test(m)) return 'This Gmail account needs an App password: turn on 2-Step Verification, then create one.';
+  if (/ENOTFOUND|EAI_AGAIN/i.test(m)) return 'The mail server could not be found. Check SMTP_HOST and the internet connection.';
+  if (/ETIMEDOUT|ECONNREFUSED|ECONNRESET|Greeting never received/i.test(m)) return 'The mail server did not answer. Check SMTP_PORT and SMTP_SECURE (465 with true, or 587 with false), and that the network allows it.';
+  if (/Daily user sending (quota|limit)|550 5\.4\.5/i.test(m)) return 'The daily sending limit of this mail account was reached. It resets within 24 hours.';
+  return m.slice(0, 280) || 'The email could not be sent';
+}
+
 // attachments: nodemailer attachment objects ({ filename, path, contentType }); only sent, never stored
 export async function sendMail({ companyId = null, to, subject, body, attachments = [] }) {
   const [r] = await pool.query(
@@ -28,15 +50,32 @@ export async function sendMail({ companyId = null, to, subject, body, attachment
   if (!transport) return { id: r.insertId, delivered: false };
   try {
     await transport.sendMail({
-      from: process.env.SMTP_FROM || 'no-reply@signhire.local',
+      from: FROM(),
       to, subject, text: body,
       ...(attachments.length ? { attachments } : {}),
     });
-    await pool.query("UPDATE mail_outbox SET status = 'sent' WHERE id = ?", [r.insertId]);
+    await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [r.insertId]);
     return { id: r.insertId, delivered: true };
   } catch (e) {
-    await pool.query("UPDATE mail_outbox SET status = 'failed' WHERE id = ?", [r.insertId]);
+    await pool.query("UPDATE mail_outbox SET status = 'failed', error = ? WHERE id = ?", [mailReason(e), r.insertId]);
     console.error('Mail send failed:', e.message);
-    return { id: r.insertId, delivered: false };
+    return { id: r.insertId, delivered: false, error: mailReason(e) };
+  }
+}
+
+// Send again an email that was only stored (sending was not set up yet) or that failed.
+// Attachments are not kept, so a resent email goes without them.
+export async function resendMail(id) {
+  const [[m]] = await pool.query('SELECT id, company_id, to_email, subject, body, status FROM mail_outbox WHERE id = ?', [id]);
+  if (!m) throw Object.assign(new Error('Email not found'), { status: 404 });
+  if (m.status === 'sent') throw Object.assign(new Error('This email was already sent'), { status: 409 });
+  if (!transport) throw Object.assign(new Error('Email sending is not set up on this server'), { status: 409 });
+  try {
+    await transport.sendMail({ from: FROM(), to: m.to_email, subject: m.subject, text: m.body });
+    await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [m.id]);
+    return { delivered: true };
+  } catch (e) {
+    await pool.query("UPDATE mail_outbox SET status = 'failed', error = ? WHERE id = ?", [mailReason(e), m.id]);
+    return { delivered: false, error: mailReason(e) };
   }
 }
