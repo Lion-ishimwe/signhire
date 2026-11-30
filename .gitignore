@@ -26,3 +26,6 @@ web/public/sqljs/
 
 # CVs and attachments from the careers pages (local runs without UPLOAD_DIR)
 api/uploads/
+
+# Private server records (may hold passwords) — never commit
+*.private.md

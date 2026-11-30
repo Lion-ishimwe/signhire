@@ -34,6 +34,7 @@ import leaveRoutes from './routes/leaveRoutes.js';
 import leaveActionRoutes from './routes/leaveActionRoutes.js';
 import { sendLeaveReminders } from './people/leaveReminders.js';
 import publicRoutes from './routes/publicRoutes.js';
+import seoRoutes from './routes/seoRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
 import signRoutes from './routes/signRoutes.js';
 
@@ -60,6 +61,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'signhire-ap
 // The Candidate Guide (PDF): public, linked from the account email and the Help page
 app.get('/api/help/candidate-guide.pdf', sendGuide);
 app.use('/api/public', publicRoutes);
+// robots.txt, the sitemap, the AI summary and the public pages with their text (for search engines and AI assistants)
+app.use('/', seoRoutes);
 app.use('/api/sign', signRoutes); // signing by private link, with or without an account
 app.use('/api/documents', documentRoutes);
 app.use('/api/auth', authRoutes);
