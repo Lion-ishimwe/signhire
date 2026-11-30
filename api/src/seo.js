@@ -10,7 +10,7 @@ import { pool } from './db.js';
 import { APP_URL } from './mailer.js';
 
 export const SITE = APP_URL;
-const PHONE = '+250 785 576 541';
+const EMAIL = 'signhirecompany@gmail.com';
 const NAME = 'Signhire';
 const TAGLINE = 'Online assessments, interviews and hiring in one platform';
 const DESCRIPTION = 'Signhire brings proctored online exams, recorded and live interviews, psychometric assessments, careers pages, a hiring pipeline, offer letters with e-signature and HR tools into one secure platform, so organisations can compare candidates fairly and decide with evidence.';
@@ -98,14 +98,14 @@ const FAQ = [
   ['What do candidates need?', 'A computer, a camera and a web browser. There is nothing to install.'],
   ['How does Signhire keep exams fair?', 'Exams are monitored through the camera and screen sharing. Every integrity event is recorded with the time and a snapshot, and candidates can appeal a result.'],
   ['Which languages does Signhire support?', 'English and French.'],
-  ['How do I get Signhire for my organisation?', `Contact the Signhire team through the form on ${SITE} or by phone on ${PHONE}.`],
+  ['How do I get Signhire for my organisation?', `Contact the Signhire team through the form on ${SITE} or by email at ${EMAIL}.`],
 ];
 const list = (rows, tag = 'h3') => rows.map(([a, b]) => `<${tag}>${esc(a)}</${tag}>\n<p>${esc(b)}</p>`).join('\n');
 
 export function landingPage() {
   const body = `<h1>${NAME}: hire with confidence, assess with integrity</h1>
 <p>${esc(DESCRIPTION)}</p>
-<p><a href="${SITE}/login">Sign in</a> · <a href="${SITE}/#contact">Contact us</a> · Phone: ${PHONE}</p>
+<p><a href="${SITE}/login">Sign in</a> · <a href="${SITE}/#contact">Contact us</a> · Email: <a href="mailto:${EMAIL}">${EMAIL}</a></p>
 <h2>Everything you need to assess and hire</h2>
 ${list(FEATURES)}
 <h2>From invitation to decision in four steps</h2>
@@ -114,7 +114,7 @@ ${list(FEATURES)}
 ${list(TRUST)}
 <h2>Questions and answers</h2>
 ${list(FAQ)}`;
-  const org = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: NAME, url: SITE, logo: `${SITE}/apple-touch-icon.png`, description: DESCRIPTION, contactPoint: { '@type': 'ContactPoint', telephone: PHONE, contactType: 'sales', availableLanguage: ['English', 'French'] } };
+  const org = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: NAME, url: SITE, logo: `${SITE}/apple-touch-icon.png`, description: DESCRIPTION, email: EMAIL, contactPoint: { '@type': 'ContactPoint', email: EMAIL, contactType: 'sales', availableLanguage: ['English', 'French'] } };
   return page({
     title: `${NAME} | ${TAGLINE}`, description: DESCRIPTION.slice(0, 300), url: `${SITE}/`, body,
     data: [
@@ -280,7 +280,7 @@ ${boards.length ? `\n## Careers pages published on ${NAME}\n\n${boards.map((p) =
 ## Contact
 
 - Website: ${SITE}
-- Phone: ${PHONE}
+- Email: ${EMAIL}
 - Contact form: ${SITE}/#contact
 `;
 }

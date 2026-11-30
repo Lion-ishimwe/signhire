@@ -20,8 +20,9 @@ const FEATURES = [
 const STEPS = ['setup', 'invite', 'assess', 'decide']
 const TRUST = ['proctor', 'evidence', 'roles', 'languages']
 // The number people can call; shown in the contact section and the footer
-const PHONE = '+250 785 576 541'
-const PHONE_HREF = `tel:${PHONE.replace(/\s+/g, '')}`
+// The public contact address of Signhire (shown on the start page)
+const EMAIL = 'signhirecompany@gmail.com'
+const EMAIL_HREF = `mailto:${EMAIL}`
 
 // A drawing of the product (not a screenshot): the three things an admin sees first
 function Preview() {
@@ -224,9 +225,9 @@ export default function Landing() {
               <span className="lp-eyebrow">{t('land_nav_contact')}</span>
               <h2>{t('land_contact_title')}</h2>
               <p>{t('land_contact_sub')}</p>
-              <a className="lp-phone" href={PHONE_HREF}>
-                <span><Icon name="phone" size={18} /></span>
-                <span><small>{t('land_call_us')}</small><strong>{PHONE}</strong></span>
+              <a className="lp-phone" href={EMAIL_HREF}>
+                <span><Icon name="mail" size={18} /></span>
+                <span><small>{t('land_email_us')}</small><strong>{EMAIL}</strong></span>
               </a>
               <div className="lp-contact-note">
                 <Icon name="lock" size={15} />
@@ -242,7 +243,7 @@ export default function Landing() {
         <div className="lp-wrap lp-foot-in">
           <Logo />
           <span>{t('login_rights').replace('{y}', new Date().getFullYear())}</span>
-          <a href={PHONE_HREF}>{PHONE}</a>
+          <a href={EMAIL_HREF}>{EMAIL}</a>
           <Link to="/login">{t('sign_in')}</Link>
         </div>
       </footer>

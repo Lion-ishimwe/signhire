@@ -1779,7 +1779,7 @@ h1 .ico, h2 .ico, h3 .ico { vertical-align: -0.12em; margin-right: 6px; }
 .lp-phone:hover { border-color: #BFD3FF; box-shadow: 0 10px 26px rgba(6, 4, 46, 0.07); }
 .lp-phone > span:first-child { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(0, 85, 255, 0.08); color: var(--brand-blue); }
 .lp-phone small { display: block; font-size: 12px; font-weight: 700; color: #5C6584; letter-spacing: 0.02em; }
-.lp-phone strong { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.lp-phone strong { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .lp-contact-note { margin-top: 18px; }
 
 /* Sign-in page: logo and form centred on a soft brand background (no side panel) */

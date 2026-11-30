@@ -317,7 +317,7 @@ export default {
     dash_g_other: "Other",
     dash_g_unspecified: "Undisclosed",
     dash_age_unknown: "Age not given: {n}",
-    land_call_us: "Call us",
+    land_email_us: "Email us",
     land_nav_features: "Features",
     land_nav_how: "How it works",
     land_nav_trust: "Integrity",
