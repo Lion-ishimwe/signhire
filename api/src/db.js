@@ -1433,6 +1433,8 @@ export async function initSchema() {
     "ALTER TABLE companies ADD COLUMN documents_scope VARCHAR(16) NOT NULL DEFAULT 'full'",
     // The platform owner who sent a document while working in an organisation in support mode
     'ALTER TABLE sign_documents ADD COLUMN sent_by_support INT NULL',
+    // The language of emails to people who have no account in the organisation (outside signers, new applicants)
+    "ALTER TABLE companies ADD COLUMN language VARCHAR(2) NOT NULL DEFAULT 'en'",
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

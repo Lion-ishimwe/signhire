@@ -16,6 +16,20 @@ We look forward to hearing from you.
 
 {organization}`;
 
+// The same invitation in French, sent to people who read French when the organisation kept the standard wording
+export const DEFAULT_EMAIL_SUBJECT_FR = 'Invitation à un entretien de {organization}';
+export const DEFAULT_EMAIL_BODY_FR = `Bonjour {name},
+
+{organization} vous invite à passer un court entretien : « {interview} ».
+
+{how_line}{closing_line}
+
+Connectez-vous et il s'ouvrira sur votre tableau de bord : {link}
+
+Dans l'attente de votre participation.
+
+{organization}`;
+
 export const DEFAULT_THANKS = 'Thank you for completing the interview. The team will review your answers and be in touch.';
 
 // Each template: a competency rubric and a few questions mapped to a competency.

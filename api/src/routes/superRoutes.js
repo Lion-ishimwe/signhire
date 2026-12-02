@@ -5,7 +5,7 @@ import { pool } from '../db.js';
 import { PLANS, planOf, applyPlan } from '../plans.js';
 import { requireAuth, requireRole, signToken } from '../auth.js';
 import { audit } from '../audit.js';
-import { sendMail, APP_URL, mailStatus, verifyMail, mailReason, resendMail } from '../mailer.js';
+import { sendMail, APP_URL, mailStatus, verifyMail, mailReason, resendMail, L } from '../mailer.js';
 import { PROVIDER, describe, keyInfo, configured, complete, AIError, billingSettings, saveBillingSettings, monthSpend, DEFAULT_PRICES } from '../ai.js';
 
 const router = Router();
@@ -146,8 +146,9 @@ router.post('/companies', async (req, res) => {
   }
   await sendMail({
     companyId: c.insertId, to: admin_email,
-    subject: `Signhire - ${name} workspace created`,
-    body: `Hello ${admin_name},\n\nYour organization "${name}" has been created on Signhire.\n\nLogin: ${LOGIN_URL}/login\nEmail: ${admin_email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.`,
+    subject: L(`Signhire - ${name} workspace created`, `Signhire - espace de travail ${name} créé`),
+    body: L(`Hello ${admin_name},\n\nYour organization "${name}" has been created on Signhire.\n\nLogin: ${LOGIN_URL}/login\nEmail: ${admin_email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.`,
+      `Bonjour ${admin_name},\n\nVotre organisation « ${name} » a été créée sur Signhire.\n\nConnexion : ${LOGIN_URL}/login\nE-mail : ${admin_email}\nMot de passe temporaire : ${password}\n\nVous devrez changer ce mot de passe lors de votre première connexion.`),
   });
   audit(req.user, 'company_created', `Created company "${name}" (admin ${admin_email}, ${mode === 'own' ? 'hires for itself' : 'recruits for clients'})`);
   res.status(201).json({ id: c.insertId, temp_password: password });
@@ -338,8 +339,9 @@ router.post('/companies/:id/admins', async (req, res) => {
   }
   await sendMail({
     companyId: c.id, to: email,
-    subject: `Signhire - admin access to ${c.name}`,
-    body: `Hello ${name},\n\nYou have been granted admin access to "${c.name}".\n\nLogin: ${LOGIN_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change it on first login.`,
+    subject: L(`Signhire - admin access to ${c.name}`, `Signhire - accès administrateur à ${c.name}`),
+    body: L(`Hello ${name},\n\nYou have been granted admin access to "${c.name}".\n\nLogin: ${LOGIN_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change it on first login.`,
+      `Bonjour ${name},\n\nVous avez reçu un accès administrateur à « ${c.name} ».\n\nConnexion : ${LOGIN_URL}/login\nE-mail : ${email}\nMot de passe temporaire : ${password}\n\nVous devrez le changer lors de votre première connexion.`),
   });
   audit(req.user, 'admin_added', `Added admin ${email} to "${c.name}"`);
   res.status(201).json({ ok: true, temp_password: password });
@@ -589,7 +591,7 @@ router.post('/mail/test', async (req, res) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return res.status(400).json({ error: 'Enter the address to send the test to' });
   // first sign in to the mail server, so a wrong password is reported as such
   try { await verifyMail(); } catch (e) { return res.json({ delivered: false, error: mailReason(e) }); }
-  const r = await sendMail({ to, subject: 'Signhire: test email', body: `This is a test email from Signhire.\n\nIf you are reading it, sending works: candidates, employees and signers will receive their emails.\n\nSent from ${mailStatus().from} on ${new Date().toUTCString()}.` });
+  const r = await sendMail({ to, subject: L('Signhire: test email', 'Signhire : e-mail de test'), body: L(`This is a test email from Signhire.\n\nIf you are reading it, sending works: candidates, employees and signers will receive their emails.\n\nSent from ${mailStatus().from} on ${new Date().toUTCString()}.`, `Ceci est un e-mail de test de Signhire.\n\nSi vous le lisez, l'envoi fonctionne : les candidats, les employés et les signataires recevront leurs e-mails.\n\nEnvoyé depuis ${mailStatus().from} le ${new Date().toUTCString()}.`) });
   audit(req.user, 'mail_test', `Test email to ${to}: ${r.delivered ? 'sent' : 'failed'}`);
   res.json({ delivered: !!r.delivered, error: r.error || null });
 });

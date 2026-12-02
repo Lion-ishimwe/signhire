@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { notifyUser } from '../notify.js';
-import { APP_URL } from '../mailer.js';
+import { APP_URL, L, niceDate } from '../mailer.js';
 import { fail, today, parseChain, resetCarried } from './leave.js';
 
 export const REQ = `SELECT r.id, r.company_id, r.employee_id, r.type_id, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, r.half_day, r.days, r.backup_id, r.reason,
@@ -55,16 +55,18 @@ export async function notifyApprovers(r, approvers, already = null) {
     if (!c.user_id) continue; // not invited yet: they have no way in, HR decides
     const link = await actionLink(r.id, c.employee_id);
     await notifyUser(c.user_id, 'leave_to_approve', {
-      subject: `${r.employee} asked for ${r.type}`,
-      body: `${days} day${days === 1 ? '' : 's'}, from ${r.start_date} to ${r.end_date}.${already ? ` Already approved by ${already}.` : ''} Open My leave to approve or decline.`,
-      emailBody: `Hello ${c.name},\n\n${r.employee} asked for ${r.type}: ${days} day${days === 1 ? '' : 's'}, from ${nice(r.start_date)} to ${nice(r.end_date)}.${r.reason ? `\n\nTheir note: ${r.reason}` : ''}${r.backup ? `\n\nCovered by: ${r.backup}` : ''}${already ? `\n\nAlready approved by ${already}.` : ''}\n\nIt is your turn to decide.`,
+      subject: L(`${r.employee} asked for ${r.type}`, `${r.employee} a demandé un congé : ${r.type}`),
+      body: L(`${days} day${days === 1 ? '' : 's'}, from ${r.start_date} to ${r.end_date}.${already ? ` Already approved by ${already}.` : ''} Open My leave to approve or decline.`,
+        `${days} jour${days === 1 ? '' : 's'}, du ${r.start_date} au ${r.end_date}.${already ? ` Déjà approuvée par ${already}.` : ''} Ouvrez Mes congés pour approuver ou refuser.`),
+      emailBody: L(`Hello ${c.name},\n\n${r.employee} asked for ${r.type}: ${days} day${days === 1 ? '' : 's'}, from ${nice(r.start_date)} to ${nice(r.end_date)}.${r.reason ? `\n\nTheir note: ${r.reason}` : ''}${r.backup ? `\n\nCovered by: ${r.backup}` : ''}${already ? `\n\nAlready approved by ${already}.` : ''}\n\nIt is your turn to decide.`,
+        `Bonjour ${c.name},\n\n${r.employee} a demandé un congé (${r.type}) : ${days} jour${days === 1 ? '' : 's'}, du ${niceDate(r.start_date, 'fr')} au ${niceDate(r.end_date, 'fr')}.${r.reason ? `\n\nSa note : ${r.reason}` : ''}${r.backup ? `\n\nRemplacement assuré par : ${r.backup}` : ''}${already ? `\n\nDéjà approuvée par ${already}.` : ''}\n\nC'est à vous de décider.`),
       link: '/my/leave', companyId: r.company_id,
-      buttons: [{ label: 'Approve', url: `${link}?do=approve`, kind: 'approve' }, { label: 'Decline', url: `${link}?do=decline`, kind: 'decline' }, { label: 'View details', url: `${link}?do=view`, kind: 'plain' }],
+      buttons: [{ label: L('Approve', 'Approuver'), url: `${link}?do=approve`, kind: 'approve' }, { label: L('Decline', 'Refuser'), url: `${link}?do=decline`, kind: 'decline' }, { label: L('View details', 'Voir la demande'), url: `${link}?do=view`, kind: 'plain' }],
     }).catch((e) => console.error('leave notification failed:', e.message));
   }
 }
 const tellRequester = (r, subject, body) => (r.employee_user_id
-  ? notifyUser(r.employee_user_id, 'leave_decided', { subject, body, link: '/my/leave', companyId: r.company_id, buttons: [{ label: 'View my leave', url: `${APP_URL}/my/leave`, kind: 'primary' }] }).catch(() => {})
+  ? notifyUser(r.employee_user_id, 'leave_decided', { subject, body, link: '/my/leave', companyId: r.company_id, buttons: [{ label: L('View my leave', 'Voir mes congés'), url: `${APP_URL}/my/leave`, kind: 'primary' }] }).catch(() => {})
   : null);
 
 // Approve or decline. viewer: { hr, employeeId }; who: the name written on the decision; user: for the audit log.
@@ -82,7 +84,8 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
     for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
     const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, status = 'declined', decided_by_name = ?, decided_at = NOW(), decline_reason = ? WHERE id = ? AND status = 'pending'", [JSON.stringify(chain), who, why || null, r.id]);
     if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
-    await tellRequester(r, `Your ${r.type} was declined`, `${r.start_date} to ${r.end_date}. Declined by ${who}.${why ? ` Reason: ${why}` : ''}`);
+    await tellRequester(r, L(`Your ${r.type} was declined`, `Votre demande de congé (${r.type}) a été refusée`),
+      L(`${r.start_date} to ${r.end_date}. Declined by ${who}.${why ? ` Reason: ${why}` : ''}`, `Du ${r.start_date} au ${r.end_date}. Refusée par ${who}.${why ? ` Motif : ${why}` : ''}`));
     if (user) audit(user, 'leave_declined', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) declined`);
     return shape(await requestById(r.id), viewer);
   }
@@ -103,7 +106,8 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
   if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
   if (done) {
     await resetCarried(r.company_id, r.employee_id, Number(r.start_date.slice(0, 4)));
-    await tellRequester(r, `Your ${r.type} was approved`, `${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Approved by ${who}.`);
+    await tellRequester(r, L(`Your ${r.type} was approved`, `Votre demande de congé (${r.type}) a été approuvée`),
+      L(`${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Approved by ${who}.`, `${Number(r.days)} jour(s), du ${r.start_date} au ${r.end_date}. Approuvée par ${who}.`));
   } else {
     await notifyApprovers(r, chain.filter((x) => x.order === next), who);
   }

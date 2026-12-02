@@ -3,7 +3,7 @@
 // is kept in a history with who, when and a note (a drop reason when rejected).
 import { pool } from '../db.js';
 import { ensureCandidateAccount } from './candidates.js';
-import { sendMail } from '../mailer.js';
+import { sendMail, L } from '../mailer.js';
 
 export const DEFAULT_STAGES = [
   { name: 'New', kind: 'open' }, { name: 'Screening', kind: 'open' }, { name: 'Shortlisted', kind: 'open' },
@@ -107,7 +107,15 @@ export async function notifyStageChange(applicant, stage) {
     : stage.kind === 'rejected'
       ? ['an update on your application', `Thank you for your interest in ${job} and for the time you gave to your application. After careful consideration, we will not be taking it further this time. We wish you every success.`]
       : ['your application has moved forward', `Your application for ${job} has moved to a new step: ${stage.name}. We will contact you if anything is needed from you.`];
-  await sendMail({ companyId: applicant.company_id, to: applicant.email, subject: `${org}: ${text[0]}`, body: `Hello ${applicant.name},\n\n${text[1]}\n\n${org}` });
+  const jobFr = applicant.job_title ? `le poste « ${applicant.job_title} »` : 'le poste auquel vous avez postulé';
+  const textFr = stage.kind === 'hired'
+    ? ['bonne nouvelle concernant votre candidature', `Nous avons le plaisir de vous annoncer que vous avez été retenu(e) pour ${jobFr}. Nous vous contacterons prochainement au sujet des prochaines étapes.`]
+    : stage.kind === 'rejected'
+      ? ['des nouvelles de votre candidature', `Nous vous remercions de votre intérêt pour ${jobFr} et du temps que vous avez consacré à votre candidature. Après un examen attentif, nous ne donnerons pas suite à celle-ci cette fois. Nous vous souhaitons beaucoup de succès.`]
+      : ['votre candidature a avancé', `Votre candidature pour ${jobFr} est passée à une nouvelle étape : ${stage.name}. Nous vous contacterons si nous avons besoin de quoi que ce soit de votre part.`];
+  await sendMail({ companyId: applicant.company_id, to: applicant.email,
+    subject: L(`${org}: ${text[0]}`, `${org} : ${textFr[0]}`),
+    body: L(`Hello ${applicant.name},\n\n${text[1]}\n\n${org}`, `Bonjour ${applicant.name},\n\n${textFr[1]}\n\n${org}`) });
   return true;
 }
 

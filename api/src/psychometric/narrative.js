@@ -1,6 +1,6 @@
 // Talent Insights AI narrative and the notifications sent after a submission.
 import { pool } from '../db.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { complete } from '../ai.js';
 import { noDash, NO_DASH_RULE } from '../routes/aiRoutes.js';
 import { band } from './scoring.js';
@@ -66,23 +66,25 @@ export async function notifySubmission(inviteId) {
   );
   if (!v) return;
   const [admins] = await pool.query(
-    "SELECT id, email FROM users WHERE company_id = ? AND role = 'admin' AND is_active = 1 AND deleted_at IS NULL", [v.company_id]
+    "SELECT id, email, language FROM users WHERE company_id = ? AND role = 'admin' AND is_active = 1 AND deleted_at IS NULL", [v.company_id]
   );
   const [[inviter]] = v.invited_by
-    ? await pool.query('SELECT id, email FROM users WHERE id = ? AND deleted_at IS NULL', [v.invited_by]) : [[null]];
+    ? await pool.query('SELECT id, email, language FROM users WHERE id = ? AND deleted_at IS NULL', [v.invited_by]) : [[null]];
   const targets = new Map(admins.map((a) => [a.id, a]));
   if (inviter) targets.set(inviter.id, inviter);
   const who = v.candidate_name || v.candidate_email;
   const subject = `Assessment submitted: ${who}`;
   const body = `${who} has completed "${v.title}". The report is ready to view.`;
+  const subjectFr = `Évaluation soumise : ${who}`;
+  const bodyFr = `${who} a terminé « ${v.title} ». Le rapport est prêt à être consulté.`;
   const link = `/psychometric/report/${v.id}`;
   for (const u of targets.values()) {
-    await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [u.id, subject, body, link]);
+    await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [u.id, u.language === 'fr' ? subjectFr : subject, u.language === 'fr' ? bodyFr : body, link]);
   }
   if (inviter) {
     await sendMail({
-      companyId: v.company_id, to: inviter.email, subject,
-      body: `${body}\n\nOpen the report: ${APP_URL}${link}`,
+      companyId: v.company_id, to: inviter.email, subject: L(subject, subjectFr),
+      body: L(`${body}\n\nOpen the report: ${APP_URL}${link}`, `${bodyFr}\n\nOuvrir le rapport : ${APP_URL}${link}`),
     });
   }
 }

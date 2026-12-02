@@ -9,7 +9,7 @@
 //     to someone without an account) never pass through here: they are always sent.
 import { pool } from './db.js';
 import { normalizePerms } from './auth.js';
-import { sendMail, APP_URL } from './mailer.js';
+import { sendMail, APP_URL, L, pick, LANGS } from './mailer.js';
 
 const STAFF = ['admin', 'assessor'];
 // key, group, who can receive it, the module it belongs to, and the defaults
@@ -92,17 +92,20 @@ export async function savePrefs(userId, body) {
 // link is a path inside the app ("/documents/12").
 export async function notifyUser(userId, key, { subject, body = '', link = null, emailSubject, emailBody, companyId = null, attachments = [], buttons = [] }) {
   if (!userId) return { app: false, email: false };
-  const [[u]] = await pool.query('SELECT id, name, email, role, company_id, notify_prefs FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1', [userId]);
+  const [[u]] = await pool.query('SELECT id, name, email, role, company_id, notify_prefs, language FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1', [userId]);
   if (!u) return { app: false, email: false };
+  // every text may be L(english, french): this person reads it in their own language
+  const lang = LANGS.includes(u.language) ? u.language : 'en';
+  subject = pick(subject, lang); body = pick(body, lang); emailSubject = pick(emailSubject, lang); emailBody = pick(emailBody, lang);
   const w = wants(u, key);
   if (w.app) {
     await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [u.id, String(subject).slice(0, 255), String(body || ''), link ? String(link).slice(0, 255) : null]);
   }
   if (w.email && u.email) {
     // with buttons the address is on the button; without, it is written out
-    const text = emailBody || `Hello ${u.name || ''},\n\n${body || subject}${link && !buttons.length ? `\n\n${APP_URL}${link}` : ''}`;
-    await sendMail({ companyId: companyId ?? u.company_id, to: u.email, subject: emailSubject || subject, body: text, attachments,
-      buttons: buttons.length ? buttons : link ? [{ label: 'Open in Signhire', url: `${APP_URL}${link}`, kind: 'primary' }] : [] });
+    const text = emailBody || `${lang === 'fr' ? 'Bonjour' : 'Hello'} ${u.name || ''},\n\n${body || subject}${link && !buttons.length ? `\n\n${APP_URL}${link}` : ''}`;
+    await sendMail({ companyId: companyId ?? u.company_id, to: u.email, subject: emailSubject || subject, body: text, attachments, lang,
+      buttons: buttons.length ? buttons : link ? [{ label: L('Open in Signhire', 'Ouvrir dans Signhire'), url: `${APP_URL}${link}`, kind: 'primary' }] : [] });
   }
   return w;
 }
@@ -137,10 +140,12 @@ export async function notifyAttempt(attemptId, key) {
     `SELECT t.id, e.id AS exam_id, e.code, e.title, e.company_id, u.name AS candidate
      FROM attempts t JOIN exams e ON e.id = t.exam_id JOIN users u ON u.id = t.candidate_id WHERE t.id = ?`, [attemptId]);
   if (!a) return;
-  const subject = key === 'exam_ended' ? `Exam ended by a rule: ${a.candidate}, ${a.code}` : `Submission to mark: ${a.candidate}, ${a.code}`;
+  const subject = key === 'exam_ended'
+    ? L(`Exam ended by a rule: ${a.candidate}, ${a.code}`, `Examen interrompu par une règle : ${a.candidate}, ${a.code}`)
+    : L(`Submission to mark: ${a.candidate}, ${a.code}`, `Copie à corriger : ${a.candidate}, ${a.code}`);
   const body = key === 'exam_ended'
-    ? `The exam of ${a.candidate} for ${a.code} (${a.title}) was ended by an integrity rule.`
-    : `${a.candidate} submitted ${a.code} (${a.title}). It has written answers to mark.`;
+    ? L(`The exam of ${a.candidate} for ${a.code} (${a.title}) was ended by an integrity rule.`, `L'examen de ${a.candidate} pour ${a.code} (${a.title}) a été interrompu par une règle d'intégrité.`)
+    : L(`${a.candidate} submitted ${a.code} (${a.title}). It has written answers to mark.`, `${a.candidate} a soumis ${a.code} (${a.title}). Il contient des réponses rédigées à corriger.`);
   await notifyStaff(a.company_id, key, { subject, body, link: `/monitor/marking/${a.id}` }, { examId: a.exam_id });
 }
 
@@ -151,6 +156,6 @@ export async function notifyInterviewDone(inviteId) {
      FROM interview_invites v JOIN interviews i ON i.id = v.interview_id JOIN users u ON u.id = v.user_id WHERE v.id = ?`, [inviteId]);
   if (!v || !v.company_id) return;
   await notifyStaff(v.company_id, 'interview_completed',
-    { subject: `Interview completed: ${v.candidate}`, body: `${v.candidate} completed the interview "${v.title}". It is ready to review.`, link: `/interviews/${v.interview_id}` },
+    { subject: L(`Interview completed: ${v.candidate}`, `Entretien terminé : ${v.candidate}`), body: L(`${v.candidate} completed the interview "${v.title}". It is ready to review.`, `${v.candidate} a terminé l'entretien « ${v.title} ». Il est prêt à être examiné.`), link: `/interviews/${v.interview_id}` },
     { perm: ['view_interviews', 'manage_interviews'] });
 }

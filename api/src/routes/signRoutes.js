@@ -11,7 +11,7 @@ import jwt from 'jsonwebtoken';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { uploadPath } from '../uploads.js';
 import { advance, logEvent, clientIp, publicSigner, safeName } from '../documents/core.js';
 import { notifyUser } from '../notify.js';
@@ -117,8 +117,9 @@ router.post('/:token/code', limiter, async (req, res) => {
     for (const p of people) {
       await sendMail({
         companyId: doc.company_id, to: p.email,
-        subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
-        body: `Hello ${p.name || ''},\n\n${s.name} (${s.email}) has opened "${doc.title}" and needs this code before they can read and sign it:\n\n${code}\n\nGive it to them yourself, by phone or in person, once you are sure it is really them. It is valid for ${minutes} minutes.\n\nIf you were not expecting ${s.name} to sign now, do not share the code.\n`,
+        subject: L(`${code} is the code for ${s.name} to sign "${doc.title}"`, `${code} est le code permettant à ${s.name} de signer « ${doc.title} »`),
+        body: L(`Hello ${p.name || ''},\n\n${s.name} (${s.email}) has opened "${doc.title}" and needs this code before they can read and sign it:\n\n${code}\n\nGive it to them yourself, by phone or in person, once you are sure it is really them. It is valid for ${minutes} minutes.\n\nIf you were not expecting ${s.name} to sign now, do not share the code.\n`,
+          `Bonjour ${p.name || ''},\n\n${s.name} (${s.email}) a ouvert « ${doc.title} » et a besoin de ce code à usage unique avant de pouvoir le lire et le signer :\n\n${code}\n\nCommuniquez-le-lui vous-même, par téléphone ou en personne, une fois que vous êtes certain(e) qu'il s'agit bien de cette personne. Il est valable ${minutes} minutes.\n\nSi vous ne vous attendiez pas à ce que ${s.name} signe maintenant, ne partagez pas le code.\n`),
       });
     }
     logEvent(doc.id, 'code_sent', { signerId: s.id, detail: `A one-time code for ${s.name} was sent to the sender, ${sender.name || maskEmail(sender.email)}`, ip: clientIp(req) });
@@ -126,8 +127,9 @@ router.post('/:token/code', limiter, async (req, res) => {
   }
   await sendMail({
     companyId: doc.company_id, to: s.email,
-    subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
-    body: `Hello ${s.name},\n\nYour code to open "${doc.title}" is:\n\n${code}\n\nIt is valid for ${minutes} minutes. If you did not ask for it, you can ignore this email.\n`,
+    subject: L(`${code} is the code for ${s.name} to sign "${doc.title}"`, `${code} est le code permettant à ${s.name} de signer « ${doc.title} »`),
+    body: L(`Hello ${s.name},\n\nYour code to open "${doc.title}" is:\n\n${code}\n\nIt is valid for ${minutes} minutes. If you did not ask for it, you can ignore this email.\n`,
+      `Bonjour ${s.name},\n\nVotre code à usage unique pour ouvrir « ${doc.title} » est :\n\n${code}\n\nIl est valable ${minutes} minutes. Si vous ne l'avez pas demandé, vous pouvez ignorer cet e-mail.\n`),
   });
   logEvent(doc.id, 'code_sent', { signerId: s.id, detail: `A one-time code was sent to ${maskEmail(s.email)}`, ip: clientIp(req) });
   res.json({ ok: true, via: 'email', sent_to: maskEmail(s.email), minutes });
@@ -239,7 +241,7 @@ router.post('/:token/sign', limiter, async (req, res) => {
   logEvent(doc.id, 'signed', { signerId: s.id, detail: `${s.name} signed (level ${s.level})`, actor: s.name, ip: clientIp(req) });
   // the sender follows progress (not for their own signature, and the last one is announced as "fully signed")
   if (doc.created_by && doc.created_by !== s.user_id) {
-    notifyUser(doc.created_by, 'doc_signed', { subject: `${s.name} signed "${doc.title}"`, body: `${s.name} signed (level ${s.level}).`, link: `/documents/${doc.id}`, companyId: doc.company_id }).catch(() => {});
+    notifyUser(doc.created_by, 'doc_signed', { subject: L(`${s.name} signed "${doc.title}"`, `${s.name} a signé « ${doc.title} »`), body: L(`${s.name} signed (level ${s.level}).`, `${s.name} a signé (niveau ${s.level}).`), link: `/documents/${doc.id}`, companyId: doc.company_id }).catch(() => {});
   }
   const after = await advance(doc.id);
   res.json({ ok: true, completed: after?.status === 'completed' });
@@ -257,8 +259,9 @@ router.post('/:token/decline', limiter, async (req, res) => {
   logEvent(doc.id, 'declined', { signerId: s.id, detail: `${s.name} declined to sign: ${reason}`, actor: s.name, ip: clientIp(req) });
   if (doc.created_by) {
     notifyUser(doc.created_by, 'doc_declined', {
-      subject: `"${doc.title}" was declined`, body: `${s.name} declined to sign. Reason given: ${reason}`, link: `/documents/${doc.id}`, companyId: doc.company_id,
-      emailBody: `Hello,\n\n${s.name} declined to sign "${doc.title}".\n\nReason given: ${reason}\n\nNobody else can sign it now. You can review it here:\n${APP_URL}/documents/${doc.id}\n`,
+      subject: L(`"${doc.title}" was declined`, `« ${doc.title} » a été refusé`), body: L(`${s.name} declined to sign. Reason given: ${reason}`, `${s.name} a refusé de signer. Motif indiqué : ${reason}`), link: `/documents/${doc.id}`, companyId: doc.company_id,
+      emailBody: L(`Hello,\n\n${s.name} declined to sign "${doc.title}".\n\nReason given: ${reason}\n\nNobody else can sign it now. You can review it here:\n${APP_URL}/documents/${doc.id}\n`,
+        `Bonjour,\n\n${s.name} a refusé de signer « ${doc.title} ».\n\nMotif indiqué : ${reason}\n\nPlus personne ne peut le signer désormais. Vous pouvez le consulter ici :\n${APP_URL}/documents/${doc.id}\n`),
     }).catch(() => {});
   }
   res.json({ ok: true });

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth, requireRole, requirePerm } from '../auth.js';
-import { APP_URL, sendMail } from '../mailer.js';
+import { APP_URL, sendMail, L } from '../mailer.js';
 
 const router = Router();
 router.use(requireAuth, requireRole('admin', 'assessor'));
@@ -330,8 +330,9 @@ router.post('/:id/assignments', async (req, res) => {
     const { sendMail } = await import('../mailer.js');
     await sendMail({
       companyId: req.user.company_id, to: cand.email,
-      subject: `New exam assigned — ${exam.code}`,
-      body: `Hello ${cand.name || ''},\n\nYou have been assigned the exam "${exam.title}" (${exam.code}).\nDuration: ${exam.duration_minutes} minutes.\n\nLog in to see it: ${APP_URL}/login`,
+      subject: L(`New exam assigned — ${exam.code}`, `Nouvel examen attribué : ${exam.code}`),
+      body: L(`Hello ${cand.name || ''},\n\nYou have been assigned the exam "${exam.title}" (${exam.code}).\nDuration: ${exam.duration_minutes} minutes.\n\nLog in to see it: ${APP_URL}/login`,
+        `Bonjour ${cand.name || ''},\n\nL'examen « ${exam.title} » (${exam.code}) vous a été attribué.\nDurée : ${exam.duration_minutes} minutes.\n\nConnectez-vous pour le consulter : ${APP_URL}/login`),
     });
   } catch (e) {
     if (e.code !== 'ER_DUP_ENTRY') throw e;
@@ -381,8 +382,9 @@ router.post('/:id/reviewers', requirePerm('edit_exams'), async (req, res) => {
   await sendMail({
     companyId: req.user.company_id,
     to: guest.email,
-    subject: `Exam review requested - ${exam.code}`,
-    body: `Hello ${guest.name || ''},\n\nYou have been invited to review the exam ${exam.code} (${exam.title}).\n\nSign in to the guest portal to read the questions${can_comment ? ' and leave comments' : ''}${can_edit ? ', with permission to edit them' : ''}:\n${APP_URL}/guest`,
+    subject: L(`Exam review requested - ${exam.code}`, `Relecture d'examen demandée - ${exam.code}`),
+    body: L(`Hello ${guest.name || ''},\n\nYou have been invited to review the exam ${exam.code} (${exam.title}).\n\nSign in to the guest portal to read the questions${can_comment ? ' and leave comments' : ''}${can_edit ? ', with permission to edit them' : ''}:\n${APP_URL}/guest`,
+      `Bonjour ${guest.name || ''},\n\nNous vous invitons à relire l'examen ${exam.code} (${exam.title}).\n\nConnectez-vous au portail invité pour lire les questions${can_comment ? ' et laisser des commentaires' : ''}${can_edit ? ', avec la permission de les modifier' : ''} :\n${APP_URL}/guest`),
   });
   audit(req.user, 'exam_shared', `Shared ${exam.code} with guest ${guest.email} for review (comment: ${can_comment ? 'yes' : 'no'}, edit: ${can_edit ? 'yes' : 'no'})`);
   res.status(201).json({ ok: true });

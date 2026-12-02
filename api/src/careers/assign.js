@@ -3,7 +3,7 @@
 // psychometric assessment). The recruiter picks it in the window shown by the
 // board; one choice can be applied to several candidates moved together.
 import { pool } from '../db.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 
 export const ASSIGNS = ['exam', 'psychometric'];
 
@@ -39,9 +39,10 @@ export async function assignToApplicant({ applicantId, companyId, user, kind, it
       await pool.query('INSERT INTO assignments (exam_id, candidate_id) VALUES (?, ?)', [exam.id, a.candidate_user_id]);
     } catch (e) { if (e.code === 'ER_DUP_ENTRY') return { kind, title: exam.title, already: true }; throw e; }
     await sendMail({
-      companyId, to: a.email, subject: `New exam assigned: ${exam.code}`,
-      body: `Hello ${a.user_name || a.name || ''},\n\nYou have been assigned the exam "${exam.title}" (${exam.code}).\nDuration: ${exam.duration_minutes} minutes.\n\nSign in to see it.`,
-      buttons: [{ label: 'Open my exams', url: `${APP_URL}/login`, kind: 'primary' }],
+      companyId, to: a.email, subject: L(`New exam assigned: ${exam.code}`, `Nouvel examen attribué : ${exam.code}`),
+      body: L(`Hello ${a.user_name || a.name || ''},\n\nYou have been assigned the exam "${exam.title}" (${exam.code}).\nDuration: ${exam.duration_minutes} minutes.\n\nSign in to see it.`,
+        `Bonjour ${a.user_name || a.name || ''},\n\nL'examen « ${exam.title} » (${exam.code}) vous a été attribué.\nDurée : ${exam.duration_minutes} minutes.\n\nConnectez-vous pour le consulter.`),
+      buttons: [{ label: L('Open my exams', 'Ouvrir mes examens'), url: `${APP_URL}/login`, kind: 'primary' }],
     }).catch((e) => console.error('exam assignment email failed:', e.message));
     return { kind, title: exam.title, already: false };
   }
@@ -61,9 +62,10 @@ export async function assignToApplicant({ applicantId, companyId, user, kind, it
       await pool.query('INSERT INTO psychometric_invites (test_id, candidate_id, invited_by, norm_group_id) VALUES (?, ?, ?, ?)', [test.id, a.candidate_user_id, user.id, group]);
     } catch (e) { if (e.code === 'ER_DUP_ENTRY') return { kind, title: test.title, already: true }; throw e; }
     await sendMail({
-      companyId, to: a.email, subject: `Assessment invitation: ${test.title}`,
-      body: `Hello ${a.user_name || a.name || ''},\n\nYou have been invited to complete the assessment "${test.title}".\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.\n\nSign in to start.`,
-      buttons: [{ label: 'Open my assessments', url: `${APP_URL}/login`, kind: 'primary' }],
+      companyId, to: a.email, subject: L(`Assessment invitation: ${test.title}`, `Invitation à une évaluation : ${test.title}`),
+      body: L(`Hello ${a.user_name || a.name || ''},\n\nYou have been invited to complete the assessment "${test.title}".\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.\n\nSign in to start.`,
+        `Bonjour ${a.user_name || a.name || ''},\n\nVous êtes invité(e) à passer l'évaluation « ${test.title} ».\n\nIl n'y a ni bonne ni mauvaise réponse, et aucune limite de temps. Répondez à chaque affirmation honnêtement, selon votre façon habituelle de penser et d'agir.\n\nConnectez-vous pour commencer.`),
+      buttons: [{ label: L('Open my assessments', 'Ouvrir mes évaluations'), url: `${APP_URL}/login`, kind: 'primary' }],
     }).catch((e) => console.error('assessment invitation email failed:', e.message));
     return { kind, title: test.title, already: false };
   }

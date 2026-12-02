@@ -4,6 +4,7 @@
 // organisation that switched it on; HR can also run it by hand.
 import { pool } from '../db.js';
 import { notifyUser } from '../notify.js';
+import { L } from '../mailer.js';
 import { getSettings } from './leave.js';
 
 export async function sendLeaveReminders(onlyCompanyId = null) {
@@ -22,8 +23,9 @@ export async function sendLeaveReminders(onlyCompanyId = null) {
       const [m] = await pool.query('UPDATE leave_requests SET reminded_at = NOW() WHERE id = ? AND reminded_at IS NULL', [r.id]);
       if (!m.affectedRows) continue;
       const when = `${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}`;
-      if (r.user_id) await notifyUser(r.user_id, 'leave_reminder', { subject: `Your ${r.type} starts on ${r.start_date}`, body: `${when}. Remember to hand over before you leave.`, link: '/my/leave', companyId: c.id }).catch(() => {});
-      if (r.backup_user_id) await notifyUser(r.backup_user_id, 'leave_reminder', { subject: `${r.employee} is on leave from ${r.start_date}`, body: `You are their backup person. ${when}.`, link: '/my/leave', companyId: c.id }).catch(() => {});
+      const whenFr = `${Number(r.days)} jour(s), du ${r.start_date} au ${r.end_date}`;
+      if (r.user_id) await notifyUser(r.user_id, 'leave_reminder', { subject: L(`Your ${r.type} starts on ${r.start_date}`, `Votre congé (${r.type}) commence le ${r.start_date}`), body: L(`${when}. Remember to hand over before you leave.`, `${whenFr}. Pensez à effectuer la passation avant votre départ.`), link: '/my/leave', companyId: c.id }).catch(() => {});
+      if (r.backup_user_id) await notifyUser(r.backup_user_id, 'leave_reminder', { subject: L(`${r.employee} is on leave from ${r.start_date}`, `${r.employee} est en congé à partir du ${r.start_date}`), body: L(`You are their backup person. ${when}.`, `Vous assurez son remplacement. ${whenFr}.`), link: '/my/leave', companyId: c.id }).catch(() => {});
       sent++;
     }
   }

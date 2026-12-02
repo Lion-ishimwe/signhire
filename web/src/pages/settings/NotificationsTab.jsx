@@ -86,6 +86,19 @@ export default function NotificationsTab() {
         </div>
       )}
 
+      {org && (
+        <div className="ntf-group">
+          <div className="ntf-group-name">{t('ntf_g_language')}</div>
+          <div className="ntf-rows">
+            <div className="ntf-row">
+              <div className="ntf-text"><strong>{t('ntf_org_language')}</strong><span>{t('ntf_org_language_d')}</span></div>
+              <div className="ntf-col" />
+              <div className="ntf-col"><select aria-label={t('ntf_org_language')} value={org.language || 'en'} onChange={(e) => saveOrg('language', e.target.value)} style={{ width: 'auto' }}><option value="en">English</option><option value="fr">Français</option></select></div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="ntf-group">
         <div className="ntf-group-name">{t('ntf_g_always')}</div>
         <div className="ntf-rows">

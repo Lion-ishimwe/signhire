@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
-import { sendMail } from '../mailer.js';
+import { sendMail, L } from '../mailer.js';
 import { decodeFile, uploadPath, deleteUpload } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
 import { asPdf, converter } from '../documents/convert.js';
@@ -269,8 +269,8 @@ router.post('/:id/remind', sender, async (req, res) => {
     [doc.id, doc.current_level]);
   for (const s of signers) {
     await pool.query('UPDATE sign_signers SET reminded_at = NOW() WHERE id = ?', [s.id]);
-    await sendMail({ companyId: doc.company_id, to: s.email, subject: `Reminder: please sign "${doc.title}"`,
-      body: `Hello ${s.name},\n\nThis is a reminder that "${doc.title}" is waiting for your signature.`, buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
+    await sendMail({ companyId: doc.company_id, to: s.email, subject: L(`Reminder: please sign "${doc.title}"`, `Rappel : veuillez signer « ${doc.title} »`),
+      body: L(`Hello ${s.name},\n\nThis is a reminder that "${doc.title}" is waiting for your signature.`, `Bonjour ${s.name},\n\nNous vous rappelons que « ${doc.title} » attend votre signature.`), buttons: [{ label: L('Sign document', 'Signer le document'), url: signLink(s.token), kind: 'primary' }] });
     logEvent(doc.id, 'reminded', { signerId: s.id, detail: `Reminder sent to ${s.name}`, actor: req.user.name || req.user.email });
   }
   res.json({ ok: true, reminded: signers.length });

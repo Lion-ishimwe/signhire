@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { pool } from '../db.js';
-import { sendMail } from '../mailer.js';
+import { sendMail, L } from '../mailer.js';
 
 const router = Router();
 
@@ -46,8 +46,9 @@ router.post('/contact', contactLimiter, async (req, res) => {
 
   await sendMail({
     to,
-    subject: `Signhire contact: ${name}${organization ? ` (${organization})` : ''}`,
-    body: `A message from the Signhire start page.\n\nName: ${name}\nEmail: ${email}\nOrganisation: ${organization || 'not given'}\n\n${message}\n\nReply directly to ${email}.`,
+    subject: L(`Signhire contact: ${name}${organization ? ` (${organization})` : ''}`, `Contact Signhire : ${name}${organization ? ` (${organization})` : ''}`),
+    body: L(`A message from the Signhire start page.\n\nName: ${name}\nEmail: ${email}\nOrganisation: ${organization || 'not given'}\n\n${message}\n\nReply directly to ${email}.`,
+      `Un message envoyé depuis la page d'accueil de Signhire.\n\nNom : ${name}\nE-mail : ${email}\nOrganisation : ${organization || 'non précisée'}\n\n${message}\n\nRépondez directement à ${email}.`),
   });
   res.status(201).json({ ok: true });
 });

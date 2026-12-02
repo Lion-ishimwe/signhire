@@ -110,4 +110,18 @@ Thank you for your time.
 
 {organization}`;
 
+// The same invitation in French, sent to people who read French when the organisation kept the standard wording
+export const DEFAULT_EMAIL_SUBJECT_FR = 'Une courte enquête de {organization} : {survey}';
+export const DEFAULT_EMAIL_BODY_FR = `Bonjour {name},
+
+Votre avis nous intéresse. {organization} a préparé une courte enquête, « {survey} », et vos réponses nous aideront à nous améliorer.
+
+Elle ne prend que quelques minutes et il n'y a pas de bonnes ou de mauvaises réponses.{closing_line}
+
+Connectez-vous et l'enquête s'ouvrira sur votre tableau de bord : {link}
+
+Merci pour votre temps.
+
+{organization}`;
+
 export const DEFAULT_THANKS = 'Thank you for completing this survey. Your feedback has been recorded.';

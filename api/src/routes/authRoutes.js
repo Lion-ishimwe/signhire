@@ -7,7 +7,7 @@ import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { signToken, verifyToken, requireAuth, permsFor } from '../auth.js';
 import { generateSecret, verifyTotp, otpauthUri } from '../totp.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 
 const router = Router();
 
@@ -132,7 +132,8 @@ router.post('/change-password', requireAuth, async (req, res) => {
 
 // Candidate profile completion / account settings
 router.put('/profile', requireAuth, async (req, res) => {
-  const { name, gender, age, id_number, phone, photo, language } = req.body || {};
+  const { name, gender, age, id_number, phone, photo } = req.body || {};
+  const language = ['en', 'fr'].includes(req.body?.language) ? req.body.language : undefined; // anything else leaves the language as it is
   const user = await loadUser(req.user.id);
   const complete =
     (name ?? user.name) && (gender ?? user.gender) && (age ?? user.age) && (id_number ?? user.id_number);
@@ -195,8 +196,9 @@ router.post('/forgot-password', floodLimiter, authLimiter, async (req, res) => {
     await sendMail({
       companyId: user.company_id,
       to: user.email,
-      subject: 'Signhire, reset your password',
-      body: `Hello ${user.name || ''},\n\nA password reset was requested for your account.\nOpen this link to set a new password (valid 1 hour):\n\n${APP_URL}/reset/${token}\n\nIf you did not request this, ignore this email.`,
+      subject: L('Signhire, reset your password', 'Signhire, réinitialisez votre mot de passe'),
+      body: L(`Hello ${user.name || ''},\n\nA password reset was requested for your account.\nOpen this link to set a new password (valid 1 hour):\n\n${APP_URL}/reset/${token}\n\nIf you did not request this, ignore this email.`,
+        `Bonjour ${user.name || ''},\n\nUne réinitialisation du mot de passe a été demandée pour votre compte.\nOuvrez ce lien pour définir un nouveau mot de passe (valable 1 heure) :\n\n${APP_URL}/reset/${token}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.`),
     });
   }
   // Same response either way do not leak which emails exist

@@ -3,7 +3,7 @@ import PDFDocument from 'pdfkit';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { companyAiEnabled, noDash, NO_DASH_RULE, xlsxToText } from './aiRoutes.js';
 import { complete, configured, AIError, budgetExceeded, BUDGET_MESSAGE } from '../ai.js';
 import { labelsFor, scoreResponses, band, round1 } from '../psychometric/scoring.js';
@@ -465,8 +465,9 @@ router.post('/tests/:id/invite', staff, async (req, res) => {
       invited++;
       await sendMail({
         companyId: req.user.company_id, to: c.email,
-        subject: `Assessment invitation: ${test.title}`,
-        body: `Hello ${c.name || ''},\n\nYou have been invited to complete the assessment "${test.title}".\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.${test.is_standard ? '\n\nYour anonymised answers also help calibrate this assessment for future participants.' : ''}\n\nSign in and open "Assessments" to begin: ${APP_URL}/login`,
+        subject: L(`Assessment invitation: ${test.title}`, `Invitation à une évaluation : ${test.title}`),
+        body: L(`Hello ${c.name || ''},\n\nYou have been invited to complete the assessment "${test.title}".\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.${test.is_standard ? '\n\nYour anonymised answers also help calibrate this assessment for future participants.' : ''}\n\nSign in and open "Assessments" to begin: ${APP_URL}/login`,
+          `Bonjour ${c.name || ''},\n\nNous vous invitons à passer l'évaluation « ${test.title} ».\n\nIl n'y a pas de bonnes ou de mauvaises réponses, ni de limite de temps. Répondez honnêtement à chaque affirmation, selon votre façon habituelle de penser et d'agir.${test.is_standard ? '\n\nVos réponses anonymisées contribuent aussi à étalonner cette évaluation pour les futurs participants.' : ''}\n\nConnectez-vous et ouvrez « Évaluations psychométriques » pour commencer : ${APP_URL}/login`),
       });
     } catch (e) {
       if (e.code !== 'ER_DUP_ENTRY') throw e;
@@ -490,10 +491,14 @@ router.post('/invites/:inviteId/remind', staff, async (req, res) => {
   const progress = v.answered > 0
     ? `You have answered ${v.answered} of ${v.item_count} statements; your answers are saved and you can continue where you left off.`
     : `There are ${v.item_count} statements, no right or wrong answers and no time limit.`;
+  const progressFr = v.answered > 0
+    ? `Vous avez répondu à ${v.answered} affirmations sur ${v.item_count} ; vos réponses sont enregistrées et vous pouvez reprendre là où vous en étiez.`
+    : `Il y a ${v.item_count} affirmations, pas de bonnes ou de mauvaises réponses et pas de limite de temps.`;
   await sendMail({
     companyId: req.user.company_id, to: v.email,
-    subject: `Reminder: ${v.title}`,
-    body: `Hello ${v.name || ''},\n\nThis is a reminder to complete the assessment "${v.title}".\n\n${progress}\n\nSign in and open "Psychometric assessments" to continue: ${APP_URL}/login`,
+    subject: L(`Reminder: ${v.title}`, `Rappel : ${v.title}`),
+    body: L(`Hello ${v.name || ''},\n\nThis is a reminder to complete the assessment "${v.title}".\n\n${progress}\n\nSign in and open "Psychometric assessments" to continue: ${APP_URL}/login`,
+      `Bonjour ${v.name || ''},\n\nNous vous rappelons de terminer l'évaluation « ${v.title} ».\n\n${progressFr}\n\nConnectez-vous et ouvrez « Évaluations psychométriques » pour continuer : ${APP_URL}/login`),
   });
   await pool.query('UPDATE psychometric_invites SET reminded_at = NOW() WHERE id = ?', [v.id]);
   audit(req.user, 'psych_reminder', `Reminder sent to ${v.email} for "${v.title}"`);

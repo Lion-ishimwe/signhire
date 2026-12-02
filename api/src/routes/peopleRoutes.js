@@ -8,7 +8,7 @@ import ExcelJS from 'exceljs';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { hiringMode, ensureDefaultClient } from '../careers/access.js';
 import {
@@ -306,10 +306,12 @@ router.post('/employees/:id/invite', hr, async (req, res) => {
   }
   await pool.query('UPDATE employees SET user_id = ?, invited_at = NOW() WHERE id = ?', [userId, e.id]);
   await sendMail({
-    companyId: req.user.company_id, to: e.email, subject: `${org}: your employee account`,
+    companyId: req.user.company_id, to: e.email, subject: L(`${org}: your employee account`, `${org} : votre compte employé`),
     body: created
-      ? `Hello ${name},\n\n${org} created your employee account on Signhire. There you find your profile, your documents and, soon, your leave and payslips.\n\nLogin: ${APP_URL}/login\nEmail: ${e.email}\nTemporary password: ${password}\n\nYou will be asked to change this password the first time you sign in.`
-      : `Hello ${name},\n\n${org} added your employee profile to your Signhire account. Sign in to see your profile and your documents.\n\nLogin: ${APP_URL}/login`,
+      ? L(`Hello ${name},\n\n${org} created your employee account on Signhire. There you find your profile, your documents and, soon, your leave and payslips.\n\nLogin: ${APP_URL}/login\nEmail: ${e.email}\nTemporary password: ${password}\n\nYou will be asked to change this password the first time you sign in.`,
+        `Bonjour ${name},\n\n${org} a créé votre compte employé sur Signhire. Vous y trouverez votre profil, vos documents et, bientôt, vos congés et vos bulletins de paie.\n\nConnexion : ${APP_URL}/login\nE-mail : ${e.email}\nMot de passe temporaire : ${password}\n\nVous devrez changer ce mot de passe lors de votre première connexion.`)
+      : L(`Hello ${name},\n\n${org} added your employee profile to your Signhire account. Sign in to see your profile and your documents.\n\nLogin: ${APP_URL}/login`,
+        `Bonjour ${name},\n\n${org} a ajouté votre profil d'employé à votre compte Signhire. Connectez-vous pour voir votre profil et vos documents.\n\nConnexion : ${APP_URL}/login`),
   }).catch(() => {});
   audit(req.user, 'employee_invited', `${name} (${e.email}) invited${created ? ' with a new account' : ''}`);
   res.json({ ok: true, created, temp_password: password, user_id: userId });

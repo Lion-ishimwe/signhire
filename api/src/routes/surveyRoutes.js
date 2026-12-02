@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth, normalizePerms } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { companyAiEnabled, noDash, NO_DASH_RULE } from './aiRoutes.js';
 import { complete, configured, AIError, budgetExceeded, BUDGET_MESSAGE } from '../ai.js';
-import { TEMPLATES, DEFAULT_EMAIL_SUBJECT, DEFAULT_EMAIL_BODY, DEFAULT_THANKS } from '../surveys/templates.js';
+import { TEMPLATES, DEFAULT_EMAIL_SUBJECT, DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT_FR, DEFAULT_EMAIL_BODY_FR, DEFAULT_THANKS } from '../surveys/templates.js';
 import { aggregate, responseRows, buildWorkbook, loadQuestions, parseValue } from '../surveys/results.js';
 
 // Surveys: questionnaires a company sends to its candidates, or the
@@ -513,6 +513,22 @@ async function mailVars(s, user) {
     closing_date: closing, closing_line: closing ? ` Please complete it by ${closing}.` : '', link: `${APP_URL}/login`,
   };
 }
+// The same values for a French email. Names, titles and the link are data and stay as they are.
+function frVars(s, user, vars) {
+  const name = (user.name || '').trim();
+  const closing = s.closes_at ? new Date(s.closes_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  return { ...vars, name, hello: name ? `Bonjour ${name},` : 'Bonjour,', closing_date: closing, closing_line: closing ? ` Veuillez y répondre avant le ${closing}.` : '' };
+}
+// The invitation as it is sent. An organisation's own wording goes out as written;
+// the standard wording also has a French version, for people who read French.
+const sameText = (a, b) => String(a || '').replace(/\r\n/g, '\n').trim() === String(b || '').replace(/\r\n/g, '\n').trim();
+function inviteMail(s, user, vars) {
+  const subject = fillTemplate(s.email_subject || DEFAULT_EMAIL_SUBJECT, vars);
+  const body = fillTemplate(s.email_body || DEFAULT_EMAIL_BODY, vars);
+  if (!sameText(subject, fillTemplate(DEFAULT_EMAIL_SUBJECT, vars)) || !sameText(body, fillTemplate(DEFAULT_EMAIL_BODY, vars))) return { subject, body };
+  const fr = frVars(s, user, vars);
+  return { subject: L(subject, fillTemplate(DEFAULT_EMAIL_SUBJECT_FR, fr)), body: L(body, fillTemplate(DEFAULT_EMAIL_BODY_FR, fr).replace(/^Bonjour ,/, 'Bonjour,')) };
+}
 
 // Preview of the invitation email with sample values
 router.get('/:id/email-preview', viewer, async (req, res) => {
@@ -552,7 +568,7 @@ router.post('/:id/send', viewer, manager, async (req, res) => {
     } catch (e) { if (e.code === 'ER_DUP_ENTRY') continue; throw e; }
     sent++;
     const vars = await mailVars(s, u);
-    await sendMail({ companyId: s.company_id, to: u.email, subject: fillTemplate(s.email_subject || DEFAULT_EMAIL_SUBJECT, vars), body: fillTemplate(s.email_body || DEFAULT_EMAIL_BODY, vars) });
+    await sendMail({ companyId: s.company_id, to: u.email, ...inviteMail(s, u, vars) });
   }
   await pool.query('UPDATE surveys SET sent_at = COALESCE(sent_at, NOW()) WHERE id = ?', [s.id]);
   audit(req.user, 'survey_sent', `Sent survey "${s.title}" to ${sent} recipient(s)${examId ? ` (took exam #${examId})` : ''}`);
@@ -583,7 +599,17 @@ It only takes a few minutes. Sign in and the survey will open on your dashboard:
 Thank you for your time.
 
 ${vars.organization}`;
-  await sendMail({ companyId: s.company_id, to: v.email, subject: `Reminder: ${s.title}`, body });
+  const fr = frVars(s, v, vars);
+  const bodyFr = `${fr.hello}
+
+Nous vous rappelons que l'enquête « ${s.title} » de ${vars.organization} attend toujours vos réponses.${fr.closing_line}
+
+Elle ne prend que quelques minutes. Connectez-vous et l'enquête s'ouvrira sur votre tableau de bord : ${vars.link}
+
+Merci pour votre temps.
+
+${vars.organization}`;
+  await sendMail({ companyId: s.company_id, to: v.email, subject: L(`Reminder: ${s.title}`, `Rappel : ${s.title}`), body: L(body, bodyFr) });
   await pool.query('UPDATE survey_invites SET reminded_at = NOW() WHERE id = ?', [v.id]);
 }
 

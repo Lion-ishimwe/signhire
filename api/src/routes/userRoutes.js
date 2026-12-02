@@ -5,7 +5,10 @@ import { pool } from '../db.js';
 import { notifyStaff } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth, requireRole, companyOf, ASSESSOR_PERMS, ASSESSOR_OFF_BY_DEFAULT, GUEST_PERMS, normalizePerms, permsFor } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
+// Role names as written in the French notices
+const ROLE_FR = { superadmin: 'superadministrateur', admin: 'administrateur', assessor: 'évaluateur', guest: 'invité', candidate: 'candidat' };
+const roleFr = (r) => ROLE_FR[r] || r;
 import { guideAttachments, guideMailNote } from '../guide.js';
 
 const router = Router();
@@ -77,12 +80,13 @@ router.post('/', async (req, res) => {
     await sendMail({
       companyId,
       to: email,
-      subject: `${company?.name || 'Signhire'} — your account`,
-      body: `Hello ${name || ''},\n\nAn account has been created for you on ${company?.name || 'Signhire'}.\n\nLogin: ${APP_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.${candidateNo ? `\nYour candidate number is ${candidateNo}.` : ''}${role === 'candidate' ? guideMailNote() : ''}`,
+      subject: L(`${company?.name || 'Signhire'} — your account`, `${company?.name || 'Signhire'} : votre compte`),
+      body: L(`Hello ${name || ''},\n\nAn account has been created for you on ${company?.name || 'Signhire'}.\n\nLogin: ${APP_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.${candidateNo ? `\nYour candidate number is ${candidateNo}.` : ''}${role === 'candidate' ? guideMailNote() : ''}`,
+        `Bonjour ${name || ''},\n\nUn compte a été créé pour vous sur ${company?.name || 'Signhire'}.\n\nConnexion : ${APP_URL}/login\nE-mail : ${email}\nMot de passe temporaire : ${password}\n\nVous devrez changer ce mot de passe lors de votre première connexion.${candidateNo ? `\nVotre numéro de candidat est ${candidateNo}.` : ''}${role === 'candidate' ? guideMailNote('fr') : ''}`),
       attachments: role === 'candidate' ? guideAttachments() : [],
     });
     audit(req.user, 'user_created', `Created ${role} account for ${email}`);
-    if (role !== 'candidate' && companyId) notifyStaff(companyId, 'user_changed', { subject: `New ${role} account: ${name || email}`, body: `${req.user.name || req.user.email} created a ${role} account for ${email}.`, link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
+    if (role !== 'candidate' && companyId) notifyStaff(companyId, 'user_changed', { subject: L(`New ${role} account: ${name || email}`, `Nouveau compte ${roleFr(role)} : ${name || email}`), body: L(`${req.user.name || req.user.email} created a ${role} account for ${email}.`, `${req.user.name || req.user.email} a créé un compte ${roleFr(role)} pour ${email}.`), link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
     res.status(201).json({ id: r.insertId, candidate_no: candidateNo, temp_password: password });
   } catch (e) {
     if (e.code === 'ER_DUP_ENTRY') {
@@ -140,8 +144,9 @@ router.post('/:id/reset-password', requireRole('superadmin', 'admin'), async (re
     [await bcrypt.hash(password, 10), u.id]);
   await sendMail({
     companyId: u.company_id, to: u.email,
-    subject: 'Signhire — password reset by administrator',
-    body: `Hello ${u.name || ''},\n\nYour password was reset by an administrator.\nTemporary password: ${password}\n\nYou will be asked to change it on next login.`,
+    subject: L('Signhire — password reset by administrator', 'Signhire : mot de passe réinitialisé par un administrateur'),
+    body: L(`Hello ${u.name || ''},\n\nYour password was reset by an administrator.\nTemporary password: ${password}\n\nYou will be asked to change it on next login.`,
+      `Bonjour ${u.name || ''},\n\nVotre mot de passe a été réinitialisé par un administrateur.\nMot de passe temporaire : ${password}\n\nVous devrez le changer lors de votre prochaine connexion.`),
   });
   audit(req.user, 'password_reset', `Reset password for ${u.email}`);
   res.json({ ok: true, temp_password: password });
@@ -193,8 +198,9 @@ router.post('/:id/email', async (req, res) => {
   }
   await sendMail({
     companyId: u.company_id, to: email,
-    subject: 'Signhire — your login email was updated',
-    body: `Hello ${u.name || ''},\n\nYour account email was changed from ${u.email} to ${email} by an administrator.\nFrom now on, sign in with ${email}. Your password is unchanged.`,
+    subject: L('Signhire — your login email was updated', 'Signhire : votre adresse e-mail de connexion a été modifiée'),
+    body: L(`Hello ${u.name || ''},\n\nYour account email was changed from ${u.email} to ${email} by an administrator.\nFrom now on, sign in with ${email}. Your password is unchanged.`,
+      `Bonjour ${u.name || ''},\n\nL'adresse e-mail de votre compte a été modifiée de ${u.email} à ${email} par un administrateur.\nDésormais, connectez-vous avec ${email}. Votre mot de passe reste inchangé.`),
   });
   audit(req.user, 'email_changed', `Changed email for ${u.email} to ${email}`);
   res.json({ ok: true });
@@ -292,7 +298,7 @@ router.delete('/:id', requireRole('superadmin', 'admin', 'assessor'), async (req
     [req.user.id, req.user.name || null, req.user.role, u.id]
   );
   audit(req.user, 'user_deleted', `Deleted account ${u.email}`);
-  if (u.role !== 'candidate' && u.company_id) notifyStaff(u.company_id, 'user_changed', { subject: `Account removed: ${u.name || u.email}`, body: `${req.user.name || req.user.email} deleted the ${u.role} account of ${u.email}.`, link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
+  if (u.role !== 'candidate' && u.company_id) notifyStaff(u.company_id, 'user_changed', { subject: L(`Account removed: ${u.name || u.email}`, `Compte supprimé : ${u.name || u.email}`), body: L(`${req.user.name || req.user.email} deleted the ${u.role} account of ${u.email}.`, `${req.user.name || req.user.email} a supprimé le compte ${roleFr(u.role)} de ${u.email}.`), link: '/settings?tab=users' }, { adminsOnly: true, exceptUserId: req.user.id }).catch(() => {});
   res.json({ ok: true });
 });
 

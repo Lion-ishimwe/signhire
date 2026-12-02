@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { pool } from '../db.js';
 import { permsFor } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { saveUpload, uploadPath } from '../uploads.js';
 import { buildSignedPdf } from './pdf.js';
 import { notifyUser } from '../notify.js';
@@ -69,14 +69,16 @@ export async function inviteLevel(doc) {
   const org = await orgName(doc.company_id);
   for (const s of signers) {
     await pool.query("UPDATE sign_signers SET status = 'notified', notified_at = NOW() WHERE id = ?", [s.id]);
-    const subject = `${org}: please sign "${doc.title}"`;
-    const bodyFor = (hasAccount) => `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? 'Use the button below. You will be asked to sign in to your Signhire account first, then the document opens for you to read and sign.' : 'Use the button below to read and sign it. Before the document opens you will be asked for a one-time code. The code is sent to the person who sent you this document: ask them for it.'}\n\nThis link is personal: please do not forward it.`;
+    const subject = L(`${org}: please sign "${doc.title}"`, `${org} : veuillez signer « ${doc.title} »`);
+    const bodyFor = (hasAccount) => L(`Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? 'Use the button below. You will be asked to sign in to your Signhire account first, then the document opens for you to read and sign.' : 'Use the button below to read and sign it. Before the document opens you will be asked for a one-time code. The code is sent to the person who sent you this document: ask them for it.'}\n\nThis link is personal: please do not forward it.`,
+      `Bonjour ${s.name},\n\n${doc.created_by_name || org} vous a envoyé un document à signer : « ${doc.title} ».${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? "Utilisez le bouton ci-dessous. Vous devrez d'abord vous connecter à votre compte Signhire, puis le document s'ouvrira pour que vous puissiez le lire et le signer." : "Utilisez le bouton ci-dessous pour le lire et le signer. Avant l'ouverture du document, un code à usage unique vous sera demandé. Ce code est envoyé à la personne qui vous a adressé ce document : demandez-le-lui."}\n\nCe lien est personnel : merci de ne pas le transférer.`);
+    const signButton = { label: L('Sign document', 'Signer le document'), url: signLink(s.token), kind: 'primary' };
     // someone with an account gets a notice under the bell and follows their own choices;
     // someone without an account is always emailed (it is the only way to reach them)
     if (s.user_id) {
-      await notifyUser(s.user_id, 'doc_to_sign', { subject: `Please sign "${doc.title}"`, body: `${doc.created_by_name || org} sent you a document to sign.`, link: `/sign/${s.token}`, emailSubject: subject, emailBody: bodyFor(true), companyId: doc.company_id, buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
+      await notifyUser(s.user_id, 'doc_to_sign', { subject: L(`Please sign "${doc.title}"`, `Veuillez signer « ${doc.title} »`), body: L(`${doc.created_by_name || org} sent you a document to sign.`, `${doc.created_by_name || org} vous a envoyé un document à signer.`), link: `/sign/${s.token}`, emailSubject: subject, emailBody: bodyFor(true), companyId: doc.company_id, buttons: [signButton] });
     } else {
-      await sendMail({ companyId: doc.company_id, to: s.email, subject, body: bodyFor(false), buttons: [{ label: 'Sign document', url: signLink(s.token), kind: 'primary' }] });
+      await sendMail({ companyId: doc.company_id, to: s.email, subject, body: bodyFor(false), buttons: [signButton] });
     }
     logEvent(doc.id, 'invited', { signerId: s.id, detail: `${s.name} <${s.email}> was asked to sign (level ${doc.current_level})` });
   }
@@ -146,8 +148,9 @@ async function finish(doc) {
     ? [{ filename: `${safeName(doc.title)}-signed.pdf`, content: signed, contentType: 'application/pdf' }] : [];
   const tell = (to, name, link) => sendMail({
     companyId: doc.company_id, to,
-    subject: `${org}: "${doc.title}" is fully signed`,
-    body: `Hello ${name},\n\nEveryone has signed "${doc.title}".${attachment.length ? ' The signed document is attached to this email.' : ''}\n\nYou can also download it here:\n${link}\n\n${org}`,
+    subject: L(`${org}: "${doc.title}" is fully signed`, `${org} : « ${doc.title} » est entièrement signé`),
+    body: L(`Hello ${name},\n\nEveryone has signed "${doc.title}".${attachment.length ? ' The signed document is attached to this email.' : ''}\n\nYou can also download it here:\n${link}\n\n${org}`,
+      `Bonjour ${name},\n\nTous les signataires ont signé « ${doc.title} ».${attachment.length ? " L'exemplaire signé est joint à cet e-mail." : ''}\n\nVous pouvez aussi le télécharger ici :\n${link}\n\n${org}`),
     attachments: attachment,
   }).catch(() => {});
   for (const s of signers) await tell(s.email, s.name, signLink(s.token));
@@ -155,9 +158,11 @@ async function finish(doc) {
     const [[u]] = await pool.query('SELECT name, email FROM users WHERE id = ?', [doc.created_by]);
     if (u?.email && !signers.some((s) => s.email === u.email)) {
       await notifyUser(doc.created_by, 'doc_completed', {
-        subject: `"${doc.title}" is fully signed`, body: 'Everyone has signed. The signed document is ready to download.', link: `/documents/${doc.id}`,
-        emailSubject: `${org}: "${doc.title}" is fully signed`,
-        emailBody: `Hello ${u.name || 'there'},\n\nEveryone has signed "${doc.title}".${attachment.length ? ' The signed document is attached to this email.' : ''}\n\nYou can also download it here:\n${APP_URL}/documents/${doc.id}\n\n${org}`,
+        subject: L(`"${doc.title}" is fully signed`, `« ${doc.title} » est entièrement signé`),
+        body: L('Everyone has signed. The signed document is ready to download.', "Tous les signataires ont signé. L'exemplaire signé est prêt à être téléchargé."), link: `/documents/${doc.id}`,
+        emailSubject: L(`${org}: "${doc.title}" is fully signed`, `${org} : « ${doc.title} » est entièrement signé`),
+        emailBody: L(`Hello ${u.name || 'there'},\n\nEveryone has signed "${doc.title}".${attachment.length ? ' The signed document is attached to this email.' : ''}\n\nYou can also download it here:\n${APP_URL}/documents/${doc.id}\n\n${org}`,
+          `Bonjour${u.name ? ` ${u.name}` : ''},\n\nTous les signataires ont signé « ${doc.title} ».${attachment.length ? " L'exemplaire signé est joint à cet e-mail." : ''}\n\nVous pouvez aussi le télécharger ici :\n${APP_URL}/documents/${doc.id}\n\n${org}`),
         companyId: doc.company_id, attachments: attachment,
       }).catch((e) => console.error('notification failed:', e.message));
     }

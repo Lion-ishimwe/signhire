@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { requireAuth, permsFor } from '../auth.js';
-import { APP_URL } from '../mailer.js';
+import { APP_URL, L } from '../mailer.js';
 import { notifyUser, notifyStaff as notifyTeam } from '../notify.js';
 import { DEFAULT_FIELDS, cleanFields, validateSubmission } from '../appeals/form.js';
 import { runAppealAi, appealsAiAllowed, disputedQuestions } from '../appeals/ai.js';
@@ -54,10 +54,11 @@ export async function appealEligibility(attempt, exam) {
 
 async function notifyStaff(appeal, exam, candidate) {
   await notifyTeam(exam.company_id, 'appeal_new', {
-    subject: `New appeal: ${exam.code} by ${candidate.name}`,
-    body: `${candidate.name} has appealed their result for ${exam.code} (${exam.title}).`,
+    subject: L(`New appeal: ${exam.code} by ${candidate.name}`, `Nouveau recours : ${exam.code} par ${candidate.name}`),
+    body: L(`${candidate.name} has appealed their result for ${exam.code} (${exam.title}).`, `${candidate.name} a déposé un recours contre son résultat pour ${exam.code} (${exam.title}).`),
     link: `/appeals/${appeal.id}`,
-    emailBody: (u) => `Hello ${u.name},\n\n${candidate.name} has appealed their result for ${exam.code} (${exam.title}).\n\nReview and reply here: ${APP_URL}/appeals/${appeal.id}\n\nSignhire`,
+    emailBody: (u) => L(`Hello ${u.name},\n\n${candidate.name} has appealed their result for ${exam.code} (${exam.title}).\n\nReview and reply here: ${APP_URL}/appeals/${appeal.id}\n\nSignhire`,
+      `Bonjour ${u.name},\n\n${candidate.name} a déposé un recours contre son résultat pour ${exam.code} (${exam.title}).\n\nExaminez-le et répondez ici : ${APP_URL}/appeals/${appeal.id}\n\nSignhire`),
   }, { examId: exam.id });
 }
 
@@ -279,9 +280,11 @@ router.post('/:id/reply', async (req, res) => {
   );
   audit(req.user, 'appeal_replied', `Replied to appeal #${ap.id} (${ap.code}, ${ap.candidate_name})${decision ? `: ${decision}` : ''}${close ? ', closed' : ''}`);
   const outcome = { upheld: 'Your appeal was upheld.', partly: 'Your appeal was partly upheld.', rejected: 'Your appeal was not upheld.' }[decision] || '';
+  const outcomeFr = { upheld: 'Votre recours a été accepté.', partly: 'Votre recours a été partiellement accepté.', rejected: "Votre recours n'a pas été accepté." }[decision] || '';
   notifyUser(ap.candidate_id, 'appeal_reply', {
-    subject: `Reply to your appeal: ${ap.code}`, body: outcome || 'You have a reply to your appeal.', link: `/my/appeals/${ap.id}`, companyId: ap.company_id,
-    emailBody: `Hello ${ap.candidate_name},\n\n${outcome ? outcome + '\n\n' : ''}${req.user.name} wrote:\n\n${body}\n\nSee the full appeal here: ${APP_URL}/my/appeals/${ap.id}\n\nSignhire`,
+    subject: L(`Reply to your appeal: ${ap.code}`, `Réponse à votre recours : ${ap.code}`), body: L(outcome || 'You have a reply to your appeal.', outcomeFr || 'Vous avez reçu une réponse à votre recours.'), link: `/my/appeals/${ap.id}`, companyId: ap.company_id,
+    emailBody: L(`Hello ${ap.candidate_name},\n\n${outcome ? outcome + '\n\n' : ''}${req.user.name} wrote:\n\n${body}\n\nSee the full appeal here: ${APP_URL}/my/appeals/${ap.id}\n\nSignhire`,
+      `Bonjour ${ap.candidate_name},\n\n${outcomeFr ? outcomeFr + '\n\n' : ''}${req.user.name} a écrit :\n\n${body}\n\nConsultez le recours complet ici : ${APP_URL}/my/appeals/${ap.id}\n\nSignhire`),
   }).catch(() => {});
   res.json({ ok: true, status: close ? 'closed' : 'answered', decision });
 });

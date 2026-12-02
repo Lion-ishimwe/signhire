@@ -10,7 +10,7 @@ import { pool } from '../db.js';
 import { notifyStaff } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { readFile } from 'fs/promises';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, extractText, MAX_CV_BYTES, MIME } from '../uploads.js';
 import { defaultDesign, defaultForm, FIELD_LIBRARY, FIELD_TYPES, LOCKED_KEYS, FONTS } from '../careers/defaults.js';
@@ -263,8 +263,8 @@ router.post('/public/:slug/apply', applyLimiter, async (req, res) => {
   if (!existing) { const first = await stageForStatus(c.id, 'new'); if (first) await pool.query('UPDATE applicants SET stage_id = ?, stage_changed_at = NOW() WHERE id = ? AND stage_id IS NULL', [first.id, id]); }
   if (!existing) {
     notifyStaff(c.id, 'application_new', {
-      subject: job ? `New application: ${name}, ${job.title}` : `New CV in the talent pool: ${name}`,
-      body: job ? `${name} applied for ${job.title}.` : `${name} shared their CV.`,
+      subject: L(job ? `New application: ${name}, ${job.title}` : `New CV in the talent pool: ${name}`, job ? `Nouvelle candidature : ${name}, ${job.title}` : `Nouveau CV dans le vivier de talents : ${name}`),
+      body: L(job ? `${name} applied for ${job.title}.` : `${name} shared their CV.`, job ? `${name} a postulé au poste ${job.title}.` : `${name} a partagé son CV.`),
       link: job ? `/careers/positions/${job.id}` : '/careers',
     }, { perm: ['manage_careers'] }).catch((e) => console.error('notification failed:', e.message));
   }
@@ -272,8 +272,10 @@ router.post('/public/:slug/apply', applyLimiter, async (req, res) => {
   try {
     await sendMail({
       companyId: c.id, to: email,
-      subject: job ? `${c.name} — we received your application for ${job.title}` : `${c.name} — we received your CV`,
-      body: `Hello ${name},\n\n${job ? `Thank you for applying for the position of ${job.title} at ${c.name}.` : `Thank you for sharing your CV with ${c.name}. We will contact you when a suitable opportunity opens.`}\n\nYour reference: ${reference}\n\nThis is an automatic confirmation; please do not reply to it.`,
+      subject: L(job ? `${c.name} — we received your application for ${job.title}` : `${c.name} — we received your CV`,
+        job ? `${c.name} : nous avons bien reçu votre candidature au poste ${job.title}` : `${c.name} : nous avons bien reçu votre CV`),
+      body: L(`Hello ${name},\n\n${job ? `Thank you for applying for the position of ${job.title} at ${c.name}.` : `Thank you for sharing your CV with ${c.name}. We will contact you when a suitable opportunity opens.`}\n\nYour reference: ${reference}\n\nThis is an automatic confirmation; please do not reply to it.`,
+        `Bonjour ${name},\n\n${job ? `Merci d'avoir postulé au poste ${job.title} chez ${c.name}.` : `Merci d'avoir partagé votre CV avec ${c.name}. Nous vous contacterons lorsqu'une opportunité adaptée se présentera.`}\n\nVotre référence : ${reference}\n\nCeci est une confirmation automatique ; merci de ne pas y répondre.`),
     });
   } catch { /* mail is best effort; the application is saved */ }
   res.status(201).json({ ok: true, reference, updated: !!existing });

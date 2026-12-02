@@ -7,7 +7,7 @@ import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, deleteUpload, MAX_CV_BYTES, MIME } from '../uploads.js';
 import { staff, adminOnly, str, img, ensureDefaultClient, hiringMode } from '../careers/access.js';
 import { clientGuests, grantPatch, grantsOf, GRANTS, scopePatch } from '../careers/guests.js';
@@ -263,13 +263,18 @@ router.post('/:id/guests', async (req, res) => {
   const [[u]] = await pool.query('SELECT guest_expires_at FROM users WHERE id = ?', [userId]);
   const [[company]] = await pool.query('SELECT name FROM companies WHERE id = ?', [req.user.company_id]);
   const until = u.guest_expires_at ? new Date(u.guest_expires_at).toUTCString() : 'further notice';
+  const closesFr = u.guest_expires_at
+    ? `L'accès prend fin le ${new Date(u.guest_expires_at).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short', timeZone: 'UTC' })} UTC.`
+    : "L'accès reste ouvert jusqu'à nouvel ordre.";
   try {
     await sendMail({
       companyId: req.user.company_id, to: email,
-      subject: `${company?.name || 'Signhire'} — access to the positions of ${c.name}`,
+      subject: L(`${company?.name || 'Signhire'} — access to the positions of ${c.name}`, `${company?.name || 'Signhire'} : accès aux postes de ${c.name}`),
       body: created
-        ? `Hello ${name},\n\n${company?.name || 'We'} gave you access to follow the recruitment for ${c.name}.\n\nLogin: ${APP_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login. The access closes on ${until}.`
-        : `Hello ${name},\n\nYour guest account now also follows the positions of ${c.name}.\n\nLogin: ${APP_URL}/login\nThe access closes on ${until}.`,
+        ? L(`Hello ${name},\n\n${company?.name || 'We'} gave you access to follow the recruitment for ${c.name}.\n\nLogin: ${APP_URL}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login. The access closes on ${until}.`,
+          `Bonjour ${name},\n\n${company?.name ? `${company.name} vous a donné` : 'Nous vous avons donné'} accès au suivi du recrutement pour ${c.name}.\n\nConnexion : ${APP_URL}/login\nE-mail : ${email}\nMot de passe temporaire : ${password}\n\nVous devrez changer ce mot de passe lors de votre première connexion. ${closesFr}`)
+        : L(`Hello ${name},\n\nYour guest account now also follows the positions of ${c.name}.\n\nLogin: ${APP_URL}/login\nThe access closes on ${until}.`,
+          `Bonjour ${name},\n\nVotre compte invité suit désormais aussi les postes de ${c.name}.\n\nConnexion : ${APP_URL}/login\n${closesFr}`),
     });
   } catch { /* best effort */ }
   audit(req.user, 'client_guest_added', `${email} follows ${c.name}${created ? ' (new guest account)' : ''}`);

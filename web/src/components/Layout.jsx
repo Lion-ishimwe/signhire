@@ -35,6 +35,16 @@ export default function Layout() {
   })
 
   useEffect(() => { applyTheme(theme) }, [theme])
+  // The language is also kept on the account: emails and notices are written in it.
+  // In support mode the account belongs to someone else, so it is left alone.
+  const saveLang = (l) => { if (!auth.impersonating && auth.user) api.put('/auth/profile', { language: l }).then((r) => auth.update({ ...auth.user, language: r.user.language })).catch(() => {}) }
+  const chooseLang = (l) => { setLang(l); saveLang(l) }
+  useEffect(() => {
+    const mine = auth.user?.language
+    if (!mine || auth.impersonating) return
+    if (!localStorage.getItem('signhire_lang')) setLang(mine) // a new device: start in the language of the account
+    else if (mine !== lang) saveLang(lang)                      // chosen here before it was saved: keep the choice
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/company/brand').then(setBrand).catch(() => {}) }, [])
   useEffect(() => {
     if (user.role === 'superadmin') return
@@ -205,7 +215,7 @@ export default function Layout() {
           {user.role !== 'superadmin' && <NotificationBell />}
           <select
             className="lang-select" value={lang} aria-label={t('language')}
-            onChange={(e) => setLang(e.target.value)}
+            onChange={(e) => chooseLang(e.target.value)}
           >
             <option value="en">English</option>
             <option value="fr">Français</option>

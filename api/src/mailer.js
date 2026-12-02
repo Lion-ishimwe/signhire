@@ -42,6 +42,35 @@ export function mailReason(e) {
   return m.slice(0, 280) || 'The email could not be sent';
 }
 
+// ---- languages
+// A text is either a plain string or an object made with L(english, french).
+// sendMail picks the recipient's language: the one saved on their account, and for
+// people without an account the default language of the organisation. English otherwise.
+export const LANGS = ['en', 'fr'];
+export const L = (en, fr) => ({ en, fr });
+const isL = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && ('en' in v || 'fr' in v);
+export const pick = (v, lang = 'en') => (isL(v) ? (v[lang] ?? v.en ?? v.fr ?? '') : v);
+// '2026-12-07' as people write it: "7 December 2026" / "7 décembre 2026"
+export const niceDate = (d, lang = 'en') => {
+  const day = d instanceof Date ? d : new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? `${d}T00:00:00Z` : d);
+  return Number.isNaN(day.getTime()) ? String(d ?? '') : day.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+};
+// The same date in both languages, as a text for sendMail
+export const LDate = (d) => L(niceDate(d, 'en'), niceDate(d, 'fr'));
+export async function languageFor(email, companyId = null) {
+  const to = String(email || '').trim().toLowerCase();
+  if (to) {
+    const [users] = await pool.query('SELECT language, company_id FROM users WHERE email = ? AND deleted_at IS NULL ORDER BY is_active DESC, id LIMIT 5', [to]);
+    const u = users.find((x) => companyId && x.company_id === companyId) || users[0];
+    if (u && LANGS.includes(u.language)) return u.language;
+  }
+  if (companyId) {
+    const [[c]] = await pool.query('SELECT language FROM companies WHERE id = ?', [companyId]);
+    if (c && LANGS.includes(c.language)) return c.language;
+  }
+  return 'en';
+}
+
 async function organizationOf(companyId) {
   if (!companyId) return '';
   const [[c]] = await pool.query('SELECT name FROM companies WHERE id = ?', [companyId]);
@@ -50,7 +79,11 @@ async function organizationOf(companyId) {
 // attachments: nodemailer attachment objects ({ filename, path, contentType }); only sent, never stored.
 // buttons: [{ label, url, kind }] shown as buttons in the message (and as "label: address" lines in the plain text).
 // What is stored in the outbox is the plain text, buttons included, so an email can be read and sent again.
-export async function sendMail({ companyId = null, to, subject, body, attachments = [], buttons = [] }) {
+// lang: give it when the caller already knows the recipient's language; otherwise it is looked up.
+export async function sendMail({ companyId = null, to, subject, body, attachments = [], buttons = [], lang = null }) {
+  lang = LANGS.includes(lang) ? lang : await languageFor(to, companyId).catch(() => 'en');
+  subject = pick(subject, lang); body = pick(body, lang);
+  buttons = (buttons || []).map((b) => (b ? { ...b, label: pick(b.label, lang) } : b));
   const links = buttonsAsText(buttons);
   const text = links ? `${body}\n\n${links}` : body;
   const [r] = await pool.query(
@@ -62,7 +95,7 @@ export async function sendMail({ companyId = null, to, subject, body, attachment
     await transport.sendMail({
       from: FROM(),
       to, subject, text,
-      html: renderEmail({ subject, body, buttons, organization: await organizationOf(companyId) }),
+      html: renderEmail({ subject, body, buttons, organization: await organizationOf(companyId), lang }),
       ...(attachments.length ? { attachments } : {}),
     });
     await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [r.insertId]);
@@ -82,7 +115,7 @@ export async function resendMail(id) {
   if (m.status === 'sent') throw Object.assign(new Error('This email was already sent'), { status: 409 });
   if (!transport) throw Object.assign(new Error('Email sending is not set up on this server'), { status: 409 });
   try {
-    await transport.sendMail({ from: FROM(), to: m.to_email, subject: m.subject, text: m.body, html: renderEmail({ subject: m.subject, body: m.body, organization: await organizationOf(m.company_id) }) });
+    await transport.sendMail({ from: FROM(), to: m.to_email, subject: m.subject, text: m.body, html: renderEmail({ subject: m.subject, body: m.body, organization: await organizationOf(m.company_id), lang: await languageFor(m.to_email, m.company_id).catch(() => 'en') }) });
     await pool.query("UPDATE mail_outbox SET status = 'sent', error = NULL WHERE id = ?", [m.id]);
     return { delivered: true };
   } catch (e) {

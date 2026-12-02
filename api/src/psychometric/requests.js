@@ -8,7 +8,7 @@
 import crypto from 'crypto';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L, niceDate } from '../mailer.js';
 
 export const CURRENCY = 'RWF';
 export const money = (n) => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US')}`;
@@ -113,8 +113,8 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
   for (const o of owners) {
     await sendMail({
       to: o.email,
-      subject: `Approve: ${r.company} paid ${money(amount)} for "${test.title}"`,
-      body: [
+      subject: L(`Approve: ${r.company} paid ${money(amount)} for "${test.title}"`, `À approuver : ${r.company} a payé ${money(amount)} pour « ${test.title} »`),
+      body: L([
         `Hello ${o.name || ''},`,
         `${r.company} asks to use the assessment "${test.title}" and confirms that it has paid.`,
         [`Amount: ${money(amount)} (${takers.length} taker${takers.length === 1 ? '' : 's'} x ${money(test.price)})`,
@@ -123,11 +123,20 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
           ref ? `Payment reference: ${ref}` : null].filter(Boolean).join('\n'),
         `Takers:\n${takers.map((k) => `- ${k.name || k.email}`).join('\n')}`,
         'Check that the payment arrived, then approve. The takers are invited only once you approve.',
-      ].join('\n\n'),
+      ].join('\n\n'), [
+        `Bonjour ${o.name || ''},`,
+        `${r.company} demande à utiliser l'évaluation « ${test.title} » et confirme avoir payé.`,
+        [`Montant : ${money(amount)} (${takers.length} participant${takers.length === 1 ? '' : 's'} x ${money(test.price)})`,
+          `Dates d'utilisation : du ${niceDate(startsOn, 'fr')} au ${niceDate(endsOn, 'fr')}`,
+          `Demandé par : ${r.requester || ''} (${r.requester_email || ''})`,
+          ref ? `Référence de paiement : ${ref}` : null].filter(Boolean).join('\n'),
+        `Participants :\n${takers.map((k) => `- ${k.name || k.email}`).join('\n')}`,
+        "Vérifiez que le paiement est bien arrivé, puis approuvez. Les participants ne sont invités qu'une fois la demande approuvée.",
+      ].join('\n\n')),
       buttons: [
-        { label: 'Approve', url: `${link}?do=approve`, kind: 'approve' },
-        { label: 'Decline', url: `${link}?do=decline`, kind: 'decline' },
-        { label: 'View the request', url: `${link}?do=view`, kind: 'plain' },
+        { label: L('Approve', 'Approuver'), url: `${link}?do=approve`, kind: 'approve' },
+        { label: L('Decline', 'Refuser'), url: `${link}?do=decline`, kind: 'decline' },
+        { label: L('View the request', 'Voir la demande'), url: `${link}?do=view`, kind: 'plain' },
       ],
     }).catch((e) => console.error('psychometric request email failed:', e.message));
   }
@@ -154,20 +163,25 @@ export async function decideRequest({ r, action, reason = '', by, user = null })
       } catch (e) { if (e.code === 'ER_DUP_ENTRY') continue; throw e; }
       invited++;
       await sendMail({
-        companyId: r.company_id, to: k.email, subject: `Assessment invitation: ${r.test_title}`,
-        body: `Hello ${k.name || ''},\n\nYou have been invited to complete the assessment "${r.test_title}".\n\nIt is open from ${nice(r.starts_on)} to ${nice(r.ends_on)}.\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.\n\nSign in to start.`,
-        buttons: [{ label: 'Open my assessments', url: `${APP_URL}/login`, kind: 'primary' }],
+        companyId: r.company_id, to: k.email, subject: L(`Assessment invitation: ${r.test_title}`, `Invitation à une évaluation : ${r.test_title}`),
+        body: L(`Hello ${k.name || ''},\n\nYou have been invited to complete the assessment "${r.test_title}".\n\nIt is open from ${nice(r.starts_on)} to ${nice(r.ends_on)}.\n\nThere are no right or wrong answers and no time limit. Answer each statement honestly, based on how you usually think and behave.\n\nSign in to start.`,
+          `Bonjour ${k.name || ''},\n\nNous vous invitons à passer l'évaluation « ${r.test_title} ».\n\nElle est ouverte du ${niceDate(r.starts_on, 'fr')} au ${niceDate(r.ends_on, 'fr')}.\n\nIl n'y a pas de bonnes ou de mauvaises réponses, ni de limite de temps. Répondez honnêtement à chaque affirmation, selon votre façon habituelle de penser et d'agir.\n\nConnectez-vous pour commencer.`),
+        buttons: [{ label: L('Open my assessments', 'Ouvrir mes évaluations'), url: `${APP_URL}/login`, kind: 'primary' }],
       }).catch((e) => console.error('assessment invitation email failed:', e.message));
     }
   }
   if (r.requester_email) {
     await sendMail({
       companyId: r.company_id, to: r.requester_email,
-      subject: approve ? `Approved: "${r.test_title}" for ${r.takers} taker${r.takers === 1 ? '' : 's'}` : `Not approved: "${r.test_title}"`,
+      subject: approve
+        ? L(`Approved: "${r.test_title}" for ${r.takers} taker${r.takers === 1 ? '' : 's'}`, `Approuvée : « ${r.test_title} » pour ${r.takers} participant${r.takers === 1 ? '' : 's'}`)
+        : L(`Not approved: "${r.test_title}"`, `Non approuvée : « ${r.test_title} »`),
       body: approve
-        ? `Hello ${r.requester || ''},\n\nYour request to use "${r.test_title}" was approved (${money(r.amount)}).\n\n${invited} participant${invited === 1 ? ' has' : 's have'} been invited by email. The assessment is open from ${nice(r.starts_on)} to ${nice(r.ends_on)}.`
-        : `Hello ${r.requester || ''},\n\nYour request to use "${r.test_title}" (${money(r.amount)}) was not approved.${why ? `\n\nReason: ${why}` : ''}\n\nNobody was invited. Reply to this email if you think this is a mistake.`,
-      buttons: [{ label: 'Open psychometric assessments', url: `${APP_URL}/psychometric`, kind: 'primary' }],
+        ? L(`Hello ${r.requester || ''},\n\nYour request to use "${r.test_title}" was approved (${money(r.amount)}).\n\n${invited} participant${invited === 1 ? ' has' : 's have'} been invited by email. The assessment is open from ${nice(r.starts_on)} to ${nice(r.ends_on)}.`,
+          `Bonjour ${r.requester || ''},\n\nVotre demande d'utilisation de « ${r.test_title} » a été approuvée (${money(r.amount)}).\n\n${invited} participant${invited === 1 ? ' a été invité' : 's ont été invités'} par e-mail. L'évaluation est ouverte du ${niceDate(r.starts_on, 'fr')} au ${niceDate(r.ends_on, 'fr')}.`)
+        : L(`Hello ${r.requester || ''},\n\nYour request to use "${r.test_title}" (${money(r.amount)}) was not approved.${why ? `\n\nReason: ${why}` : ''}\n\nNobody was invited. Reply to this email if you think this is a mistake.`,
+          `Bonjour ${r.requester || ''},\n\nVotre demande d'utilisation de « ${r.test_title} » (${money(r.amount)}) n'a pas été approuvée.${why ? `\n\nMotif : ${why}` : ''}\n\nPersonne n'a été invité. Répondez à cet e-mail si vous pensez qu'il s'agit d'une erreur.`),
+      buttons: [{ label: L('Open psychometric assessments', 'Ouvrir les évaluations psychométriques'), url: `${APP_URL}/psychometric`, kind: 'primary' }],
     }).catch((e) => console.error('psychometric decision email failed:', e.message));
   }
   audit(user || { id: null, company_id: null, role: 'superadmin', name: by }, 'psych_request_decided',

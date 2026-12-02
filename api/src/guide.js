@@ -17,8 +17,11 @@ export const guideExists = () => { try { return fs.statSync(GUIDE_FILE).size > 0
 export const guideAttachments = () => (guideExists() ? [{ filename: GUIDE_NAME, path: GUIDE_FILE, contentType: 'application/pdf' }] : []);
 
 // Paragraph added to the account email of a new candidate
-export const guideMailNote = () => (guideExists()
-  ? `\n\nA step-by-step Candidate Guide is attached to this email (PDF). It shows how to sign in, take an exam with your camera and screen sharing, attend an interview and use your candidate card. You can open it again at any time under Help once you are signed in, or here: ${GUIDE_URL}`
+// lang 'fr' gives the French paragraph; anything else the English one
+export const guideMailNote = (lang = 'en') => (guideExists()
+  ? (lang === 'fr'
+    ? `\n\nUn Guide du candidat pas à pas est joint à cet e-mail (PDF). Il montre comment se connecter, passer un examen avec la caméra et le partage d'écran, participer à un entretien et utiliser votre carte de candidat. Vous pouvez le rouvrir à tout moment dans Aide une fois connecté, ou ici : ${GUIDE_URL}`
+    : `\n\nA step-by-step Candidate Guide is attached to this email (PDF). It shows how to sign in, take an exam with your camera and screen sharing, attend an interview and use your candidate card. You can open it again at any time under Help once you are signed in, or here: ${GUIDE_URL}`)
   : '');
 
 export function sendGuide(req, res) {

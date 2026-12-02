@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { guideAttachments, guideMailNote } from '../guide.js';
 
 async function nextCandidateNo(companyId) {
@@ -20,8 +20,9 @@ async function welcome(a, password, candidateNo) {
   try {
     await sendMail({
       companyId: a.company_id, to: a.email,
-      subject: `${company?.name || 'Signhire'} — your candidate account`,
-      body: `Hello ${a.name},\n\nFollowing your application${a.job_title ? ` for ${a.job_title}` : ''}, ${company?.name || 'we'} created a candidate account for you so you can take the next steps of the process.\n\nLogin: ${APP_URL}/login\nEmail: ${a.email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.\nYour candidate number is ${candidateNo}.${guideMailNote()}`,
+      subject: L(`${company?.name || 'Signhire'} — your candidate account`, `${company?.name || 'Signhire'} : votre compte candidat`),
+      body: L(`Hello ${a.name},\n\nFollowing your application${a.job_title ? ` for ${a.job_title}` : ''}, ${company?.name || 'we'} created a candidate account for you so you can take the next steps of the process.\n\nLogin: ${APP_URL}/login\nEmail: ${a.email}\nTemporary password: ${password}\n\nYou will be asked to change this password on first login.\nYour candidate number is ${candidateNo}.${guideMailNote()}`,
+        `Bonjour ${a.name},\n\nÀ la suite de votre candidature${a.job_title ? ` au poste ${a.job_title}` : ''}, ${company?.name ? `${company.name} a créé` : 'nous avons créé'} un compte candidat pour vous, afin que vous puissiez poursuivre les prochaines étapes du processus.\n\nConnexion : ${APP_URL}/login\nE-mail : ${a.email}\nMot de passe temporaire : ${password}\n\nVous devrez changer ce mot de passe lors de votre première connexion.\nVotre numéro de candidat est ${candidateNo}.${guideMailNote('fr')}`),
       attachments: guideAttachments(),
     });
   } catch { /* best effort */ }

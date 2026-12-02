@@ -3,11 +3,11 @@ import { pool } from '../db.js';
 import { notifyInterviewDone } from '../notify.js';
 import { audit } from '../audit.js';
 import { requireAuth, normalizePerms } from '../auth.js';
-import { sendMail, APP_URL } from '../mailer.js';
+import { sendMail, APP_URL, L } from '../mailer.js';
 import { companyAiEnabled, noDash, NO_DASH_RULE } from './aiRoutes.js';
 import { complete, configured, AIError, budgetExceeded, BUDGET_MESSAGE, canTranscribe } from '../ai.js';
 import { userContent, docxToText, xlsxToText } from '../assistant/attachments.js';
-import { DEFAULT_EMAIL_SUBJECT, DEFAULT_EMAIL_BODY, DEFAULT_THANKS } from '../interviews/templates.js';
+import { DEFAULT_EMAIL_SUBJECT, DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT_FR, DEFAULT_EMAIL_BODY_FR, DEFAULT_THANKS } from '../interviews/templates.js';
 import { runAiReview, RECS, DEFAULT_SCALE, scaleOf, weightedScore, parseJson } from '../interviews/scoring.js';
 import { putFrames, getFrames, requestWatch, takeOffers, putAnswer, takeAnswer, stopWatch, endSession } from '../liveProctor.js';
 import { joinRoom, pollRoom, signal as roomSignal, leaveRoom, endRoom, roomState, participantOf, startedAtOf, endedAtOf, setQuestion, currentQuestionOf } from '../interviewRoom.js';
@@ -880,7 +880,7 @@ router.get('/:id/audience', viewer, async (req, res) => {
 function fillTemplate(text, vars) {
   return String(text || '').replace(/\{(name|interview|organization|closing_date|closing_line|how_line|link)\}/g, (_, k) => vars[k] ?? '');
 }
-const fmtWhen = (d) => new Date(d).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtWhen = (d, lang = 'en') => new Date(d).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const fmtTime = (d) => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 // One sentence on how the candidate attends, by interview type and attendance
 function howLine(i) {
@@ -892,21 +892,55 @@ function howLine(i) {
   }
   return i.mode === 'live' ? 'Your interviewer will share the date and time with you.' : 'You can answer in your own time, one question at a time, by typing or recording a short audio answer.';
 }
+// The same sentence in French
+function howLineFr(i) {
+  const att = attendanceOf(i);
+  if (att === 'slots') return "Veuillez vous connecter et choisir la date et l'heure qui vous conviennent dans le planning proposé.";
+  if (att === 'session') {
+    const when = i.opens_at ? ` le ${fmtWhen(i.opens_at, 'fr')}` : '';
+    return i.mode === 'live' ? `Il aura lieu${when}. Vous rejoignez la salle d'entretien depuis votre tableau de bord ; elle ouvre 30 minutes avant.` : `Il aura lieu${when} et tout le monde commence en même temps ; veuillez donc vous connecter quelques minutes à l'avance.`;
+  }
+  return i.mode === 'live' ? "Votre intervieweur vous communiquera la date et l'heure." : 'Vous pouvez répondre à votre rythme, une question à la fois, par écrit ou en enregistrant une courte réponse audio.';
+}
 async function mailVars(i, user) {
   const [[org]] = i.company_id ? await pool.query('SELECT name FROM companies WHERE id = ?', [i.company_id]) : [[{ name: 'Signhire' }]];
   const closing = i.closes_at && attendanceOf(i) !== 'slots' ? new Date(i.closes_at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   return { name: (user.name || '').trim() || 'there', interview: i.title, organization: org?.name || 'Signhire', closing_date: closing, closing_line: closing ? ` Please complete it by ${closing}.` : '', how_line: howLine(i), link: `${APP_URL}/login` };
 }
+// The same values for a French email. Names, titles and the link are data and stay as they are.
+function frVars(i, user, vars) {
+  const name = (user.name || '').trim();
+  const closing = i.closes_at && attendanceOf(i) !== 'slots' ? new Date(i.closes_at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return { ...vars, name, hello: name ? `Bonjour ${name},` : 'Bonjour,', closing_date: closing, closing_line: closing ? ` Veuillez le terminer avant le ${closing}.` : '', how_line: howLineFr(i) };
+}
+// The invitation as it is sent. An organisation's own wording goes out as written;
+// the standard wording also has a French version, for people who read French.
+const sameText = (a, b) => String(a || '').replace(/\r\n/g, '\n').trim() === String(b || '').replace(/\r\n/g, '\n').trim();
+function inviteMail(i, user, vars) {
+  const subject = fillTemplate(i.email_subject || DEFAULT_EMAIL_SUBJECT, vars);
+  const body = fillTemplate(i.email_body || DEFAULT_EMAIL_BODY, vars);
+  if (!sameText(subject, fillTemplate(DEFAULT_EMAIL_SUBJECT, vars)) || !sameText(body, fillTemplate(DEFAULT_EMAIL_BODY, vars))) return { subject, body };
+  const fr = frVars(i, user, vars);
+  return { subject: L(subject, fillTemplate(DEFAULT_EMAIL_SUBJECT_FR, fr)), body: L(body, fillTemplate(DEFAULT_EMAIL_BODY_FR, fr).replace(/^Bonjour ,/, 'Bonjour,')) };
+}
 // Booking emails: confirmed / changed (by the candidate or staff) / cancelled (slot removed or booking released)
 async function sendBookingMail(i, user, slot, kind) {
   if (!user?.email) return;
   const vars = await mailVars(i, user);
+  const fr = frVars(i, user, vars);
   const when = `${fmtWhen(slot.starts_at)} to ${fmtTime(slot.ends_at)}`;
+  const whenFr = `${fmtWhen(slot.starts_at, 'fr')} jusqu'à ${fmtTime(slot.ends_at)}`;
   let body;
+  let bodyFr;
   if (kind === 'cancelled') {
     body = `Hello ${vars.name},
 
 Your interview time on ${when} for "${i.title}" (${vars.organization}) has been released. Please sign in and choose another time: ${vars.link}
+
+${vars.organization}`;
+    bodyFr = `${fr.hello}
+
+Votre créneau d'entretien du ${whenFr} pour « ${i.title} » (${vars.organization}) a été libéré. Veuillez vous connecter et choisir un autre créneau : ${vars.link}
 
 ${vars.organization}`;
   } else {
@@ -927,8 +961,29 @@ ${change}
 Dashboard: ${vars.link}
 
 ${vars.organization}`;
+    const howFr = i.mode === 'live'
+      ? "Rejoignez la salle d'entretien depuis votre tableau de bord ; elle ouvre 30 minutes avant votre créneau."
+      : "Connectez-vous quelques minutes à l'avance : le bouton Commencer se débloque à cette heure-là, et l'entretien doit être terminé avant la fin de votre créneau.";
+    const changeFr = new Date(slot.starts_at).getTime() - cutoff > Date.now() ? `Vous pouvez modifier ce créneau depuis votre tableau de bord jusqu'au ${fmtWhen(new Date(slot.starts_at).getTime() - cutoff, 'fr')}.` : "Ce créneau ne peut plus être modifié depuis votre tableau de bord ; contactez l'organisation si vous ne pouvez pas y assister.";
+    bodyFr = `${fr.hello}
+
+Votre créneau pour l'entretien « ${i.title} » de ${vars.organization} est ${kind === 'changed' ? 'désormais le suivant' : 'confirmé'} :
+
+${whenFr}${slot.label ? ` (${slot.label})` : ''}
+
+${howFr}
+${changeFr}
+
+Tableau de bord : ${vars.link}
+
+${vars.organization}`;
   }
-  try { await sendMail({ companyId: i.company_id, to: user.email, subject: `${kind === 'cancelled' ? 'Interview time released' : kind === 'changed' ? 'Your interview time has changed' : 'Your interview time is confirmed'}: ${i.title}`, body }); }
+  try {
+    await sendMail({ companyId: i.company_id, to: user.email,
+      subject: L(`${kind === 'cancelled' ? 'Interview time released' : kind === 'changed' ? 'Your interview time has changed' : 'Your interview time is confirmed'}: ${i.title}`,
+        `${kind === 'cancelled' ? "Créneau d'entretien libéré" : kind === 'changed' ? "Votre créneau d'entretien a changé" : "Votre créneau d'entretien est confirmé"} : ${i.title}`),
+      body: L(body, bodyFr) });
+  }
   catch (e) { console.error('booking mail failed:', e.message); }
 }
 
@@ -970,7 +1025,7 @@ router.post('/:id/send', viewer, manager, async (req, res) => {
     catch (e) { if (e.code === 'ER_DUP_ENTRY') continue; throw e; }
     sent++;
     const vars = await mailVars(i, u);
-    await sendMail({ companyId: i.company_id, to: u.email, subject: fillTemplate(i.email_subject || DEFAULT_EMAIL_SUBJECT, vars), body: fillTemplate(i.email_body || DEFAULT_EMAIL_BODY, vars) });
+    await sendMail({ companyId: i.company_id, to: u.email, ...inviteMail(i, u, vars) });
   }
   await pool.query('UPDATE interviews SET sent_at = COALESCE(sent_at, NOW()) WHERE id = ?', [i.id]);
   audit(req.user, 'interview_sent', `Sent interview "${i.title}" to ${sent} candidate(s)${examId ? ` (took exam #${examId})` : ''}`);
@@ -1032,7 +1087,18 @@ As a panel member you can open the interview, join the live interview room with 
 Open the interview: ${APP_URL}/interviews/${i.id}?tab=candidates
 
 ${orgName}`;
-  try { await sendMail({ companyId: i.company_id, to: u.email, subject: `You are on the interview panel: ${i.title}`, body }); } catch (e) { console.error('Panel mail failed:', e.message); }
+  const bodyFr = `Bonjour${u.name ? ` ${u.name}` : ''},
+
+${by} vous invite à rejoindre le jury de l'entretien « ${i.title} »${i.job_title ? ` (${i.job_title})` : ''} chez ${orgName}.${note ? `
+
+${note}` : ''}
+
+En tant que membre du jury, vous pouvez ouvrir l'entretien, rejoindre la salle d'entretien en direct avec le candidat et remplir votre propre grille d'évaluation.
+
+Ouvrir l'entretien : ${APP_URL}/interviews/${i.id}?tab=candidates
+
+${orgName}`;
+  try { await sendMail({ companyId: i.company_id, to: u.email, subject: L(`You are on the interview panel: ${i.title}`, `Vous faites partie du jury de l'entretien : ${i.title}`), body: L(body, bodyFr) }); } catch (e) { console.error('Panel mail failed:', e.message); }
   audit(req.user, 'interview_panel_added', `Added ${u.name || u.email} to the panel of "${i.title}"`);
   res.status(201).json({ id: r.insertId, user_id: u.id, name: u.name, email: u.email, role: u.role, is_active: true, invited_by_name: by, created_at: new Date().toISOString() });
 });
@@ -1060,7 +1126,20 @@ Sign in and it will open on your dashboard: ${vars.link}
 Thank you for your time.
 
 ${vars.organization}`;
-  await sendMail({ companyId: i.company_id, to: v.email, subject: `Reminder: ${i.title}`, body });
+  const fr = frVars(i, v, vars);
+  const whenFr = attendanceOf(i) === 'slots'
+    ? (v.slot_starts_at ? ` Votre créneau : ${fmtWhen(v.slot_starts_at, 'fr')} jusqu'à ${fmtTime(v.slot_ends_at)}.` : ' Veuillez choisir votre créneau dans le planning proposé.')
+    : attendanceOf(i) === 'session' && i.opens_at ? ` Il aura lieu le ${fmtWhen(i.opens_at, 'fr')}.` : '';
+  const bodyFr = `${fr.hello}
+
+Nous vous rappelons que l'entretien « ${i.title} » de ${vars.organization} vous attend toujours.${whenFr}${fr.closing_line}
+
+Connectez-vous et il s'ouvrira sur votre tableau de bord : ${vars.link}
+
+Merci pour votre temps.
+
+${vars.organization}`;
+  await sendMail({ companyId: i.company_id, to: v.email, subject: L(`Reminder: ${i.title}`, `Rappel : ${i.title}`), body: L(body, bodyFr) });
   await pool.query('UPDATE interview_invites SET reminded_at = NOW() WHERE id = ?', [v.id]);
 }
 
@@ -1886,7 +1965,10 @@ my.post('/:inviteId/submit', async (req, res) => {
 async function notifySubmission(v) {
   if (!v.invited_by) return;
   const link = `/interviews/${v.interview_id}/review/${v.id}`;
-  await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [v.invited_by, 'Interview submitted', `A candidate has submitted the interview "${v.title}".`, link]);
+  // the notice is written in the language of the person who sent the invitation
+  const [[who]] = await pool.query('SELECT language FROM users WHERE id = ?', [v.invited_by]);
+  const fr = who?.language === 'fr';
+  await pool.query('INSERT INTO notices (user_id, subject, body, link) VALUES (?, ?, ?, ?)', [v.invited_by, fr ? 'Entretien soumis' : 'Interview submitted', fr ? `Un candidat a soumis l'entretien « ${v.title} ».` : `A candidate has submitted the interview "${v.title}".`, link]);
 }
 
 // Background sweep (every minute): an in-progress interview whose window
