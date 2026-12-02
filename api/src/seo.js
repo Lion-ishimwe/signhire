@@ -103,18 +103,18 @@ const FAQ = [
   ['What do candidates need?', 'A computer, a camera and a web browser. There is nothing to install.'],
   ['How does Signhire keep exams fair?', 'Exams are monitored through the camera and screen sharing. Every integrity event is recorded with the time and a snapshot, and candidates can appeal a result.'],
   ['Which languages does Signhire support?', 'English and French.'],
-  ['How much does Signhire cost?', `There are three plans, billed per month in Rwandan francs: Basic at RWF 150,000, Premium at RWF 240,000 and Gold at RWF 385,000. Psychometric assessments are paid per use. The full list is on ${SITE}/pricing.`],
+  ['How much does Signhire cost?', `There are three plans, billed per month in Rwandan francs: Basic at RWF 179,000, Premium at RWF 279,000 and Gold at RWF 449,000. Psychometric assessments are paid per use. The full list is on ${SITE}/pricing.`],
   ['How do I get Signhire for my organisation?', `Contact the Signhire team through the form on ${SITE} or by email at ${EMAIL}.`],
 ];
 const list = (rows, tag = 'h3') => rows.map(([a, b]) => `<${tag}>${esc(a)}</${tag}>\n<p>${esc(b)}</p>`).join('\n');
 
 // ---- the price list. The same figures are shown by web/src/pages/public/Pricing.jsx: change both together.
 export const PRICE_PLANS = [
-  { name: 'Basic', price: 150000, summary: 'Recruit and assess candidates from application to signed offer.',
+  { name: 'Basic', price: 179000, summary: 'Recruit and assess candidates from application to signed offer.',
     points: ['Careers page and hiring pipeline', 'Proctored online exams and item bank', 'Recorded and live video interviews', 'Offer letters and contracts with e-signature', 'Psychometric assessments, paid per use'] },
-  { name: 'Premium', price: 240000, summary: 'Everything in Basic, with AI, surveys and e-signature for any document. The preferred plan.',
+  { name: 'Premium', price: 279000, summary: 'Everything in Basic, with AI, surveys and e-signature for any document. The preferred plan.',
     points: ['Everything in Basic', 'AI: exam drafting, marking suggestions, candidate match score, Ask AI', 'Surveys and feedback', 'E-signature for any document, not only recruitment'] },
-  { name: 'Gold', price: 385000, summary: 'Everything in Premium, plus managing the people you hire.',
+  { name: 'Gold', price: 449000, summary: 'Everything in Premium, plus managing the people you hire.',
     points: ['Everything in Premium', 'People: employee records and documents', 'Leave requests, balances and approvals'] },
 ];
 const rwf = (n) => `RWF ${n.toLocaleString('en-US')}`;

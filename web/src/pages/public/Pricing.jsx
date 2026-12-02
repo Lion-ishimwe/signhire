@@ -9,9 +9,9 @@ import Icon from '../../components/icons.jsx'
 // change both together.
 const EMAIL = 'signhirecompany@gmail.com'
 const PLANS = [
-  { id: 'basic', price: 150000, points: ['price_f_careers', 'price_f_exams', 'price_f_interviews', 'price_f_docs_recruit', 'price_f_psych'] },
-  { id: 'premium', price: 240000, preferred: true, points: ['price_f_all_basic', 'price_f_ai', 'price_f_surveys', 'price_f_docs_full'] },
-  { id: 'gold', price: 385000, points: ['price_f_all_premium', 'price_f_people', 'price_f_leave'] },
+  { id: 'basic', price: 179000, points: ['price_f_careers', 'price_f_exams', 'price_f_interviews', 'price_f_docs_recruit', 'price_f_psych'] },
+  { id: 'premium', price: 279000, preferred: true, points: ['price_f_all_basic', 'price_f_ai', 'price_f_surveys', 'price_f_docs_full'] },
+  { id: 'gold', price: 449000, points: ['price_f_all_premium', 'price_f_people', 'price_f_leave'] },
 ]
 const amount = (n) => n.toLocaleString('en-US')
 
