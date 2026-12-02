@@ -1435,6 +1435,20 @@ export async function initSchema() {
     'ALTER TABLE sign_documents ADD COLUMN sent_by_support INT NULL',
     // The language of emails to people who have no account in the organisation (outside signers, new applicants)
     "ALTER TABLE companies ADD COLUMN language VARCHAR(2) NOT NULL DEFAULT 'en'",
+    // Leave plans: leave someone intends to take. Not a request: no approval, no days taken.
+    `CREATE TABLE IF NOT EXISTS leave_plans (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      employee_id INT NOT NULL,
+      type_id INT NULL,
+      start_date DATE NOT NULL,
+      end_date DATE NOT NULL,
+      note VARCHAR(300) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_leave_plan_company (company_id, start_date), INDEX idx_leave_plan_employee (employee_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

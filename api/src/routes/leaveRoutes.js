@@ -196,6 +196,79 @@ router.get('/requests/:id/attachment', wrap(async (req, res) => {
   res.sendFile(uploadPath(r.attachment_path), (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'The file is missing on the server' }); });
 }));
 
+// ================= everyone: leave plans =================
+// A plan is leave someone intends to take. It is not a request: nobody approves it
+// and it takes no days. Who sees the plans of others is a setting; HR always does.
+const PLAN = `SELECT p.id, p.employee_id, p.type_id, DATE_FORMAT(p.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(p.end_date, '%Y-%m-%d') AS end_date, p.note, p.created_at,
+    CONCAT(e.first_name, ' ', e.last_name) AS employee, d.name AS department, t.name AS type
+  FROM leave_plans p JOIN employees e ON e.id = p.employee_id AND e.deleted_at IS NULL LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN leave_types t ON t.id = p.type_id`;
+async function cleanPlan(req) {
+  const b = req.body || {};
+  const start = cleanDay(b.start_date), end = cleanDay(b.end_date);
+  if (!start || !end) throw fail(400, 'Choose the first and the last day');
+  if (end < start) throw fail(400, 'The last day cannot be before the first day');
+  if (end < today()) throw fail(400, 'A plan is for leave that is still to come');
+  if ((new Date(end) - new Date(start)) / 86400000 > 366) throw fail(400, 'A plan cannot be longer than a year');
+  let typeId = null;
+  if (Number(b.type_id) > 0) {
+    const [[t]] = await pool.query('SELECT id FROM leave_types WHERE id = ? AND company_id = ? AND active = 1', [Number(b.type_id), req.user.company_id]);
+    if (!t) throw fail(400, 'That leave type is not in use');
+    typeId = t.id;
+  }
+  return { start, end, typeId, note: str(b.note, 300) || null };
+}
+router.get('/plans', wrap(async (req, res) => {
+  const cid = req.user.company_id;
+  const settings = await getSettings(cid);
+  const rule = settings.custom.plans;
+  const types = (await listTypes(cid)).filter((t) => t.active).map((t) => ({ id: t.id, name: t.name }));
+  const seen_by = rule.everyone ? 'everyone' : rule.supervisors && rule.people.length ? 'supervisors_people' : rule.supervisors ? 'supervisors' : rule.people.length ? 'people' : 'hr';
+  if (!rule.enabled || (!req.me && !req.hr)) return res.json({ enabled: rule.enabled, is_employee: !!req.me, hr: req.hr, seen_by, types, mine: [], others: [] });
+  const [rows] = await pool.query(`${PLAN} WHERE p.company_id = ? AND p.end_date >= CURDATE() ORDER BY p.start_date, p.id LIMIT 2000`, [cid]);
+  // whose plans may I see: HR all; everyone when switched on; the people under me; or I am one of the chosen people
+  let mayAll = req.hr || rule.everyone || (!!req.me && rule.people.includes(req.me.id));
+  const under = new Set();
+  if (!mayAll && req.me && rule.supervisors) {
+    const people = await employeesFor(cid);
+    const boss = new Map(people.map((p) => [p.id, p.supervisor_id]));
+    for (const p of people) { let up = boss.get(p.id), hops = 0; while (up && hops++ < 20) { if (up === req.me.id) { under.add(p.id); break; } up = boss.get(up); } }
+  }
+  const visible = rows.filter((p) => p.employee_id === req.me?.id || mayAll || under.has(p.employee_id));
+  const holidays = visible.length ? await holidaySet(cid, visible[0].start_date, visible.reduce((m, p) => (p.end_date > m ? p.end_date : m), visible[0].end_date)) : new Set();
+  const shapePlan = (p) => ({ id: p.id, employee_id: p.employee_id, employee: p.employee, department: p.department, type_id: p.type_id, type: p.type, start_date: p.start_date, end_date: p.end_date, note: p.note, days: countDays(p.start_date, p.end_date, settings, holidays) });
+  res.json({ enabled: true, is_employee: !!req.me, hr: req.hr, seen_by, types,
+    mine: visible.filter((p) => p.employee_id === req.me?.id).map(shapePlan), others: visible.filter((p) => p.employee_id !== req.me?.id).map(shapePlan) });
+}));
+const plansOn = async (req) => { if (!(await getSettings(req.user.company_id)).custom.plans.enabled) throw fail(403, 'Leave plans are switched off for your organisation'); };
+router.post('/plans', wrap(async (req, res) => {
+  await plansOn(req);
+  if (!req.me) throw fail(403, 'You have no employee profile to plan leave with');
+  const p = await cleanPlan(req);
+  const [[clash]] = await pool.query('SELECT id FROM leave_plans WHERE employee_id = ? AND start_date <= ? AND end_date >= ? LIMIT 1', [req.me.id, p.end, p.start]);
+  if (clash) throw fail(409, 'You already have a plan on these dates');
+  const [r] = await pool.query('INSERT INTO leave_plans (company_id, employee_id, type_id, start_date, end_date, note) VALUES (?, ?, ?, ?, ?, ?)', [req.user.company_id, req.me.id, p.typeId, p.start, p.end, p.note]);
+  audit(req.user, 'leave_plan', `Planned leave from ${p.start} to ${p.end}`);
+  res.status(201).json({ id: r.insertId });
+}));
+router.put('/plans/:id', wrap(async (req, res) => {
+  await plansOn(req);
+  const [[cur]] = await pool.query('SELECT id, employee_id FROM leave_plans WHERE id = ? AND company_id = ?', [req.params.id, req.user.company_id]);
+  if (!cur || cur.employee_id !== req.me?.id) throw fail(404, 'Plan not found');
+  const p = await cleanPlan(req);
+  const [[clash]] = await pool.query('SELECT id FROM leave_plans WHERE employee_id = ? AND id <> ? AND start_date <= ? AND end_date >= ? LIMIT 1', [cur.employee_id, cur.id, p.end, p.start]);
+  if (clash) throw fail(409, 'You already have a plan on these dates');
+  await pool.query('UPDATE leave_plans SET type_id = ?, start_date = ?, end_date = ?, note = ? WHERE id = ?', [p.typeId, p.start, p.end, p.note, cur.id]);
+  res.json({ ok: true });
+}));
+// The owner removes their plan; HR may remove any
+router.delete('/plans/:id', wrap(async (req, res) => {
+  const [[cur]] = await pool.query('SELECT id, employee_id FROM leave_plans WHERE id = ? AND company_id = ?', [req.params.id, req.user.company_id]);
+  if (!cur || (cur.employee_id !== req.me?.id && !req.hr)) throw fail(404, 'Plan not found');
+  await pool.query('DELETE FROM leave_plans WHERE id = ?', [cur.id]);
+  audit(req.user, 'leave_plan', `Removed leave plan #${cur.id}`);
+  res.json({ ok: true });
+}));
+
 // ================= HR =================
 // ---- settings
 const settingsOf = async (cid) => {

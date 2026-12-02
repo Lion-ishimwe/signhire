@@ -41,9 +41,10 @@ export function BalanceCards({ balances, onRequest }) {
 }
 
 // Ask for leave. forEmployee: HR asking for someone else (may be in the past, may be approved at once).
-export function RequestModal({ balances, type, people = [], forEmployee = null, rules = {}, onClose, onDone }) {
+// initial: dates (and type) to start from, for example from a leave plan
+export function RequestModal({ balances, type, people = [], forEmployee = null, rules = {}, initial = null, onClose, onDone }) {
   const { t } = useI18n()
-  const [f, setF] = useState({ type_id: type?.type_id || balances[0]?.type_id || '', start_date: '', end_date: '', half_day: false, backup_id: '', reason: '', approved: false })
+  const [f, setF] = useState({ type_id: type?.type_id || (balances.some((x) => x.type_id === initial?.type_id) ? initial.type_id : '') || balances[0]?.type_id || '', start_date: initial?.start_date || '', end_date: initial?.end_date || '', half_day: false, backup_id: '', reason: '', approved: false })
   const [file, setFile] = useState(null)
   const [count, setCount] = useState(null)
   const [busy, setBusy] = useState(false)

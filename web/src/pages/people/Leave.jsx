@@ -4,10 +4,11 @@ import { api, downloadFile } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
 import { when } from './common.jsx'
+import LeavePlans from './LeavePlans.jsx'
 import { RequestModal, RequestRow, RequestDetail, WhoIsOut, ImportModal, REQ_STATUS, statusLabel, waitingOn, freqLabel, groupLabel, days } from './leaveCommon.jsx'
 
 // People -> Leave, for HR: Overview, All requests, All balances, Add / Deduct, Carried days.
-const TABS = [['overview', 'lv_tab_overview'], ['requests', 'lv_tab_requests'], ['balances', 'lv_tab_balances'], ['adjust', 'lv_tab_adjust'], ['carried', 'lv_tab_carried']]
+const TABS = [['overview', 'lv_tab_overview'], ['requests', 'lv_tab_requests'], ['plans', 'lp_tab'], ['balances', 'lv_tab_balances'], ['adjust', 'lv_tab_adjust'], ['carried', 'lv_tab_carried']]
 const YEAR = new Date().getFullYear()
 const n = (v) => (Number.isInteger(v) ? v : Number(v).toFixed(1))
 
@@ -23,6 +24,7 @@ export default function Leave() {
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {tab === 'overview' && <Overview setError={setError} />}
       {tab === 'requests' && <Requests setError={setError} />}
+      {tab === 'plans' && <LeavePlans all setError={setError} />}
       {tab === 'balances' && <Balances setError={setError} />}
       {tab === 'adjust' && <Adjust setError={setError} />}
       {tab === 'carried' && <Carried setError={setError} />}
@@ -129,7 +131,6 @@ function Requests({ setError }) {
         {filtered && !filtersOpen && <button className="btn ghost sm" onClick={() => { setF(NO_FILTER); setQ('') }}>{t('lv_clear_filters')}</button>}
         {rows && <span className="small dim">{t(shown.length === 1 ? 'lv_n_requests_one' : 'lv_n_requests_many').replace('{n}', shown.length)}</span>}
         <span style={{ marginLeft: 'auto' }} className="row">
-          <Link className="btn ghost" to="/people/leave?tab=balances"><Icon name="plus" size={15} /> {t('lv_file_someone')}</Link>
           <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> {t('lv_import_excel')}</button>
           <button className="btn ghost" onClick={() => downloadFile(`/people/leave/requests/export?${qs}`, `leave-requests-${new Date().toISOString().slice(0, 10)}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> {t('lv_export')}</button>
         </span>

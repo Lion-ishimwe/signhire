@@ -160,6 +160,22 @@ export default function LeaveSettings() {
 
       {part === 'rules' && (
         <div className="lvs-rules">
+          <Rule icon="calendar" title={t('lvs_r_plans')} text={t('lvs_r_plans_txt')} on={rules.plans?.enabled !== false} onToggle={(v) => saveRules({ plans: { ...rules.plans, enabled: v } })}>
+            <div style={{ display: 'grid', gap: 8, width: '100%' }}>
+              <div className="small"><strong>{t('lvs_plans_who')}</strong> <span className="dim">{t('lvs_plans_hr')}</span></div>
+              <label className="doc-check"><input type="checkbox" checked={!!rules.plans?.everyone} onChange={(e) => saveRules({ plans: { ...rules.plans, everyone: e.target.checked } })} /> {t('lvs_plans_everyone')}</label>
+              <label className="doc-check"><input type="checkbox" disabled={!!rules.plans?.everyone} checked={!!rules.plans?.everyone || rules.plans?.supervisors !== false} onChange={(e) => saveRules({ plans: { ...rules.plans, supervisors: e.target.checked } })} /> {t('lvs_plans_supervisors')}</label>
+              <div>
+                <div className="small" style={{ marginBottom: 4 }}>{t('lvs_plans_people')}</div>
+                <div className="lvs-people">
+                  {s.people.map((p) => { const on = (rules.plans?.people || []).includes(p.id); return (
+                    <label key={p.id} className="doc-check"><input type="checkbox" disabled={!!rules.plans?.everyone} checked={on} onChange={() => saveRules({ plans: { ...rules.plans, people: on ? rules.plans.people.filter((x) => x !== p.id) : [...(rules.plans?.people || []), p.id] } })} /> {p.name}</label>
+                  ) })}
+                  {s.people.length === 0 && <span className="small dim">{t('lvs_plans_no_people')}</span>}
+                </div>
+              </div>
+            </div>
+          </Rule>
           <Rule icon="clock" title={t('lvs_r_remind')} text={t('lvs_r_remind_txt')} on={rules.reminders.enabled} onToggle={(v) => saveRules({ reminders: { ...rules.reminders, enabled: v } })}>
             <label>{t('lvs_days_ahead')}<input type="number" min="1" max="30" value={rules.reminders.days_before} onChange={(e) => setRules({ ...rules, reminders: { ...rules.reminders, days_before: e.target.value } })} /></label>
             <button className="btn sm" onClick={() => saveRules({ reminders: rules.reminders })}>{t('save')}</button>

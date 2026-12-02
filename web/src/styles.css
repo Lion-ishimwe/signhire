@@ -2511,3 +2511,9 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .lv-card .lv-dot { background: color-mix(in srgb, var(--lv, var(--accent)) 14%, transparent) !important; color: var(--lv, var(--accent)); }
 .btn.lv-take { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: none; }
 .btn.lv-take:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* Leave plans */
+.lp-card .lv-row:first-of-type { border-top: 0; }
+.lvs-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 180px; overflow-y: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.lvs-rule-fields label.doc-check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--text); font-weight: 500; }
+.lvs-rule-fields label.doc-check input { width: 16px; height: 16px; flex: none; margin: 0; }

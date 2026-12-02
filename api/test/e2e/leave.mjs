@@ -329,6 +329,42 @@ await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
   ok('the filters offer the leave types and departments of the organisation, to HR only', opts.status === 200 && opts.d.types.some((t) => t.id === annual) && opts.d.departments.some((d) => d.id === dep.id) && (await j(`${L}/requests/filters`, {}, emp.token)).status === 403, opts.d);
 }
 
+// ---- leave plans: intended leave, seen by the people the organisation chose
+{
+  const P = `${L}/plans`;
+  const setPlans = (plans) => j(`${L}/settings`, { method: 'PUT', body: { custom: { plans } } }, A);
+  const d1 = dayOf(6, 1), d2 = dayOf(6, 3);
+  const dflt = (await j(`${L}/settings`, {}, A)).d.custom.plans;
+  ok('leave plans are on by default, seen by supervisors and HR', dflt.enabled === true && dflt.supervisors === true && dflt.everyone === false && dflt.people.length === 0, dflt);
+  const made = await j(P, { method: 'POST', body: { type_id: annual, start_date: d1, end_date: d2, note: 'Family visit' } }, emp.token);
+  ok('an employee writes down leave they intend to take', made.status === 201 && made.d.id > 0, made);
+  const before = bal(await mine(), 'Annual leave');
+  const own = (await j(P, {}, emp.token)).d;
+  ok('they see their own plan, with its working days, and no days are taken', own.enabled && own.mine.length === 1 && own.mine[0].start_date === d1 && own.mine[0].note === 'Family visit' && own.mine[0].days > 0 && own.mine[0].type === 'Annual leave'
+    && before.pending === bal(await mine(), 'Annual leave').pending && (await pool.query('SELECT COUNT(*) AS n FROM leave_requests WHERE employee_id = ? AND start_date = ?', [emp.id, d1]))[0][0].n === 0, own);
+  ok('dates must make sense, a plan cannot overlap another, and the leave type must be in use', (await j(P, { method: 'POST', body: { start_date: d2, end_date: d1 } }, emp.token)).status === 400
+    && (await j(P, { method: 'POST', body: { start_date: '2001-01-01', end_date: '2001-01-02' } }, emp.token)).status === 400
+    && (await j(P, { method: 'POST', body: { start_date: d2, end_date: d2 } }, emp.token)).status === 409
+    && (await j(P, { method: 'POST', body: { start_date: dayOf(7, 1), end_date: dayOf(7, 1), type_id: 99999999 } }, emp.token)).status === 400);
+  const bossSees = (await j(P, {}, boss.token)).d, hanaSees = (await j(P, {}, hana.token)).d, hrSees = (await j(P, {}, A)).d;
+  ok('the supervisor and HR see it, a colleague does not', bossSees.others.some((p) => p.id === made.d.id && p.employee === 'Emma Leave') && bossSees.seen_by === 'supervisors'
+    && !hanaSees.others.some((p) => p.id === made.d.id) && [...hrSees.mine, ...hrSees.others].some((p) => p.id === made.d.id), { boss: bossSees.others.length, hana: hanaSees.others.length });
+  await setPlans({ people: [hana.id] });
+  ok('a chosen person sees everyone\'s plans', (await j(P, {}, hana.token)).d.others.some((p) => p.id === made.d.id) && (await j(P, {}, hana.token)).d.seen_by === 'supervisors_people');
+  await setPlans({ people: [], supervisors: false });
+  ok('with supervisors switched off only HR sees it', !(await j(P, {}, boss.token)).d.others.some((p) => p.id === made.d.id) && (await j(P, {}, boss.token)).d.seen_by === 'hr' && (await j(P, {}, emp.token)).d.mine.length === 1);
+  await setPlans({ everyone: true });
+  ok('with "all employees" everybody sees it', (await j(P, {}, hana.token)).d.others.some((p) => p.id === made.d.id) && (await j(P, {}, hana.token)).d.seen_by === 'everyone');
+  ok('only the owner changes a plan', (await j(`${P}/${made.d.id}`, { method: 'PUT', body: { start_date: d1, end_date: d1 } }, boss.token)).status === 404
+    && (await j(`${P}/${made.d.id}`, { method: 'PUT', body: { start_date: d1, end_date: d1, note: 'One day' } }, emp.token)).status === 200 && (await j(P, {}, emp.token)).d.mine[0].end_date === d1);
+  ok('a colleague cannot remove it', (await j(`${P}/${made.d.id}`, { method: 'DELETE' }, hana.token)).status === 404);
+  await setPlans({ enabled: false });
+  ok('switched off, plans are hidden and none can be added', (await j(P, {}, emp.token)).d.enabled === false && (await j(P, {}, emp.token)).d.mine.length === 0 && (await j(P, { method: 'POST', body: { start_date: dayOf(8, 1), end_date: dayOf(8, 1) } }, emp.token)).status === 403);
+  await setPlans({ enabled: true, everyone: false, supervisors: true, people: [] });
+  ok('HR can remove a plan, and the owner too', (await j(`${P}/${made.d.id}`, { method: 'DELETE' }, A)).status === 200 && (await j(P, {}, emp.token)).d.mine.length === 0);
+  ok('the settings of plans are for HR only', (await j(`${L}/settings`, { method: 'PUT', body: { custom: { plans: { everyone: true } } } }, emp.token)).status === 403);
+}
+
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
 ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);

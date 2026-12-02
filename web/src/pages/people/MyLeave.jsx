@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { BalanceCards, RequestModal, RequestRow, WhoIsOut } from './leaveCommon.jsx'
+import LeavePlans from './LeavePlans.jsx'
 
 // My leave: what I have left, asking for leave, my requests, the requests
 // that wait for my approval, and who is out of the office.
@@ -10,6 +11,7 @@ export default function MyLeave() {
   const [d, setD] = useState(null)
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(null) // the balance card "Request" was clicked on, or true
+  const [fromPlan, setFromPlan] = useState(null) // a leave plan being turned into a request
   const load = () => api('/people/leave/me').then(setD).catch((e) => setError(e.message))
   useEffect(() => { load() }, [])
   if (error && !d) return <div className="card muted-note">{error}</div>
@@ -35,7 +37,8 @@ export default function MyLeave() {
         </div>
         <WhoIsOut out={d.out} />
       </div>
-      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} people={d.people} rules={d.rules} onClose={() => setAsking(null)} onDone={load} />}
+      {(d.is_employee || d.hr) && <div style={{ marginTop: 14 }}><LeavePlans setError={setError} onRequest={d.balances.length ? (p) => { setFromPlan(p); setAsking(true) } : null} /></div>}
+      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} initial={fromPlan} people={d.people} rules={d.rules} onClose={() => { setAsking(null); setFromPlan(null) }} onDone={load} />}
     </>
   )
 }
