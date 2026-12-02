@@ -9,7 +9,7 @@ import Logo from '../../components/Logo.jsx'
 //   ?do=view     shows the request, with both choices
 const API = `${import.meta.env.VITE_API_URL || ''}/api/public/leave`
 const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
-const STATE = { approved: ['ok', 'Approved'], declined: ['bad', 'Declined'], cancelled: ['dim', 'Withdrawn by the employee'], pending: ['wait', 'Waiting for a decision'] }
+const STATE = { approved: ['ok', 'Approved'], declined: ['bad', 'Declined'], cancelled: ['dim', 'Cancelled by the employee'], pending: ['wait', 'Waiting for a decision'] }
 
 async function call(token, body) {
   const res = await fetch(`${API}/${token}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)

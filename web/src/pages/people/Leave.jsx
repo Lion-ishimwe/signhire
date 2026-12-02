@@ -36,14 +36,14 @@ function Overview({ setError }) {
   return (
     <>
       <div className="lv-stats">
-        <div><span>Awaiting sign-off</span><strong>{d.pending.length}</strong></div>
+        <div><span>Pending</span><strong>{d.pending.length}</strong></div>
         <div><span>Away today</span><strong>{d.out.today.length}</strong></div>
         <div><span>Approved this year</span><strong>{d.stats.approved}</strong></div>
         <div><span>Days taken this year</span><strong>{n(d.stats.days)}</strong></div>
       </div>
       <div className="lv-two">
         <div className="card">
-          <h2 className="cp-h">Awaiting sign-off {d.pending.length > 0 && <span className="badge amber">{d.pending.length}</span>}</h2>
+          <h2 className="cp-h">Pending {d.pending.length > 0 && <span className="badge amber">{d.pending.length}</span>}</h2>
           {d.pending.length === 0 ? <div className="small dim">Nothing is waiting.</div> : d.pending.map((r) => <RequestRow key={r.id} r={r} showEmployee reload={load} setError={setError} />)}
         </div>
         <WhoIsOut out={d.out} />
@@ -88,7 +88,7 @@ function Requests({ setError }) {
   const needle = q.trim().toLowerCase()
   const shown = (rows || []).filter((r) => !needle || `${r.employee} ${r.employee_no || ''} ${r.requested_by_name || ''}`.toLowerCase().includes(needle))
   const act = async (r, what, body) => { setError(''); try { await api.post(`/people/leave/requests/${r.id}/${what}`, body || {}); load() } catch (e) { setError(e.message) } }
-  const decline = (r) => { const reason = window.prompt('Why are you turning it down? (the employee sees this)', ''); if (reason != null) act(r, 'decline', { reason }) }
+  const decline = (r) => { const reason = window.prompt('Why are you declining it? (the employee sees this)', ''); if (reason != null) act(r, 'decline', { reason }) }
   return (
     <>
       <div className="card lv-filters">
@@ -136,9 +136,9 @@ function Requests({ setError }) {
                       {menu?.id === r.id && (
                         <div className="kebab-menu lv-menu" role="menu" style={{ top: menu.top, bottom: menu.bottom, right: menu.right }}>
                           <button role="menuitem" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'Hide details' : 'View details'}</button>
-                          {r.can_decide && <button role="menuitem" onClick={() => act(r, 'approve')}>Sign off</button>}
-                          {r.can_decide && <button role="menuitem" className="danger" onClick={() => decline(r)}>Turn down</button>}
-                          {r.can_cancel && <button role="menuitem" className="danger" onClick={() => { if (window.confirm('Withdraw this leave?')) act(r, 'cancel') }}>Withdraw</button>}
+                          {r.can_decide && <button role="menuitem" onClick={() => act(r, 'approve')}>Approve</button>}
+                          {r.can_decide && <button role="menuitem" className="danger" onClick={() => decline(r)}>Decline</button>}
+                          {r.can_cancel && <button role="menuitem" className="danger" onClick={() => { if (window.confirm('Cancel this leave?')) act(r, 'cancel') }}>Cancel leave</button>}
                           <button role="menuitem" onClick={() => navigate(`/people/employees/${r.employee_id}?tab=leave`)}>Open employee</button>
                         </div>
                       )}
@@ -151,7 +151,7 @@ function Requests({ setError }) {
           </table>
         )}
       </div>
-      {importing && <ImportModal title="Import past leave" intro="Every line of the file is recorded as leave already signed off. Use it to bring in leave taken before you started with Signhire." template="/people/leave/requests/template" templateName="leave-history-template.xlsx" endpoint="/people/leave/requests/import" onClose={() => setImporting(false)} onDone={load} />}
+      {importing && <ImportModal title="Import past leave" intro="Every line of the file is recorded as leave already approved. Use it to bring in leave taken before you started with Signhire." template="/people/leave/requests/template" templateName="leave-history-template.xlsx" endpoint="/people/leave/requests/import" onClose={() => setImporting(false)} onDone={load} />}
     </>
   )
 }

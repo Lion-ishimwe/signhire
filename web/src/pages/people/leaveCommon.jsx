@@ -5,7 +5,7 @@ import { readFile, when } from './common.jsx'
 
 // Shared by My leave and the HR leave pages: balance cards, the request form,
 // a request line with its approve / decline / cancel buttons, and who is out.
-export const REQ_STATUS = { pending: ['amber', 'Awaiting sign-off'], approved: ['green', 'Signed off'], declined: ['red', 'Turned down'], cancelled: ['gray', 'Withdrawn'] }
+export const REQ_STATUS = { pending: ['amber', 'Pending'], approved: ['green', 'Approved'], declined: ['red', 'Declined'], cancelled: ['gray', 'Cancelled'] }
 const d = (n) => (Number.isInteger(n) ? n : Number(n).toFixed(1))
 export const days = (n) => `${d(n)} day${n === 1 ? '' : 's'}`
 export const period = (r) => (r.start_date === r.end_date ? when(r.start_date) : `${when(r.start_date)} → ${when(r.end_date)}`)
@@ -77,7 +77,7 @@ export function RequestModal({ balances, type, people = [], forEmployee = null, 
         {!forEmployee && people.length > 0 && <div className="field"><label>Who covers for you (optional)</label><select value={f.backup_id} onChange={(e) => setF({ ...f, backup_id: e.target.value })}><option value="">Nobody</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
         <div className="field"><label>Note (optional)</label><textarea rows="2" maxLength={1000} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
         <div className="field"><label>Proof{b?.needs_attachment && !forEmployee ? ' *' : ' (optional)'}</label><input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files?.[0] || null)} /></div>
-        {forEmployee && <label className="doc-check"><input type="checkbox" checked={f.approved} onChange={(e) => setF({ ...f, approved: e.target.checked })} /> Record it as already signed off (leave that was agreed or already taken)</label>}
+        {forEmployee && <label className="doc-check"><input type="checkbox" checked={f.approved} onChange={(e) => setF({ ...f, approved: e.target.checked })} /> Record it as already approved (leave that was agreed or already taken)</label>}
         {error && <div className="error-text" style={{ marginTop: 10 }}>{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
@@ -92,7 +92,7 @@ export function RequestModal({ balances, type, people = [], forEmployee = null, 
 export function RequestRow({ r, showEmployee = false, reload, setError }) {
   const [open, setOpen] = useState(false)
   const act = async (what, body) => { setError(''); try { await api.post(`/people/leave/requests/${r.id}/${what}`, body || {}); reload() } catch (e) { setError(e.message) } }
-  const decline = () => { const reason = window.prompt('Why are you turning it down? (the employee sees this)', ''); if (reason != null) act('decline', { reason }) }
+  const decline = () => { const reason = window.prompt('Why are you declining it? (the employee sees this)', ''); if (reason != null) act('decline', { reason }) }
   const s = REQ_STATUS[r.status] || ['gray', r.status]
   return (
     <div className="lv-row">
@@ -108,9 +108,9 @@ export function RequestRow({ r, showEmployee = false, reload, setError }) {
           {r.status === 'declined' && r.decline_reason && <div className="small" style={{ color: 'var(--error)' }}>Reason: {r.decline_reason}</div>}
         </div>
         <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-          {r.can_decide && <button className="btn sm" onClick={() => act('approve')}>Sign off</button>}
-          {r.can_decide && <button className="btn ghost sm" onClick={decline}>Turn down</button>}
-          {r.can_cancel && !r.can_decide && <button className="btn ghost sm" onClick={() => { if (window.confirm('Withdraw this leave?')) act('cancel') }}>Withdraw</button>}
+          {r.can_decide && <button className="btn sm" onClick={() => act('approve')}>Approve</button>}
+          {r.can_decide && <button className="btn ghost sm" onClick={decline}>Decline</button>}
+          {r.can_cancel && !r.can_decide && <button className="btn ghost sm" onClick={() => { if (window.confirm('Cancel this leave?')) act('cancel') }}>Cancel leave</button>}
           <button className="doc-icon-btn" title="Details" aria-label="Details" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="chevron-down" size={15} /></button>
         </div>
       </div>
@@ -126,7 +126,7 @@ export function RequestDetail({ r, setError }) {
       {r.reason && <div><span>Note</span>{r.reason}</div>}
       {r.backup && <div><span>Cover</span>{r.backup}</div>}
       <div><span>Filed</span>{when(r.created_at)}{r.requested_by_name ? ` by ${r.requested_by_name}` : ''}</div>
-      {r.chain.length > 0 && <div><span>Sign-off</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {c.status === 'waiting' ? 'to decide' : c.status === 'skipped' ? 'not needed' : c.status === 'approved' ? 'signed off' : 'turned down'}</span>)}</div>}
+      {r.chain.length > 0 && <div><span>Approval</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {c.status === 'waiting' ? 'to decide' : c.status === 'skipped' ? 'not needed' : c.status === 'approved' ? 'approved' : 'declined'}</span>)}</div>}
       {r.decided_by_name && r.status !== 'pending' && <div><span>{REQ_STATUS[r.status]?.[1]}</span>by {r.decided_by_name}{r.decided_at ? ` on ${when(r.decided_at)}` : ''}</div>}
       {r.status === 'declined' && r.decline_reason && <div><span>Reason</span>{r.decline_reason}</div>}
       {r.has_attachment && <div><span>Proof</span><button type="button" className="pp-file-name" onClick={() => downloadFile(`/people/leave/requests/${r.id}/attachment`, r.attachment_name).catch((e) => setError(e.message))}>{r.attachment_name}</button></div>}
