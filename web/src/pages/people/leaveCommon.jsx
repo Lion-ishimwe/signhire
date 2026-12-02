@@ -29,14 +29,11 @@ export function BalanceCards({ balances, onRequest }) {
           <div className="lv-card-head"><span className="lv-dot" style={{ background: b.color || 'var(--accent)' }}><Icon name={b.icon || 'calendar'} size={13} /></span><span className="stat-label">{b.type}</span></div>
           <div className={`lv-left${b.remaining < 0 ? ' neg' : ''}`}>{d(b.remaining)}<span> {t(b.remaining === 1 ? 'lv_left_one' : 'lv_left_many')}</span></div>
           <div className="lv-break">
-            <span title={t('lv_allowance_tip')}>{t('lv_allowance')} <strong>{d(b.entitlement)}</strong></span>
-            {b.loyalty > 0 && <span title={t('lv_bonus_tip')}>{t('lv_incl_bonus')} <strong>{d(b.loyalty)}</strong></span>}
-            {b.carried > 0 && <span title={t('lv_rolled_tip')}>{t('lv_rolled')} <strong>{d(b.carried)}</strong></span>}
-            {b.adjustments !== 0 && <span title={t('lv_adjusted_tip')}>{t('lv_adjusted')} <strong>{b.adjustments > 0 ? '+' : ''}{d(b.adjustments)}</strong></span>}
+            {/* the allowance is everything the person may take this year: entitlement, days carried over and adjustments */}
+            <span title={[t('lv_allowance_tip'), b.carried > 0 ? `${t('lv_rolled')} ${d(b.carried)}` : '', b.adjustments !== 0 ? `${t('lv_adjusted')} ${b.adjustments > 0 ? '+' : ''}${d(b.adjustments)}` : ''].filter(Boolean).join(' · ')}>{t('lv_allowance')} <strong>{d(b.entitlement + b.carried + b.adjustments)}</strong></span>
             <span>{t('lv_taken')} <strong>{d(b.used)}</strong></span>
-            {b.pending > 0 && <span>{t('lv_on_hold')} <strong>{d(b.pending)}</strong></span>}
           </div>
-          {onRequest && <button className="btn sm" onClick={() => onRequest(b)}>{t('lv_take')}</button>}
+          {onRequest && <button className="btn sm lv-take" onClick={() => onRequest(b)}>{t('lv_take')}</button>}
         </div>
       ))}
     </div>
