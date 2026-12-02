@@ -1391,6 +1391,46 @@ export async function initSchema() {
     // A stage may ask for something to be assigned on entry: 'exam' or 'psychometric'
     'ALTER TABLE pipeline_stages ADD COLUMN assigns VARCHAR(16) NULL',
     'ALTER TABLE companies ADD COLUMN psych_stage_seeded TINYINT(1) NOT NULL DEFAULT 0',
+    // Paid psychometric assessments: a price per taker (RWF), and the organisation's request to use one
+    'ALTER TABLE psychometric_tests ADD COLUMN price INT NOT NULL DEFAULT 0',
+    `CREATE TABLE IF NOT EXISTS psychometric_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      test_id INT NOT NULL,
+      requested_by INT NULL,
+      starts_on DATE NOT NULL,
+      ends_on DATE NOT NULL,
+      norm_group_id INT NULL,
+      unit_price INT NOT NULL,
+      takers INT NOT NULL,
+      amount INT NOT NULL,
+      paid_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+      payment_ref VARCHAR(190) NULL,
+      status ENUM('pending','approved','declined') NOT NULL DEFAULT 'pending',
+      token VARCHAR(64) NOT NULL,
+      decided_by INT NULL,
+      decided_by_name VARCHAR(190) NULL,
+      decided_at DATETIME NULL,
+      decline_reason VARCHAR(500) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_psych_request_token (token), INDEX idx_psych_request_company (company_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (test_id) REFERENCES psychometric_tests(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS psychometric_request_takers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      request_id INT NOT NULL,
+      candidate_id INT NOT NULL,
+      UNIQUE KEY uq_psych_request_taker (request_id, candidate_id),
+      FOREIGN KEY (request_id) REFERENCES psychometric_requests(id) ON DELETE CASCADE,
+      FOREIGN KEY (candidate_id) REFERENCES users(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE psychometric_invites ADD COLUMN opens_on DATE NULL',
+    'ALTER TABLE psychometric_invites ADD COLUMN closes_on DATE NULL',
+    'ALTER TABLE psychometric_invites ADD COLUMN request_id INT NULL',
+    // Plans: a named bundle of module switches. Documents may be limited to recruitment (offers and contracts).
+    'ALTER TABLE companies ADD COLUMN plan VARCHAR(16) NULL',
+    "ALTER TABLE companies ADD COLUMN documents_scope VARCHAR(16) NOT NULL DEFAULT 'full'",
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

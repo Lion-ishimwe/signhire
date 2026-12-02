@@ -18,10 +18,10 @@ export async function assignOptions(companyId, kind) {
     const [[c]] = await pool.query('SELECT psychometric_enabled FROM companies WHERE id = ?', [companyId]);
     if (!c?.psychometric_enabled) return { kind, items: [], unavailable: 'Psychometric assessments are not switched on for your organisation. Ask the platform owner to enable them.' };
     const [tests] = await pool.query(
-      "SELECT t.id, t.title, t.is_standard, (SELECT COUNT(*) FROM psychometric_items i WHERE i.test_id = t.id) AS items FROM psychometric_tests t WHERE t.deleted_at IS NULL AND t.status = 'published' AND (t.company_id = ? OR (t.is_standard = 1 AND t.company_id IS NULL)) ORDER BY t.is_standard DESC, t.id DESC LIMIT 300", [companyId]);
+      "SELECT t.id, t.title, t.is_standard, t.price, (SELECT COUNT(*) FROM psychometric_items i WHERE i.test_id = t.id) AS items FROM psychometric_tests t WHERE t.deleted_at IS NULL AND t.status = 'published' AND (t.company_id = ? OR (t.is_standard = 1 AND t.company_id IS NULL)) ORDER BY t.is_standard DESC, t.id DESC LIMIT 300", [companyId]);
     const ids = tests.map((t) => t.id);
     const [groups] = ids.length ? await pool.query('SELECT id, test_id, name FROM psychometric_norm_groups WHERE test_id IN (?) ORDER BY id', [ids]) : [[]];
-    return { kind, items: tests.map((t) => ({ id: t.id, title: t.title, detail: `${t.items} statement${t.items === 1 ? '' : 's'}`, groups: groups.filter((g) => g.test_id === t.id).map((g) => ({ id: g.id, name: g.name })) })) };
+    return { kind, items: tests.map((t) => ({ id: t.id, title: t.title, detail: `${t.items} statement${t.items === 1 ? '' : 's'}`, price: t.is_standard ? t.price : 0, currency: 'RWF', groups: groups.filter((g) => g.test_id === t.id).map((g) => ({ id: g.id, name: g.name })) })) };
   }
   return { kind: null, items: [] };
 }
@@ -48,8 +48,9 @@ export async function assignToApplicant({ applicantId, companyId, user, kind, it
   if (kind === 'psychometric') {
     const [[c]] = await pool.query('SELECT psychometric_enabled FROM companies WHERE id = ?', [companyId]);
     if (!c?.psychometric_enabled) throw fail('Psychometric assessments are not switched on for your organisation');
-    const [[test]] = await pool.query("SELECT id, title, is_standard FROM psychometric_tests WHERE id = ? AND deleted_at IS NULL AND status = 'published' AND (company_id = ? OR (is_standard = 1 AND company_id IS NULL))", [itemId, companyId]);
+    const [[test]] = await pool.query("SELECT id, title, is_standard, price FROM psychometric_tests WHERE id = ? AND deleted_at IS NULL AND status = 'published' AND (company_id = ? OR (is_standard = 1 AND company_id IS NULL))", [itemId, companyId]);
     if (!test) throw fail('That assessment is not available any more');
+    if (test.is_standard && test.price > 0) throw fail('That assessment is paid. Send a request for it; the candidate is invited once the request is approved.');
     const [groups] = await pool.query('SELECT id FROM psychometric_norm_groups WHERE test_id = ?', [test.id]);
     let group = null;
     if (groups.length) {

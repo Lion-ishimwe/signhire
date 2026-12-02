@@ -11,7 +11,7 @@ import { AttachmentsBrowser } from './Clients.jsx'
 import { OfferModal } from './Offers.jsx'
 import Compare from './Compare.jsx'
 import ExportModal from './ExportModal.jsx'
-import AssignModal from './AssignModal.jsx'
+import AssignModal, { sendPaidRequest } from './AssignModal.jsx'
 import useHiringMode from '../../lib/useHiringMode.js'
 
 // One position: its candidates on a kanban board (one column per pipeline
@@ -62,7 +62,8 @@ export default function PositionPage() {
     if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop({ applicants: [applicant], stage }); return }
     // a stage that asks for an exam or a psychometric assessment: choose it first
     if (stage.assigns && extra.assign === undefined) { setAssign({ applicants: [applicant], stage }); return }
-    const { assign: _asked, ...body } = extra
+    const { assign: _asked, paid, many: _many, ...body } = extra
+    if (paid) { delete body.test_id; delete body.norm_group_id } // a priced assessment is requested after the move, not assigned
     setError('')
     // optimistic: move the card at once, reload after the server confirms
     setBoard((b) => b && { ...b, stages: b.stages.map((s) => ({ ...s, candidates: s.id === stage.id ? [{ ...applicant, stage_id: stage.id, stage_changed_at: new Date().toISOString() }, ...s.candidates.filter((c) => c.id !== applicant.id)] : s.candidates.filter((c) => c.id !== applicant.id) })) })
@@ -80,6 +81,7 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
       else if (r.account_warning) setError(`${applicant.name} moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
       if (r.assigned) setInfo((m) => `${m || `${applicant.name} moved to ${stage.name}.`} ${r.assigned.already ? `They already had “${r.assigned.title}”.` : `“${r.assigned.title}” was assigned and they were told by email.`}`)
       else if (r.assign_warning) setError(`${applicant.name} moved to ${stage.name}, but nothing was assigned: ${r.assign_warning}`)
+      if (paid && !extra.many) { try { const said = await sendPaidRequest(extra, [applicant.id]); setInfo(`${applicant.name} moved to ${stage.name}. ${said}`) } catch (e) { setError(`${applicant.name} moved to ${stage.name}, but the request was not sent: ${e.message}`) } }
       load()
       return r
     } catch (e) { if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id); setError(e.message); load(); return null }
@@ -93,8 +95,11 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
     if (stage.assigns && extra.assign === undefined) { setAssign({ applicants: people, stage }); return }
     setSelected(new Set()); setInfo('')
     const done = []
-    for (const a of people) { const r = await move(a, stage, { assign: false, ...extra }); if (r) done.push(r) }
+    const moved = []
+    for (const a of people) { const r = await move(a, stage, { assign: false, ...extra, many: true }); if (r) { done.push(r); moved.push(a.id) } }
     if (!done.length) return
+    let requested = ''
+    if (extra.paid) { try { requested = await sendPaidRequest(extra, moved) } catch (e) { setError(`The candidates were moved to ${stage.name}, but the request was not sent: ${e.message}`) } }
     // one summary for the whole group, in place of the last candidate's own message
     const given = done.filter((r) => r.assigned && !r.assigned.already), had = done.filter((r) => r.assigned?.already), accounts = done.filter((r) => r.account_created)
     setInfo([
@@ -102,6 +107,7 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
       given.length ? `“${given[0].assigned.title}” was assigned to ${given.length === done.length ? 'each of them' : `${given.length} of them`}, and they were told by email.` : '',
       had.length ? `${had.length} already had it.` : '',
       accounts.length ? `${accounts.length} candidate account${accounts.length === 1 ? ' was' : 's were'} created and the login sent.` : '',
+      requested,
     ].filter(Boolean).join(' '))
   }
   const toggle = (ids, on) => setSelected((cur) => { const n = new Set(cur); for (const i of ids) { if (on ?? !n.has(i)) n.add(i); else n.delete(i) } return n })

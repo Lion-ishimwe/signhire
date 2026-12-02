@@ -59,6 +59,7 @@ const DocumentEditor = lazy(() => import('./pages/documents/DocumentEditor.jsx')
 const MyDocuments = lazy(() => import('./pages/documents/MyDocuments.jsx'))
 const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const LeaveDecide = lazy(() => import('./pages/public/LeaveDecide.jsx'))
+const PsychApprove = lazy(() => import('./pages/public/PsychApprove.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
 const PositionPage = lazy(() => import('./pages/careers/Position.jsx'))
 const CandidateProfile = lazy(() => import('./pages/careers/CandidateProfile.jsx'))
@@ -118,6 +119,7 @@ export default function App() {
         {/* Signing a document from its private link: with or without an account */}
         <Route path="/sign/:token" element={<SignPage />} />
         <Route path="/leave/decide/:token" element={<LeaveDecide />} />
+        <Route path="/approve/psychometric/:token" element={<PsychApprove />} />
         <Route path="/reset/:token" element={<ResetPassword />} />
         <Route path="/onboarding" element={<OnboardingRoute />} />
         {/* Public careers pages: shared by link, no login */}

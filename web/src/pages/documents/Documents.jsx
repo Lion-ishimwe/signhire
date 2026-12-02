@@ -29,6 +29,7 @@ export default function Documents() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [denied, setDenied] = useState(false) // opened by address without the right to send documents
+  const [scope, setScope] = useState('full') // 'recruitment': only offers and contracts, sent from Careers
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
   const [sender, setSender] = useState('')
@@ -39,6 +40,7 @@ export default function Documents() {
     api('/documents').then(setRows).catch((e) => { if (e.status === 403) setDenied(true); else setError(e.message) })
     api('/documents/templates').then(setTemplates).catch(() => setTemplates([]))
     api('/documents/mine').then((m) => setMine(m.filter((x) => x.my_turn))).catch(() => {})
+    api('/documents/status').then((s) => setScope(s?.scope === 'recruitment' ? 'recruitment' : 'full')).catch(() => {})
   }
   useEffect(load, [])
 
@@ -104,7 +106,8 @@ export default function Documents() {
         </div>
       </div>
 
-      <div className="doc-actions">
+      {scope === 'recruitment' && <div className="card muted-note" style={{ marginBottom: 12 }}>{t('doc_recruitment_only')}</div>}
+      <div className="doc-actions" style={scope === 'recruitment' ? { display: 'none' } : undefined}>
         <button type="button" className="card doc-action" disabled={busy} onClick={() => pick({ kind: 'send' })}>
           <span><Icon name="send" size={20} /></span><strong>{t('doc_act_send')}</strong><small>{t('doc_act_send_d')}</small>
         </button>
@@ -208,8 +211,8 @@ export default function Documents() {
                       <td>{tp.signers} · <span className="dim">{t('doc_tpl_fields_n').replace('{n}', tp.fields)}</span></td>
                       <td className="dim">{tp.used}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button className="btn sm" disabled={busy} onClick={() => startFromTemplate(tp.id)}>{t('doc_tpl_use')}</button>{' '}
-                        <button className="btn ghost sm" disabled={busy} title={t('doc_tpl_use_new_d')} onClick={() => pick({ kind: 'use', id: tp.id })}><Icon name="upload" size={13} /> {t('doc_tpl_use_new')}</button>{' '}
+                        {scope !== 'recruitment' && <><button className="btn sm" disabled={busy} onClick={() => startFromTemplate(tp.id)}>{t('doc_tpl_use')}</button>{' '}
+                        <button className="btn ghost sm" disabled={busy} title={t('doc_tpl_use_new_d')} onClick={() => pick({ kind: 'use', id: tp.id })}><Icon name="upload" size={13} /> {t('doc_tpl_use_new')}</button>{' '}</>}
                         <Link className="btn ghost sm" to={`/documents/${tp.id}`}>{t('edit')}</Link>{' '}
                         <button className="btn ghost sm" aria-label={t('delete')} onClick={() => removeTemplate(tp)}><Icon name="trash" size={13} /></button>
                       </td>

@@ -12,7 +12,7 @@ import { decodeFile, uploadPath, deleteUpload } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
 import { asPdf, converter } from '../documents/convert.js';
 import {
-  MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, FILLS, moduleEnabled, canSend, newToken, signLink, clientIp,
+  MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, FILLS, moduleEnabled, canSend, documentsScope, RECRUITMENT_ONLY, newToken, signLink, clientIp,
   logEvent, inviteLevel, publicSigner, createDraft, copyLayout, safeName, sendDocument,
 } from '../documents/core.js';
 import { offerSent, offerOfDocument } from '../careers/offers.js';
@@ -37,7 +37,7 @@ router.get('/status', async (req, res) => {
      FROM sign_signers s JOIN sign_documents d ON d.id = s.document_id
      WHERE (s.user_id = ? OR s.email = ?) AND d.deleted_at IS NULL AND d.is_template = 0 AND d.status IN ('sent','completed','declined')`,
     [req.user.id, email]);
-  res.json({ enabled: await moduleEnabled(req.user.company_id), can_send: await canSend(req.user), has_mine: mine.total > 0, waiting: Number(mine.waiting) || 0 });
+  res.json({ enabled: await moduleEnabled(req.user.company_id), scope: await documentsScope(req.user.company_id), can_send: await canSend(req.user), has_mine: mine.total > 0, waiting: Number(mine.waiting) || 0 });
 });
 
 // ---- My documents: everything addressed to me, newest first
@@ -81,6 +81,7 @@ router.get('/', sender, async (req, res) => {
 router.get('/upload-types', sender, (req, res) => res.json({ pdf: true, office: !!converter() }));
 
 router.post('/', sender, async (req, res) => {
+  if (req.body?.template !== true && (await documentsScope(req.user.company_id)) === 'recruitment') return res.status(403).json({ error: RECRUITMENT_ONLY });
   let buffer = decodeFile(req.body?.file);
   if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a file' });
   if (buffer.length > MAX_PDF_BYTES) return res.status(400).json({ error: 'The file is larger than 5 MB' });
@@ -117,6 +118,7 @@ async function loadTemplate(req, res) {
 }
 // Start a document from a template: with the template's own file, or with a new PDF of the same kind
 router.post('/templates/:id/use', sender, async (req, res) => {
+  if ((await documentsScope(req.user.company_id)) === 'recruitment') return res.status(403).json({ error: RECRUITMENT_ONLY });
   const tpl = await loadTemplate(req, res);
   if (!tpl) return;
   let buffer, fileName = tpl.file_name, pages = tpl.page_count;

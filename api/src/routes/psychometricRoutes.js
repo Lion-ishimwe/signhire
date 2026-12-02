@@ -11,6 +11,7 @@ import { parseCsv, rowsToStructure, cleanStructure } from '../psychometric/impor
 import { writeNarrative, notifySubmission } from '../psychometric/narrative.js';
 import { renderPsychPdf } from '../psychometric/pdf.js';
 import { computeNorm, loadActiveNorm, applyNorm, NORM_MIN_N } from '../psychometric/norms.js';
+import { createRequest, listRequests, requestById, decideRequest, withdrawRequest, takersOf, CURRENCY } from '../psychometric/requests.js';
 export { scoreResponses, renderPsychPdf };
 
 // Psychometric assessments: a questionnaire of statements answered on an
@@ -114,7 +115,7 @@ router.get('/tests', staff, async (req, res) => {
   const cid = req.user.company_id;
   const scope = isSuper(req) ? '' : 'JOIN users u ON u.id = v.candidate_id AND u.company_id = ' + Number(cid);
   const [rows] = await pool.query(
-    `SELECT t.id, t.title, t.status, t.scale_points, t.created_at, t.is_standard, t.version, t.locked_at,
+    `SELECT t.id, t.title, t.status, t.scale_points, t.created_at, t.is_standard, t.version, t.locked_at, t.price,
             (SELECT COUNT(*) FROM psychometric_dimensions d WHERE d.test_id = t.id) AS dimension_count,
             (SELECT COUNT(*) FROM psychometric_items i WHERE i.test_id = t.id) AS item_count,
             (SELECT COUNT(*) FROM psychometric_invites v ${scope} WHERE v.test_id = t.id) AS invite_count,
@@ -124,7 +125,7 @@ router.get('/tests', staff, async (req, res) => {
      ORDER BY t.is_standard DESC, t.status = 'archived', t.id DESC`,
     isSuper(req) ? [] : [cid]
   );
-  res.json(rows.map((r) => ({ ...r, is_standard: !!r.is_standard })));
+  res.json(rows.map((r) => ({ ...r, is_standard: !!r.is_standard, currency: CURRENCY })));
 });
 
 router.post('/tests', adminOnly, async (req, res) => {
@@ -166,6 +167,7 @@ router.get('/tests/:id', staff, async (req, res) => {
   res.json({
     ...test,
     is_standard: !!test.is_standard,
+    currency: CURRENCY,
     scale_labels: labelsFor(test),
     locked: locked.n > 0 || !!(test.is_standard && test.locked_at),
     can_edit: isSuper(req) ? !!test.is_standard : (req.user.role === 'admin' && !test.is_standard),
@@ -177,9 +179,16 @@ router.get('/tests/:id', staff, async (req, res) => {
 router.put('/tests/:id', adminOnly, async (req, res) => {
   const test = await loadTest(req, res);
   if (!test) return;
-  const { title, intro, status, scale_points, scale_labels } = req.body || {};
+  const { title, intro, status, scale_points, scale_labels, price } = req.body || {};
   const updates = [];
   const params = [];
+  // The price per taker belongs to the platform owner, on the platform's own assessments
+  if (price !== undefined) {
+    if (!isSuper(req) || !test.is_standard) return res.status(403).json({ error: 'Only the platform owner sets the price of an assessment' });
+    const p = Math.round(Number(price));
+    if (!Number.isFinite(p) || p < 0 || p > 100000000) return res.status(400).json({ error: 'Enter the price per taker as a whole number, or 0 for free' });
+    updates.push('price = ?'); params.push(p);
+  }
   if (title !== undefined) {
     if (!String(title).trim()) return res.status(400).json({ error: 'Title is required' });
     updates.push('title = ?'); params.push(String(title).trim().slice(0, 190));
@@ -431,6 +440,7 @@ router.post('/tests/:id/invite', staff, async (req, res) => {
   if (!test) return;
   if (test.status !== 'published') return res.status(400).json({ error: 'Publish the assessment before inviting candidates' });
   if (isSuper(req)) return res.status(403).json({ error: 'Organizations invite their own participants to a standard instrument' });
+  if (test.is_standard && test.price > 0) return res.status(402).json({ error: 'This assessment is paid. Send a request with the dates and the participants; they are invited once it is approved.' });
   const ids = (Array.isArray(req.body?.candidate_ids) ? req.body.candidate_ids : [req.body?.candidate_id])
     .map(Number).filter(Number.isInteger);
   if (!ids.length) return res.status(400).json({ error: 'Pick at least one candidate' });
@@ -743,11 +753,51 @@ router.get('/tests/:id/norms', superOnly, async (req, res) => {
 });
 
 // ---------------- Candidate side ----------------
+// ---------------- Requests to use a paid assessment ----------------
+router.post('/tests/:id/request', staff, async (req, res) => {
+  if (isSuper(req)) return res.status(403).json({ error: 'Organizations send their own requests' });
+  try {
+    const b = req.body || {};
+    const made = await createRequest({
+      user: req.user, testId: Number(req.params.id),
+      candidateIds: Array.isArray(b.candidate_ids) ? b.candidate_ids : [], applicantIds: Array.isArray(b.applicant_ids) ? b.applicant_ids : [],
+      startsOn: b.starts_on, endsOn: b.ends_on, normGroupId: b.norm_group_id, paidConfirmed: b.paid_confirmed === true, paymentRef: b.payment_ref,
+    });
+    res.status(201).json(made);
+  } catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+});
+
+router.get('/requests', staff, async (req, res) => {
+  res.json(await listRequests(isSuper(req) ? {} : { companyId: req.user.company_id }));
+});
+
+router.get('/requests/:id', staff, async (req, res) => {
+  const r = await requestById(req.params.id);
+  if (!r || (!isSuper(req) && r.company_id !== req.user.company_id)) return res.status(404).json({ error: 'Request not found' });
+  res.json({ takers_list: (await takersOf(r.id)).map((k) => ({ name: k.name, email: k.email })) });
+});
+
+for (const action of ['approve', 'decline']) {
+  router.post(`/requests/:id/${action}`, superOnly, async (req, res) => {
+    const r = await requestById(req.params.id);
+    if (!r) return res.status(404).json({ error: 'Request not found' });
+    try { res.json(await decideRequest({ r, action, reason: req.body?.reason, by: req.user.name || req.user.email, user: req.user })); }
+    catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+  });
+}
+
+router.delete('/requests/:id', staff, async (req, res) => {
+  if (isSuper(req)) return res.status(403).json({ error: 'Decline the request instead' });
+  try { await withdrawRequest({ id: Number(req.params.id), user: req.user }); res.json({ ok: true }); }
+  catch (e) { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); }
+});
+
 const candidateOnly = requireRole('candidate');
 
 router.get('/my', candidateOnly, async (req, res) => {
   const [rows] = await pool.query(
     `SELECT v.id, v.status, v.invited_at, v.submitted_at, v.share_report, t.title, t.intro,
+            DATE_FORMAT(v.opens_on, '%Y-%m-%d') AS opens_on, DATE_FORMAT(v.closes_on, '%Y-%m-%d') AS closes_on,
             (SELECT COUNT(*) FROM psychometric_items i WHERE i.test_id = t.id) AS item_count,
             (SELECT COUNT(*) FROM psychometric_responses r WHERE r.invite_id = v.id) AS answered
      FROM psychometric_invites v JOIN psychometric_tests t ON t.id = v.test_id
@@ -760,11 +810,16 @@ router.get('/my', candidateOnly, async (req, res) => {
 
 async function loadMyInvite(req, res) {
   const [[v]] = await pool.query(
-    `SELECT v.*, t.title, t.intro, t.scale_points, t.scale_labels, t.status AS test_status
+    `SELECT v.*, t.title, t.intro, t.scale_points, t.scale_labels, t.status AS test_status,
+            (v.opens_on IS NOT NULL AND CURDATE() < v.opens_on) AS not_open, (v.closes_on IS NOT NULL AND CURDATE() > v.closes_on) AS closed,
+            DATE_FORMAT(v.opens_on, '%e %M %Y') AS opens_text, DATE_FORMAT(v.closes_on, '%e %M %Y') AS closes_text
      FROM psychometric_invites v JOIN psychometric_tests t ON t.id = v.test_id
      WHERE v.id = ? AND v.candidate_id = ? AND t.deleted_at IS NULL`, [req.params.inviteId, req.user.id]
   );
   if (!v) { res.status(404).json({ error: 'Assessment not found' }); return null; }
+  // A paid assessment is open only on the dates the organisation requested
+  if (v.status !== 'submitted' && v.not_open) { res.status(403).json({ error: `This assessment opens on ${v.opens_text}` }); return null; }
+  if (v.status !== 'submitted' && v.closed) { res.status(410).json({ error: `This assessment closed on ${v.closes_text}` }); return null; }
   return v;
 }
 

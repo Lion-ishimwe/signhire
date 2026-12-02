@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, auth, downloadFile } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
+import { PaidFields, emptyPaid, paidReady, priceLabel, money } from './PaidRequest.jsx'
 import Icon from '../../components/icons.jsx'
 import { StatusBadge } from './Psychometric.jsx'
 import NormsTab from './NormsTab.jsx'
@@ -72,7 +73,8 @@ export default function PsychTest({ platform = false }) {
             {std && <span className="badge blue">{t('standard_badge')} v{test.version}</span>}
             {std && test.locked_at && <span className="badge gray">{t('locked_badge')}</span>}
           </h1>
-          <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}</div>
+          <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}{std && !platform ? ` · ${priceLabel(test)}` : ''}</div>
+          {std && platform && <PriceEditor test={test} t={t} onSave={(price) => run(() => api.put(`/psychometric/tests/${id}`, { price }), t('toast_saved'))} />}
         </div>
         {canManage && (
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -105,6 +107,22 @@ export default function PsychTest({ platform = false }) {
       )}
       {tab === 'norms' && platform && <NormsTab t={t} test={test} run={run} />}
     </>
+  )
+}
+
+// The platform owner's price for one taker. 0 means free: organisations invite without asking.
+function PriceEditor({ test, t, onSave }) {
+  const [value, setValue] = useState(String(test.price || 0))
+  useEffect(() => { setValue(String(test.price || 0)) }, [test.price])
+  const n = Math.round(Number(value))
+  const valid = value.trim() !== '' && Number.isFinite(n) && n >= 0
+  return (
+    <div className="row price-edit" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+      <label htmlFor="psych-price" className="small" style={{ margin: 0 }}>{t('psych_price_per_taker')} ({test.currency})</label>
+      <input id="psych-price" type="number" min="0" step="1" value={value} onChange={(e) => setValue(e.target.value)} style={{ width: 130 }} />
+      <button className="btn sm" disabled={!valid || n === (test.price || 0)} onClick={() => onSave(n)}>{t('save')}</button>
+      <span className="small dim">{test.price > 0 ? t('psych_price_paid_hint') : t('psych_price_free_hint')}</span>
+    </div>
   )
 }
 
@@ -407,6 +425,8 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState('newest')
   const [menuFor, setMenuFor] = useState(null) // invite id whose kebab is open
+  const paidTest = !!test.is_standard && test.price > 0 // invited only after a request is approved
+  const [paid, setPaid] = useState(emptyPaid)
 
   useEffect(() => {
     if (platform) return
@@ -427,10 +447,12 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
   async function invite() {
     const ids = [...picked]
     await run(async () => {
-      const r = await api.post(`/psychometric/tests/${test.id}/invite`, { candidate_ids: ids, norm_group_id: group || undefined })
-      setPicked(new Set()); setInviting(false); setQ('')
+      const r = paidTest
+        ? await api.post(`/psychometric/tests/${test.id}/request`, { candidate_ids: ids, norm_group_id: group || undefined, ...paid })
+        : await api.post(`/psychometric/tests/${test.id}/invite`, { candidate_ids: ids, norm_group_id: group || undefined })
+      setPicked(new Set()); setInviting(false); setQ(''); setPaid(emptyPaid())
       return r
-    }, t('invited_n').replace('{n}', ids.length))
+    }, paidTest ? t('psych_request_sent').replace('{amount}', money(test.price * ids.length, test.currency)) : t('invited_n').replace('{n}', ids.length))
   }
 
   const s = search.trim().toLowerCase()
@@ -470,7 +492,7 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
         {platform
           ? <span className="small dim">{t('standard_invites_note')}</span>
           : test.status === 'published'
-            ? <button className="btn sm" onClick={() => setInviting(true)}>+ {t('invite_participants')}</button>
+            ? <button className="btn sm" onClick={() => setInviting(true)}>+ {paidTest ? t('psych_request_btn') : t('invite_participants')}</button>
             : <span className="small dim">{t('publish_first')}</span>}
       </div>
 
@@ -535,11 +557,12 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
 
       {inviting && (
         <div className="modal-backdrop" onClick={() => setInviting(false)}>
-          <div className="card modal modal-scroll" style={{ width: 560, maxHeight: '80vh' }} onClick={(e) => e.stopPropagation()}>
+          <div className="card modal modal-scroll" style={{ width: 560, maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-              <h2>{t('invite_participants')}</h2>
+              <h2>{paidTest ? t('psych_request_title') : t('invite_participants')}</h2>
               <button className="btn ghost sm" onClick={() => setInviting(false)}>✕</button>
             </div>
+            {paidTest && <div className="small dim" style={{ marginBottom: 10 }}>{t('psych_request_intro').replace('{price}', priceLabel(test))}</div>}
             {test.is_standard && groups.length > 0 && (
               <div className="field"><label>{t('norm_group_of_participants')}</label>
                 <select value={group} onChange={(e) => setGroup(e.target.value)}>
@@ -549,7 +572,7 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
               </div>
             )}
             <input autoFocus placeholder={t('search_participants')} value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 10 }} />
-            <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
+            <div style={{ overflowY: 'auto', flex: 1, minHeight: 110 }}>
               {matches.slice(0, 200).map((u) => (
                 <label key={u.id} className="list-item small" style={{ cursor: 'pointer', alignItems: 'center', gap: 10, justifyContent: 'flex-start' }}>
                   <input type="checkbox" style={{ width: 16 }} checked={picked.has(u.id)}
@@ -559,11 +582,12 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
               ))}
               {matches.length === 0 && <div className="small dim" style={{ padding: 10 }}>{t('no_match_found')}</div>}
             </div>
+            {paidTest && picked.size > 0 && <PaidFields price={test.price} currency={test.currency} count={picked.size} value={paid} onChange={setPaid} />}
             <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
               <span className="small dim">{picked.size} {t('participants').toLowerCase()}</span>
               <span className="row">
                 <button className="btn ghost" onClick={() => setInviting(false)}>{t('cancel')}</button>
-                <button className="btn" disabled={!picked.size} onClick={invite}>{t('invite')}</button>
+                <button className="btn" disabled={!picked.size || (paidTest && !paidReady(paid))} onClick={invite}>{paidTest ? t('psych_request_send') : t('invite')}</button>
               </span>
             </div>
           </div>

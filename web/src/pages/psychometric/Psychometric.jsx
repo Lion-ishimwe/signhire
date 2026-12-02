@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
+import { RequestsCard, priceLabel } from './PaidRequest.jsx'
 
 const DEFAULT_LABELS = {
   4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
@@ -39,6 +40,8 @@ export default function Psychometric({ platform = false }) {
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 
+      <RequestsCard platform={platform} />
+
       {[true, false].map((std) => {
         const rows = (tests || []).filter((x) => !!x.is_standard === std)
         if (!rows.length || (platform && !std)) return null
@@ -50,6 +53,7 @@ export default function Psychometric({ platform = false }) {
                 <tr>
                   <th>{t('assessment_title')}</th>
                   <th>{t('status')}</th>
+                  {std && <th>{t('psych_price')}</th>}
                   <th>{t('dimensions')}</th>
                   <th>{t('statements')}</th>
                   <th>{t('invited')}</th>
@@ -67,6 +71,7 @@ export default function Psychometric({ platform = false }) {
                       <div className="small dim">{new Date(x.created_at).toLocaleDateString()}</div>
                     </td>
                     <td><StatusBadge status={x.status} t={t} /></td>
+                    {std && <td>{x.price > 0 ? <strong>{priceLabel(x)}</strong> : <span className="dim">{t('psych_free')}</span>}</td>}
                     <td className="mono">{x.dimension_count}</td>
                     <td className="mono">{x.item_count}</td>
                     <td className="mono">{x.invite_count}</td>

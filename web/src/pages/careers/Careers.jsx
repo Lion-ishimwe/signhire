@@ -9,7 +9,7 @@ import { ClientsTab, GuestsTab } from './Clients.jsx'
 import ClientTemplates from './ClientTemplates.jsx'
 import useHiringMode from '../../lib/useHiringMode.js'
 import { DropReason } from './Position.jsx'
-import AssignModal from './AssignModal.jsx'
+import AssignModal, { sendPaidRequest } from './AssignModal.jsx'
 import { OffersCard, OfferModal } from './Offers.jsx'
 import ExportModal from './ExportModal.jsx'
 
@@ -347,9 +347,11 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
   const moveTo = async (stage, extra = {}) => {
     if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop(stage); return }
     if (stage.assigns && extra.assign === undefined) { setAssign(stage); return }
-    const { assign: _asked, ...body } = extra
+    const { assign: _asked, paid, ...body } = extra
+    if (paid) { delete body.test_id; delete body.norm_group_id } // a priced assessment is requested after the move, not assigned
     try {
       const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...body })
+      if (paid) { try { const said = await sendPaidRequest(extra, [Number(id)]); setInfo(`${a.name} moved to ${stage.name}. ${said}`) } catch (e) { setError(`${a.name} moved to ${stage.name}, but the request was not sent: ${e.message}`) } }
       if (r.assigned) setInfo((m) => `${m || `${a.name} moved to ${stage.name}.`} ${r.assigned.already ? `They already had “${r.assigned.title}”.` : `“${r.assigned.title}” was assigned and they were told by email.`}`)
       if (r.assign_warning) setError(`${a.name} moved to ${stage.name}, but nothing was assigned: ${r.assign_warning}`)
       if (r.account_created) setInfo(`Candidate account created; the login was sent to ${a.email}.`)

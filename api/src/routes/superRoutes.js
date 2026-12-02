@@ -2,6 +2,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
+import { PLANS, planOf, applyPlan } from '../plans.js';
 import { requireAuth, requireRole, signToken } from '../auth.js';
 import { audit } from '../audit.js';
 import { sendMail, APP_URL, mailStatus, verifyMail, mailReason, resendMail } from '../mailer.js';
@@ -113,14 +114,15 @@ router.get('/dashboard', async (_req, res) => {
 // ---------------- Companies ----------------
 router.get('/companies', async (_req, res) => {
   const [rows] = await pool.query(
-    `SELECT c.id, c.name, c.contact_email, c.is_active, c.suspend_reason, c.created_at,
+    `SELECT c.id, c.name, c.contact_email, c.is_active, c.suspend_reason, c.created_at, c.plan, c.documents_scope,
+            c.ai_enabled, c.psychometric_enabled, c.surveys_enabled, c.interviews_enabled, c.documents_enabled, c.careers_enabled, c.people_enabled,
             (c.logo IS NOT NULL) AS has_logo,
             (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id AND u.deleted_at IS NULL) AS user_count,
             (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id AND u.deleted_at IS NULL AND u.role = 'candidate') AS candidate_count,
             (SELECT COUNT(*) FROM exams e WHERE e.company_id = c.id AND e.deleted_at IS NULL) AS exam_count
      FROM companies c ORDER BY c.id`
   );
-  res.json(rows);
+  res.json(rows.map((r) => ({ ...r, plan: planOf(r) })));
 });
 
 router.post('/companies', async (req, res) => {
@@ -153,8 +155,9 @@ router.post('/companies', async (req, res) => {
 
 // Company detail
 router.get('/companies/:id', async (req, res) => {
-  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, people_enabled, hiring_mode, slug FROM companies WHERE id = ?', [req.params.id]);
+  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, people_enabled, hiring_mode, slug, psych_own_tests, plan, documents_scope FROM companies WHERE id = ?', [req.params.id]);
   if (!company) return res.status(404).json({ error: 'Company not found' });
+  company.plan = planOf(company);
   const [byRole] = await pool.query(
     "SELECT role, COUNT(*) AS n FROM users WHERE company_id = ? AND deleted_at IS NULL GROUP BY role", [company.id]
   );
@@ -188,6 +191,24 @@ router.delete('/companies/:id', async (req, res) => {
   await pool.query('DELETE FROM companies WHERE id = ?', [req.params.id]); // cascades to all their data
   audit(req.user, 'company_deleted', `Deleted company "${c.name}"`);
   res.json({ ok: true });
+});
+
+// Put the organisation on a plan: sets every module switch of that plan at once
+router.post('/companies/:id/plan', async (req, res) => {
+  try {
+    if (!(await applyPlan(req.params.id, req.body?.plan))) return res.status(404).json({ error: 'Company not found' });
+  } catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: e.message }); }
+  audit(req.user, 'company_updated', `Plan set to ${PLANS[req.body.plan].label} for company #${req.params.id}`);
+  res.json({ ok: true, plan: req.body.plan, switches: PLANS[req.body.plan].switches });
+});
+
+// Documents for everything, or only for recruitment (offers and contracts)
+router.post('/companies/:id/documents-scope', async (req, res) => {
+  const scope = req.body?.scope === 'recruitment' ? 'recruitment' : 'full';
+  const [r] = await pool.query('UPDATE companies SET documents_scope = ? WHERE id = ?', [scope, req.params.id]);
+  if (!r.affectedRows) return res.status(404).json({ error: 'Company not found' });
+  audit(req.user, 'company_updated', `Documents ${scope === 'full' ? 'for everything' : 'for recruitment only'} for company #${req.params.id}`);
+  res.json({ ok: true, scope });
 });
 
 // Per-company AI feature switch (exam drafting, marking suggestions, Ask AI)

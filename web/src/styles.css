@@ -2429,3 +2429,18 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .ld-approve { background: var(--success); border-color: var(--success); }
 .ld-decline { color: var(--error); border-color: color-mix(in srgb, var(--error) 50%, var(--border)); }
 .ld-decline-go { background: var(--error); border-color: var(--error); }
+
+/* Paid psychometric assessments: dates, amount and payment confirmation */
+.paid-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line, #dfe5ee); border-radius: 10px; background: rgba(0, 85, 255, 0.04); }
+.paid-amount { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; }
+.paid-amount span { font-size: 13px; color: var(--muted, #667085); }
+.paid-amount strong { font-size: 20px; }
+.paid-amount small { color: var(--muted, #667085); }
+.paid-confirm { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; cursor: pointer; }
+.paid-confirm input { width: 16px; margin-top: 3px; flex: none; }
+.plan-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 4px; }
+.plan-pick button { text-align: left; padding: 10px 12px; border: 1px solid var(--line, #dfe5ee); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.plan-pick button strong { display: block; }
+.plan-pick button small { display: block; color: var(--muted, #667085); font-size: 12px; line-height: 1.35; margin-top: 2px; }
+.plan-pick button.on { border-color: var(--brand-blue, #0055FF); background: rgba(0, 85, 255, 0.07); box-shadow: inset 0 0 0 1px var(--brand-blue, #0055FF); }
+@media (max-width: 560px) { .plan-pick { grid-template-columns: 1fr; } }

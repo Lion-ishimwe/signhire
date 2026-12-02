@@ -17,6 +17,7 @@ import companyRoutes from './routes/companyRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import psychometricRoutes from './routes/psychometricRoutes.js';
+import psychApprovalRoutes from './routes/psychApprovalRoutes.js';
 import surveyRoutes, { ensureTemplates } from './routes/surveyRoutes.js';
 import interviewRoutes, { finalizeLapsedInterviews } from './routes/interviewRoutes.js';
 import { sendGuide } from './guide.js';
@@ -77,6 +78,7 @@ app.use('/api/super', superRoutes);
 app.use('/api/company', companyRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/public/psychometric-request', psychApprovalRoutes); // the buttons of the approval email (no sign-in: the link is the proof)
 app.use('/api/psychometric', psychometricRoutes);
 app.use('/api/surveys', surveyRoutes);
 app.use('/api/interviews', interviewRoutes);

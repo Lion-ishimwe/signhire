@@ -28,6 +28,14 @@ export async function moduleEnabled(companyId) {
   return !!c?.documents_enabled;
 }
 
+// 'full', or 'recruitment': only offers and contracts sent to candidates from Careers, and the templates they are made from
+export async function documentsScope(companyId) {
+  if (!companyId) return 'full';
+  const [[c]] = await pool.query('SELECT documents_scope FROM companies WHERE id = ?', [companyId]);
+  return c?.documents_scope === 'recruitment' ? 'recruitment' : 'full';
+}
+export const RECRUITMENT_ONLY = 'Your plan covers documents for recruitment: offers and contracts sent to candidates from Careers. Upgrade to send other documents for signature.';
+
 // Who may send documents: admins always, assessors with the granted permission
 export async function canSend(user) {
   if (!user?.company_id || !(await moduleEnabled(user.company_id))) return false;
