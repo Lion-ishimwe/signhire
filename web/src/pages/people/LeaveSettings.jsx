@@ -27,7 +27,7 @@ function Switch({ checked, onChange, label }) {
 // Pick people by typing: at most ten suggestions at a time; the chosen ones are listed above the box.
 // Two people can share a name, so each line also shows the employee number and the department.
 const MAX_SUGGESTIONS = 10
-function PeoplePicker({ t, people, value, disabled, onChange }) {
+function PeoplePicker({ t, people, value, disabled, onChange, id = 'lvs-pick-list' }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
@@ -56,10 +56,10 @@ function PeoplePicker({ t, people, value, disabled, onChange }) {
         </div>
       )}
       <div className="lvs-pick-box">
-        <input type="search" role="combobox" aria-expanded={open} aria-controls="lvs-pick-list" aria-autocomplete="list" aria-label={t('lvs_pick_ph')} placeholder={t(people.length ? 'lvs_pick_ph' : 'lvs_plans_no_people')}
+        <input type="search" role="combobox" aria-expanded={open} aria-controls={id} aria-autocomplete="list" aria-label={t('lvs_pick_ph')} placeholder={t(people.length ? 'lvs_pick_ph' : 'lvs_plans_no_people')}
           disabled={disabled || people.length === 0} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setAt(0) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={key} />
         {open && !disabled && (
-          <div className="lvs-pick-list" id="lvs-pick-list" role="listbox">
+          <div className="lvs-pick-list" id={id} role="listbox">
             {shown.map((p, i) => (
               <button type="button" role="option" aria-selected={i === at} key={p.id} className={i === at ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setAt(i)} onClick={() => add(p)}>
                 <strong>{p.name}</strong>{tag(p) && <small>{tag(p)}</small>}
@@ -226,6 +226,22 @@ export default function LeaveSettings() {
               </div>
             </div>
           </Rule>
+          <div className="card lvs-rule">
+            <span className="lvs-rule-icon"><Icon name="clock" size={18} /></span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <strong>{t('lvs_r_history')}</strong><div className="small dim">{t('lvs_r_history_txt')}</div>
+              <div className="lvs-rule-fields">
+                <div style={{ display: 'grid', gap: 8, width: '100%' }}>
+                  <div className="small"><strong>{t('lvs_history_who')}</strong> <span className="dim">{t('lvs_history_hr')}</span></div>
+                  <label className="doc-check"><input type="checkbox" checked={rules.history?.supervisors !== false} onChange={(e) => saveRules({ history: { ...rules.history, supervisors: e.target.checked } })} /> {t('lvs_history_supervisors')}</label>
+                  <div>
+                    <div className="small" style={{ marginBottom: 4 }}>{t('lvs_history_people')}</div>
+                    <PeoplePicker t={t} id="lvs-pick-history" people={s.people} value={rules.history?.people || []} onChange={(people) => saveRules({ history: { ...rules.history, people } })} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
           <Rule icon="clock" title={t('lvs_r_remind')} text={t('lvs_r_remind_txt')} on={rules.reminders.enabled} onToggle={(v) => saveRules({ reminders: { ...rules.reminders, enabled: v } })}>
             <label>{t('lvs_days_ahead')}<input type="number" min="1" max="30" value={rules.reminders.days_before} onChange={(e) => setRules({ ...rules, reminders: { ...rules.reminders, days_before: e.target.value } })} /></label>
             <button className="btn sm" onClick={() => saveRules({ reminders: rules.reminders })}>{t('save')}</button>

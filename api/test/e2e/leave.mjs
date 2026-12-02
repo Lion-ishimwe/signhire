@@ -420,6 +420,30 @@ await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
   await setPlans({ remind_days: 7 });
 }
 
+// ---- leave history: each employee's own, HR's, and supervisors or chosen people when the settings allow it
+{
+  const H = `${L}/history`;
+  const setHistory = (history) => j(`${L}/settings`, { method: 'PUT', body: { custom: { history } } }, A);
+  const dflt = (await j(`${L}/settings`, {}, A)).d.custom.history;
+  ok('by default supervisors can read the history of their people, and nobody else is chosen', dflt.supervisors === true && dflt.people.length === 0, dflt);
+  const own = await j(`${H}/${emp.id}?year=${Y}`, {}, emp.token);
+  const [[count]] = await pool.query('SELECT COUNT(*) AS n, COALESCE(SUM(IF(status = \'approved\', days, 0)), 0) AS taken FROM leave_requests WHERE employee_id = ? AND YEAR(start_date) = ?', [emp.id, Y]);
+  ok('an employee reads their own history: every request of the year, whatever became of it, with the days taken', own.status === 200 && own.d.employee.name === 'Emma Leave' && own.d.year === Y && own.d.requests.length === count.n && count.n > 0
+    && own.d.requests.some((r) => r.status === 'cancelled') && Number(own.d.totals.taken) === Number(count.taken) && own.d.years.includes(Y) && own.d.balances.some((b) => b.type === 'Annual leave'), { n: own.d.requests?.length, count, totals: own.d.totals });
+  ok('the history is read-only and carries no private link', own.d.requests.every((r) => !('can_decide' in r) && !('chain' in r)));
+  ok('HR and the supervisor read it, a colleague does not', (await j(`${H}/${emp.id}`, {}, A)).status === 200 && (await j(`${H}/${emp.id}`, {}, boss.token)).status === 200 && (await j(`${H}/${emp.id}`, {}, hana.token)).status === 404
+    && (await j(`${H}/${boss.id}`, {}, emp.token)).status === 404);
+  const bossList = (await j(`${H}/people`, {}, boss.token)).d.people, hanaList = (await j(`${H}/people`, {}, hana.token)).d.people;
+  ok('each person gets the list of people whose history they may read', bossList.some((p) => p.id === emp.id) && !bossList.some((p) => p.id === boss.id) && !hanaList.some((p) => p.id === emp.id), { boss: bossList.length, hana: hanaList.length });
+  await setHistory({ people: [hana.id] });
+  ok('a chosen person reads everyone\'s history', (await j(`${H}/${emp.id}`, {}, hana.token)).status === 200 && (await j(`${H}/people`, {}, hana.token)).d.people.some((p) => p.id === boss.id));
+  await setHistory({ people: [], supervisors: false });
+  ok('with supervisors switched off only HR and the employee read it', (await j(`${H}/${emp.id}`, {}, boss.token)).status === 404 && (await j(`${H}/people`, {}, boss.token)).d.people.length === 0
+    && (await j(`${H}/${emp.id}`, {}, emp.token)).status === 200 && (await j(`${H}/${emp.id}`, {}, A)).status === 200);
+  ok('an unknown employee or year is handled', (await j(`${H}/99999999`, {}, A)).status === 404 && (await j(`${H}/nope`, {}, A)).status === 404 && (await j(`${H}/${emp.id}?year=1800`, {}, A)).d.year === NOW_Y);
+  await setHistory({ supervisors: true, people: [] });
+}
+
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
 ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);

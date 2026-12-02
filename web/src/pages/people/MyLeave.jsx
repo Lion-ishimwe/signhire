@@ -3,6 +3,7 @@ import { api } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { BalanceCards, RequestModal, RequestRow, WhoIsOut } from './leaveCommon.jsx'
 import LeavePlans from './LeavePlans.jsx'
+import LeaveHistory, { TeamHistory } from './LeaveHistory.jsx'
 
 // My leave: what I have left, asking for leave, my requests, the requests
 // that wait for my approval, and who is out of the office.
@@ -39,6 +40,14 @@ export default function MyLeave() {
         <WhoIsOut out={d.out} />
       </div>
       {(d.is_employee || d.hr) && <div style={{ marginTop: 14 }}><LeavePlans key={plansKey} setError={setError} onRequest={d.balances.length ? (p) => { setFromPlan(p); setAsking(true) } : null} /></div>}
+      {d.is_employee && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <h2 className="cp-h" style={{ marginBottom: 2 }}>{t('lh_title')}</h2>
+          <div className="small dim" style={{ marginBottom: 10 }}>{t('lh_my_intro')}</div>
+          <LeaveHistory employeeId={d.employee_id} refresh={d.requests.length} setError={setError} />
+        </div>
+      )}
+      {(d.is_employee || d.hr) && <TeamHistory setError={setError} />}
       {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} initial={fromPlan} people={d.people} rules={d.rules} onClose={() => { setAsking(null); setFromPlan(null) }} onDone={async () => { if (fromPlan) { await api.delete(`/people/leave/plans/${fromPlan.id}`).catch(() => {}); setPlansKey((k) => k + 1) } load() }} />}
     </>
   )

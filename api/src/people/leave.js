@@ -37,6 +37,8 @@ export const DEFAULT_CUSTOM = {
   // leave plans (intended leave, no approval): on or off, and who sees the plans of others. HR always does.
   // remind_days: how long before the planned leave the planner is emailed to request it or cancel it (0 = never)
   plans: { enabled: true, everyone: false, supervisors: true, people: [], remind_days: 7 },
+  // leave history of an employee: who may read it besides HR and the employee
+  history: { supervisors: true, people: [] },
 };
 export const LEAVE_ICONS = ['calendar', 'briefcase', 'award', 'timer', 'users', 'guest', 'map-pin', 'mail', 'flag', 'hourglass', 'clock', 'lightbulb'];
 const int = (v, min, max, dflt) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt; };
@@ -45,6 +47,8 @@ function cleanCustom(given, cur) {
   const bool = (k) => (typeof g[k] === 'boolean' ? g[k] : cur[k]);
   const lo = { ...cur.loyalty, ...(g.loyalty && typeof g.loyalty === 'object' ? g.loyalty : {}) };
   const re = { ...cur.reminders, ...(g.reminders && typeof g.reminders === 'object' ? g.reminders : {}) };
+  const hi = { ...DEFAULT_CUSTOM.history, ...(cur.history || {}), ...(g.history && typeof g.history === 'object' ? g.history : {}) };
+  const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
   const pl = { ...DEFAULT_CUSTOM.plans, ...(cur.plans || {}), ...(g.plans && typeof g.plans === 'object' ? g.plans : {}) };
   return {
     past_requests: bool('past_requests'), negative: bool('negative'), signature_on_report: bool('signature_on_report'),
@@ -53,6 +57,7 @@ function cleanCustom(given, cur) {
     loyalty: { enabled: lo.enabled === true, every_years: int(lo.every_years, 1, 40, 3), extra_days: int(lo.extra_days, 1, 30, 1), max_extra: int(lo.max_extra, 1, 60, 5) },
     reminders: { enabled: re.enabled === true, days_before: int(re.days_before, 1, 30, 2) },
     plans: { enabled: pl.enabled !== false, everyone: pl.everyone === true, supervisors: pl.supervisors !== false, people: [...new Set((Array.isArray(pl.people) ? pl.people : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500), remind_days: int(pl.remind_days, 0, 90, 7) },
+    history: { supervisors: hi.supervisors !== false, people: ids(hi.people) },
   };
 }
 

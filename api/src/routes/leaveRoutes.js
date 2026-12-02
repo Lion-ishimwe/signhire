@@ -304,6 +304,38 @@ router.delete('/plans/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ================= leave history of an employee =================
+// Every leave of a year, whatever became of it. HR reads anyone's and everyone their own;
+// supervisors (the people under them) and chosen people only when Leave settings allow it.
+router.get('/history/people', wrap(async (req, res) => {
+  const rule = (await getSettings(req.user.company_id)).custom.history;
+  if (!req.me && !req.hr) return res.json({ people: [] });
+  const can = await planSeer(req, { everyone: false, supervisors: rule.supervisors, people: rule.people });
+  const people = (await employeesFor(req.user.company_id)).filter((p) => p.id !== req.me?.id && can(p.id));
+  res.json({ people: people.map((p) => ({ id: p.id, name: p.name, employee_no: p.employee_no || null, department: p.department || null })) });
+}));
+router.get('/history/:employeeId', wrap(async (req, res) => {
+  const cid = req.user.company_id;
+  const id = Number(req.params.employeeId);
+  const rule = (await getSettings(cid)).custom.history;
+  const can = await planSeer(req, { everyone: false, supervisors: rule.supervisors, people: rule.people });
+  const [[e]] = Number.isInteger(id) ? await pool.query(
+    `SELECT e.id, e.employee_no, e.job_title, CONCAT(e.first_name, ' ', e.last_name) AS name, d.name AS department
+     FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ? AND e.company_id = ? AND e.deleted_at IS NULL`, [id, cid]) : [[]];
+  // someone who may not look is told the same as for a person who does not exist
+  if (!e || !can(e.id)) throw fail(404, 'Leave history not found');
+  const [yrs] = await pool.query('SELECT DISTINCT YEAR(start_date) AS y FROM leave_requests WHERE company_id = ? AND employee_id = ? ORDER BY y DESC', [cid, e.id]);
+  const years = [...new Set([thisYear(), ...yrs.map((r) => r.y)])].sort((a, b) => b - a);
+  const year = years.includes(Number(req.query.year)) ? Number(req.query.year) : thisYear();
+  if (year === thisYear()) await ensureCarried(cid, [e.id], year);
+  const balances = (await balancesFor(cid, [e.id], year)).get(e.id) || [];
+  const [rows] = await pool.query(`${REQ} WHERE r.company_id = ? AND r.employee_id = ? AND YEAR(r.start_date) = ? ORDER BY r.start_date DESC, r.id DESC`, [cid, e.id, year]);
+  const requests = rows.map((r) => ({ id: r.id, type: r.type, start_date: r.start_date, end_date: r.end_date, days: Number(r.days), status: r.status, reason: r.reason, source: r.source,
+    requested_by_name: r.requested_by_name, decided_by_name: r.decided_by_name, decided_at: r.decided_at, decline_reason: r.decline_reason }));
+  const sum = (status) => Math.round(requests.filter((r) => r.status === status).reduce((a, r) => a + r.days, 0) * 100) / 100;
+  res.json({ employee: e, year, years, balances, requests, totals: { taken: sum('approved'), pending: sum('pending') } });
+}));
+
 // ================= HR =================
 // ---- settings
 const settingsOf = async (cid) => {
