@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+// The address carries a marker so that browsers which stored an earlier copy served with the
+// wrong file type (and told to keep it for a month) fetch it again.
+pdfjs.GlobalWorkerOptions.workerSrc = `${workerUrl}${workerUrl.includes('?') ? '&' : '?'}t=js`
 
 // Shows a PDF page by page. Each page gets a layer on top of it (children of
 // renderLayer) whose coordinates are fractions of the page: x 0..1 from the
