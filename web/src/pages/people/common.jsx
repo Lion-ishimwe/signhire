@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, downloadFile } from '../../api.js'
+import { useEffect, useState } from 'react'
+import { api, downloadFile, fetchFile } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 
@@ -60,6 +60,49 @@ export function SectionView({ fields, values }) {
 const download = (path, name) => downloadFile(path, name)
 const FILE_ICON = { pdf: 'file-text', docx: 'file-text', jpg: 'file', png: 'file' }
 const SOURCE = { application: 'From the application', offer: 'Signed offer letter', contract: 'Signed contract' }
+// What the browser can show by itself
+const PREVIEW = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' }
+const extOf = (f) => String(f.ext || f.name?.split('.').pop() || '').toLowerCase()
+export const canPreview = (f) => !!PREVIEW[extOf(f)]
+
+// A file shown in a window: PDF pages or the picture, with Download beside it
+export function FilePreview({ path, file, onClose }) {
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const type = PREVIEW[extOf(file)]
+  useEffect(() => {
+    let made = ''
+    let gone = false
+    fetchFile(path).then((blob) => {
+      if (gone) return
+      // the type is set here so the browser shows the file instead of offering to save it
+      made = URL.createObjectURL(new Blob([blob], { type }))
+      setUrl(made)
+    }).catch((e) => { if (!gone) setError(e.message) })
+    const key = (e) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', key)
+    return () => { gone = true; document.removeEventListener('keydown', key); if (made) URL.revokeObjectURL(made) }
+  }, [path]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="card modal pp-preview" role="dialog" aria-label={`Preview of ${file.name}`} onClick={(e) => e.stopPropagation()}>
+        <div className="pp-preview-head">
+          <strong title={file.name}>{file.name}</strong>
+          <span className="row" style={{ gap: 6, flexShrink: 0 }}>
+            <button className="btn ghost sm" onClick={() => downloadFile(path, file.name).catch((e) => setError(e.message))}><Icon name="download" size={14} /> Download</button>
+            <button className="btn ghost sm" aria-label="Close the preview" onClick={onClose}>✕</button>
+          </span>
+        </div>
+        <div className="pp-preview-body">
+          {error ? <div className="error-text" style={{ padding: 18 }}>{error}</div>
+            : !url ? <div className="dim" style={{ padding: 18 }}>Loading…</div>
+              : type === 'application/pdf' ? <iframe title={file.name} src={url} />
+                : <img alt={file.name} src={url} />}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // Folders and files of an employee. base: the API path of the employee
 // ('/people/employees/12'); readOnly: the employee's own view (download only).
@@ -68,6 +111,7 @@ export function Documents({ base, data, reload, readOnly = false, setError }) {
   const [open, setOpen] = useState(null) // folder id, or null for the top level
   const [busy, setBusy] = useState(false)
   const [moving, setMoving] = useState(null)
+  const [viewing, setViewing] = useState(null) // the file shown in the preview window
   const folder = data.folders.find((f) => f.id === open) || null
   const files = data.files.filter((f) => (f.folder_id || null) === (folder ? folder.id : null))
   const run = async (fn) => { setError(''); try { await fn(); await reload() } catch (e) { setError(e.message) } }
@@ -120,7 +164,7 @@ export function Documents({ base, data, reload, readOnly = false, setError }) {
             <div className="pp-file" key={f.id}>
               <Icon name={FILE_ICON[f.ext] || 'file'} size={18} />
               <div style={{ minWidth: 0, flex: 1 }}>
-                <button type="button" className="pp-file-name" onClick={() => download(`${base}/files/${f.id}`, f.name).catch((e) => setError(e.message))}>{f.name}</button>
+                <button type="button" className="pp-file-name" title={canPreview(f) ? 'Preview' : 'Download'} onClick={() => (canPreview(f) ? setViewing(f) : download(`${base}/files/${f.id}`, f.name).catch((e) => setError(e.message)))}>{f.name}</button>
                 <div className="small dim">{size(f.size)} · {when(f.created_at)}{SOURCE[f.source] ? ` · ${SOURCE[f.source]}` : f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ''}</div>
               </div>
               {moving === f.id ? (
@@ -131,6 +175,7 @@ export function Documents({ base, data, reload, readOnly = false, setError }) {
                 </select>
               ) : (
                 <span className="row" style={{ gap: 2 }}>
+                  {canPreview(f) && <button className="doc-icon-btn" title="Preview" aria-label={`Preview ${f.name}`} onClick={() => setViewing(f)}><Icon name="eye" size={14} /></button>}
                   <button className="doc-icon-btn" title="Download" aria-label="Download" onClick={() => download(`${base}/files/${f.id}`, f.name).catch((e) => setError(e.message))}><Icon name="download" size={14} /></button>
                   {!readOnly && <button className="doc-icon-btn" title="Move" aria-label="Move" onClick={() => setMoving(f.id)}><Icon name="folder-open" size={14} /></button>}
                   {!readOnly && <button className="doc-icon-btn" title="Rename" aria-label="Rename" onClick={() => { const name = ask('Rename the file', f.name); if (name) run(() => api.put(`${base}/files/${f.id}`, { name })) }}><Icon name="pencil" size={13} /></button>}
@@ -141,6 +186,7 @@ export function Documents({ base, data, reload, readOnly = false, setError }) {
           ))}
         </div>
       )}
+      {viewing && <FilePreview path={`${base}/files/${viewing.id}`} file={viewing} onClose={() => setViewing(null)} />}
     </div>
   )
 }

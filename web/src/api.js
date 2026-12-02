@@ -162,6 +162,17 @@ api.delete = (path) =>
 // Authenticated file download. Uses the same API base as api() so it works
 // on the deployed frontend (where the backend lives on a different host) —
 // a bare "/api/..." would 404 against the static host.
+// A protected file as a Blob, to show it in the page (a preview) instead of saving it
+export async function fetchFile(path) {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, { headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {} });
+  if (!res.ok) {
+    let msg = `The file could not be opened (${res.status})`;
+    try { msg = (await res.json()).error || msg; } catch { /* not json */ }
+    throw new Error(msg);
+  }
+  return res.blob();
+}
+
 export async function downloadFile(path, filename) {
   const res = await fetch(`${API_BASE_URL}/api${path}`, {
     headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {},
