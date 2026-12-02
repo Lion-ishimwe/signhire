@@ -1453,6 +1453,8 @@ export async function initSchema() {
     'ALTER TABLE leave_plans ADD COLUMN reminded_at DATETIME NULL',
     'ALTER TABLE leave_plans ADD COLUMN token_hash VARCHAR(64) NULL',
     'ALTER TABLE leave_plans ADD INDEX idx_leave_plan_token (token_hash)',
+    // a taker whose account was made for this request (someone outside the system): welcomed on approval, removed if it is declined
+    'ALTER TABLE psychometric_request_takers ADD COLUMN created_account TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

@@ -120,6 +120,43 @@ await j(`/psychometric/tests/${T}`, { method: 'PUT', body: { price: 0 } }, S);
 ok('a free assessment needs no request', (await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { ...body, candidate_ids: [u3.insertId] } }, A)).status === 400
   && (await j(`/psychometric/tests/${T}/invite`, { method: 'POST', body: { candidate_ids: [u3.insertId] } }, A)).d?.invited === 1);
 
+// ---- the organisation does not read the platform's questions
+await j(`/psychometric/tests/${T}`, { method: 'PUT', body: { price: 5000 } }, S);
+const asClient = (await j(`/psychometric/tests/${T}`, {}, A)).d, asOwner = (await j(`/psychometric/tests/${T}`, {}, S)).d;
+ok('an organisation sees the assessment but none of its statements; the platform owner sees them', asClient.content_hidden === true && asClient.item_count === 1 && asClient.dimensions.length === 1 && asClient.dimensions.every((d) => d.items.length === 0)
+  && !JSON.stringify(asClient).includes('I finish what I start') && asOwner.content_hidden === false && asOwner.dimensions[0].items[0].prompt === 'I finish what I start', asClient);
+
+// ---- sending to someone outside the system
+const outMail = `outside-taker-${stamp}@example.com`;
+const mailsTo = async (to) => (await pool.query('SELECT subject, body FROM mail_outbox WHERE to_email = ? ORDER BY id', [to]))[0];
+ok('a name and a valid email are needed', (await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: '', email: outMail }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A)).status === 400
+  && (await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: 'X', email: 'not-an-email' }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A)).status === 400);
+const reqOut = await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: 'Olive Outside', email: outMail.toUpperCase() }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A);
+const [[acct]] = await pool.query('SELECT id, role, company_id, must_change_password, candidate_no FROM users WHERE email = ?', [outMail]);
+ok('a paid assessment can be requested for someone who has no account: one is made for them, quietly', reqOut.status === 201 && reqOut.d.takers === 1 && reqOut.d.amount === 5000 && acct?.role === 'candidate' && acct.company_id === companyId && !!acct.candidate_no
+  && (await mailsTo(outMail)).length === 0, { r: reqOut.d, acct });
+ok('they cannot sign in before the request is approved', !(await login(outMail, 'anything')));
+await j(`/psychometric/requests/${reqOut.d.id}/approve`, { method: 'POST' }, S);
+const got = await mailsTo(outMail);
+const pw = got.find((m) => /your account to take an assessment/.test(m.subject))?.body.match(/Temporary password: (\S+)/)?.[1];
+ok('on approval they get their account details and the invitation', got.length === 2 && !!pw && got.some((m) => m.subject === `Assessment invitation: Paid Test ${stamp}`) && !!(await login(outMail, pw)), got.map((m) => m.subject));
+ok('and the assessment waits in their account, open on the requested dates', (await pool.query("SELECT COUNT(*) AS n FROM psychometric_invites v JOIN users u ON u.id = v.candidate_id WHERE u.email = ? AND v.test_id = ? AND DATE_FORMAT(v.opens_on, '%Y-%m-%d') = ?", [outMail, T, d0]))[0][0].n === 1);
+// declined or withdrawn: the unused account goes away
+const goneMail = `outside-gone-${stamp}@example.com`, backMail = `outside-back-${stamp}@example.com`;
+const reqGone = await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: 'Gary Gone', email: goneMail }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A);
+await j(`/psychometric/requests/${reqGone.d.id}/decline`, { method: 'POST', body: { reason: 'No payment' } }, S);
+const reqBack = await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: 'Betty Back', email: backMail }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A);
+await j(`/psychometric/requests/${reqBack.d.id}`, { method: 'DELETE' }, A);
+ok('a declined or withdrawn request leaves no account and sends them nothing', (await pool.query('SELECT COUNT(*) AS n FROM users WHERE email IN (?, ?)', [goneMail, backMail]))[0][0].n === 0 && (await mailsTo(goneMail)).length === 0 && (await mailsTo(backMail)).length === 0);
+ok('someone from another organisation or a member of staff is not turned into a taker', (await j(`/psychometric/tests/${T}/request`, { method: 'POST', body: { people: [{ name: 'Staff', email: 'assessor@exam.local' }], starts_on: d0, ends_on: d7, paid_confirmed: true } }, A)).status === 400);
+// a free assessment: the account details and the invitation go out at once
+await j(`/psychometric/tests/${T}`, { method: 'PUT', body: { price: 0 } }, S);
+const freeMail = `outside-free-${stamp}@example.com`;
+const freeInv = await j(`/psychometric/tests/${T}/invite`, { method: 'POST', body: { people: [{ name: 'Fred Free', email: freeMail }] } }, A);
+const freeGot = await mailsTo(freeMail);
+ok('a free assessment is sent to an outside person straight away, with their account details', freeInv.status === 201 && freeInv.d.invited === 1 && freeGot.length === 2 && freeGot.some((m) => /Temporary password: \S+/.test(m.body)) && freeGot.some((m) => /^Assessment invitation/.test(m.subject)), { d: freeInv.d, s: freeGot.map((m) => m.subject) });
+await pool.query('DELETE FROM users WHERE email IN (?, ?)', [outMail, freeMail]);
+
 // ---- plans
 const sw = async () => (await j(`/super/companies/${companyId}`, {}, S)).d.company;
 const basic = await j(`/super/companies/${companyId}/plan`, { method: 'POST', body: { plan: 'basic' } }, S);

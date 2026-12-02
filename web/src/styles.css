@@ -2586,3 +2586,8 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 
 /* Psychometric assessment: the chosen template, described under the list */
 .psy-tpl-note { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); display: grid; gap: 4px; font-size: 14px; }
+
+/* Sending an assessment to someone who has no account yet */
+.psy-outside { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.psy-outside-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; align-items: center; }
+@media (max-width: 520px) { .psy-outside-row { grid-template-columns: 1fr; } }

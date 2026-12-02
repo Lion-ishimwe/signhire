@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { sendMail, APP_URL, L, niceDate } from '../mailer.js';
+import { cleanPeople, ensureTakers, welcomeTaker, dropUnusedTakers } from './outside.js';
 
 export const CURRENCY = 'RWF';
 export const money = (n) => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US')}`;
@@ -45,7 +46,7 @@ export async function requestByToken(token) {
 }
 export async function takersOf(requestId) {
   const [rows] = await pool.query(
-    'SELECT u.id, u.name, u.email FROM psychometric_request_takers k JOIN users u ON u.id = k.candidate_id WHERE k.request_id = ? ORDER BY u.name, u.id', [requestId]);
+    'SELECT u.id, u.name, u.email, k.created_account FROM psychometric_request_takers k JOIN users u ON u.id = k.candidate_id WHERE k.request_id = ? ORDER BY u.name, u.id', [requestId]);
   return rows;
 }
 export async function listRequests({ companyId = null } = {}) {
@@ -55,7 +56,8 @@ export async function listRequests({ companyId = null } = {}) {
 export const publicView = async (r) => ({ ...shape(r), takers_list: (await takersOf(r.id)).map((k) => k.name || k.email) });
 
 // The organisation asks to use a priced assessment
-export async function createRequest({ user, testId, candidateIds = [], applicantIds = [], startsOn, endsOn, normGroupId = null, paidConfirmed = false, paymentRef = '' }) {
+// people: [{ name, email }] for takers who are not in the system yet
+export async function createRequest({ user, testId, candidateIds = [], applicantIds = [], people = [], startsOn, endsOn, normGroupId = null, paidConfirmed = false, paymentRef = '' }) {
   const companyId = user.company_id;
   const [[test]] = await pool.query(
     "SELECT id, title, price FROM psychometric_tests WHERE id = ? AND deleted_at IS NULL AND status = 'published' AND is_standard = 1 AND company_id IS NULL", [testId]);
@@ -75,6 +77,13 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
     const [apps] = await pool.query('SELECT id, name, candidate_user_id FROM applicants WHERE id IN (?) AND company_id = ?', [wantedApplicants, companyId]);
     for (const a of apps) { if (a.candidate_user_id) ids.add(a.candidate_user_id); else noAccount.push(a.name); }
   }
+  // people outside the system get a candidate account, quietly: they hear nothing until the request is approved
+  const outside = cleanPeople(people);
+  if (ids.size + outside.length === 0 && !noAccount.length) throw fail('Choose at least one person to take the assessment');
+  const made = outside.length ? await ensureTakers({ companyId, people: outside, actor: user, welcomeNow: false }) : { users: [], problems: [] };
+  if (outside.length && !made.users.length && !ids.size) throw fail(made.problems.join('. '));
+  const createdIds = new Set(made.users.filter((u) => u.created).map((u) => u.id));
+  for (const u of made.users) ids.add(u.id);
   const [cands] = ids.size ? await pool.query(
     "SELECT id, name, email FROM users WHERE id IN (?) AND company_id = ? AND role = 'candidate' AND deleted_at IS NULL", [[...ids], companyId]) : [[]];
   // leave out anyone who already has this assessment or is already waiting in another request
@@ -86,6 +95,7 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
   const taken = new Set(busy.map((b) => b.candidate_id));
   const takers = cands.filter((c) => !taken.has(c.id));
   if (!takers.length) {
+    await dropUnusedTakers([...createdIds]);
     throw fail(noAccount.length && !cands.length ? 'These candidates have no account yet, so they cannot take an assessment'
       : cands.length ? 'Everyone chosen already has this assessment, or is already in a request that is waiting for approval' : 'Choose at least one person to take the assessment');
   }
@@ -94,7 +104,7 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
   let group = null;
   if (groups.length) {
     group = groups.find((g) => g.id === Number(normGroupId))?.id || (groups.length === 1 ? groups[0].id : null);
-    if (!group) throw fail('Choose the norm group these participants belong to');
+    if (!group) { await dropUnusedTakers([...createdIds]); throw fail('Choose the norm group these participants belong to'); }
   }
 
   const amount = test.price * takers.length;
@@ -104,7 +114,7 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
     `INSERT INTO psychometric_requests (company_id, test_id, requested_by, starts_on, ends_on, norm_group_id, unit_price, takers, amount, paid_confirmed, payment_ref, token)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     [companyId, test.id, user.id, startsOn, endsOn, group, test.price, takers.length, amount, ref, token]);
-  await pool.query('INSERT INTO psychometric_request_takers (request_id, candidate_id) VALUES ?', [takers.map((k) => [ins.insertId, k.id])]);
+  await pool.query('INSERT INTO psychometric_request_takers (request_id, candidate_id, created_account) VALUES ?', [takers.map((k) => [ins.insertId, k.id, createdIds.has(k.id) ? 1 : 0])]);
   audit(user, 'psych_request', `Requested "${test.title}" for ${takers.length} taker(s), ${money(amount)}, ${startsOn} to ${endsOn}`);
 
   const r = await requestById(ins.insertId);
@@ -140,7 +150,7 @@ export async function createRequest({ user, testId, candidateIds = [], applicant
       ],
     }).catch((e) => console.error('psychometric request email failed:', e.message));
   }
-  return { ...shape(r), skipped: cands.length - takers.length, no_account: noAccount };
+  return { ...shape(r), skipped: cands.length - takers.length, no_account: noAccount, problems: made.problems };
 }
 
 // The platform owner approves or declines. `by` is a display name.
@@ -156,6 +166,8 @@ export async function decideRequest({ r, action, reason = '', by, user = null })
   let invited = 0;
   if (approve) {
     for (const k of takers) {
+      // someone from outside the system: now they get their account details, then the invitation
+      if (k.created_account) await welcomeTaker(k.id, r.company_id);
       try {
         await pool.query(
           'INSERT INTO psychometric_invites (test_id, candidate_id, invited_by, norm_group_id, opens_on, closes_on, request_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -184,6 +196,8 @@ export async function decideRequest({ r, action, reason = '', by, user = null })
       buttons: [{ label: L('Open psychometric assessments', 'Ouvrir les évaluations psychométriques'), url: `${APP_URL}/psychometric`, kind: 'primary' }],
     }).catch((e) => console.error('psychometric decision email failed:', e.message));
   }
+  // declined: the accounts made only for this request, and never used, go away again
+  if (!approve) await dropUnusedTakers(takers.filter((k) => k.created_account).map((k) => k.id));
   audit(user || { id: null, company_id: null, role: 'superadmin', name: by }, 'psych_request_decided',
     `${approve ? 'Approved' : 'Declined'} request #${r.id} of ${r.company} for "${r.test_title}" (${money(r.amount)})${approve ? `, ${invited} invited` : ''}`);
   return { status: approve ? 'approved' : 'declined', invited };
@@ -191,7 +205,11 @@ export async function decideRequest({ r, action, reason = '', by, user = null })
 
 // The organisation withdraws a request nobody decided yet
 export async function withdrawRequest({ id, user }) {
+  const [[cur]] = await pool.query("SELECT id FROM psychometric_requests WHERE id = ? AND company_id = ? AND status = 'pending'", [id, user.company_id]);
+  if (!cur) throw fail('Only a request that is still waiting can be withdrawn', 409);
+  const made = (await takersOf(cur.id)).filter((k) => k.created_account).map((k) => k.id);
   const [d] = await pool.query("DELETE FROM psychometric_requests WHERE id = ? AND company_id = ? AND status = 'pending'", [id, user.company_id]);
   if (!d.affectedRows) throw fail('Only a request that is still waiting can be withdrawn', 409);
+  await dropUnusedTakers(made);
   audit(user, 'psych_request', `Withdrew psychometric request #${id}`);
 }

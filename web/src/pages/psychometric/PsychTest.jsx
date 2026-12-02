@@ -60,8 +60,11 @@ export default function PsychTest({ platform = false }) {
 
   const canManage = !!test.can_edit
   const canEdit = canManage && !test.locked
-  const itemCount = test.dimensions.reduce((s, d) => s + d.items.length, 0)
+  const itemCount = test.item_count ?? test.dimensions.reduce((s, d) => s + d.items.length, 0)
   const std = !!test.is_standard
+  // an organisation sends the platform's assessments; it does not read their questions
+  const hidden = !!test.content_hidden
+  const shownTab = hidden && tab === 'content' ? 'candidates' : tab
 
   return (
     <>
@@ -93,16 +96,16 @@ export default function PsychTest({ platform = false }) {
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 
       <div className="tabs">
-        <button className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>{t('statements')}</button>
-        <button className={tab === 'candidates' ? 'active' : ''} onClick={() => setTab('candidates')}>{t('participants')} ({invites.length})</button>
+        {!hidden && <button className={shownTab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>{t('statements')}</button>}
+        <button className={shownTab === 'candidates' ? 'active' : ''} onClick={() => setTab('candidates')}>{t('participants')} ({invites.length})</button>
         {platform && <button className={tab === 'norms' ? 'active' : ''} onClick={() => setTab('norms')}>{t('norms')} ({test.norm_groups?.length || 0})</button>}
       </div>
 
-      {std && !platform && <div className="card muted-note" style={{ marginBottom: 14 }}>{t('standard_readonly_note')}</div>}
-      {tab === 'content' && (
+      {std && !platform && <div className="card muted-note" style={{ marginBottom: 14 }}>{t(hidden ? 'standard_hidden_note' : 'standard_readonly_note')}</div>}
+      {shownTab === 'content' && (
         <ContentTab t={t} test={test} canEdit={canEdit} isAdmin={canManage} run={run} />
       )}
-      {tab === 'candidates' && (
+      {shownTab === 'candidates' && (
         <CandidatesTab t={t} test={test} invites={invites} run={run} confirm={confirm} isAdmin={isAdmin} platform={platform} base={base} />
       )}
       {tab === 'norms' && platform && <NormsTab t={t} test={test} run={run} />}
@@ -426,6 +429,11 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
   const [sort, setSort] = useState('newest')
   const [menuFor, setMenuFor] = useState(null) // invite id whose kebab is open
   const paidTest = !!test.is_standard && test.price > 0 // invited only after a request is approved
+  const [outside, setOutside] = useState([])            // people who are not in the system yet: { name, email }
+  const [np, setNp] = useState({ name: '', email: '' })
+  const npOk = np.name.trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(np.email.trim()) && !outside.some((o) => o.email === np.email.trim().toLowerCase())
+  const addOutside = () => { if (!npOk) return; setOutside([...outside, { name: np.name.trim(), email: np.email.trim().toLowerCase() }]); setNp({ name: '', email: '' }) }
+  const total = picked.size + outside.length
   const [paid, setPaid] = useState(emptyPaid)
 
   useEffect(() => {
@@ -448,11 +456,12 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
     const ids = [...picked]
     await run(async () => {
       const r = paidTest
-        ? await api.post(`/psychometric/tests/${test.id}/request`, { candidate_ids: ids, norm_group_id: group || undefined, ...paid })
-        : await api.post(`/psychometric/tests/${test.id}/invite`, { candidate_ids: ids, norm_group_id: group || undefined })
-      setPicked(new Set()); setInviting(false); setQ(''); setPaid(emptyPaid())
+        ? await api.post(`/psychometric/tests/${test.id}/request`, { candidate_ids: ids, people: outside, norm_group_id: group || undefined, ...paid })
+        : await api.post(`/psychometric/tests/${test.id}/invite`, { candidate_ids: ids, people: outside, norm_group_id: group || undefined })
+      setPicked(new Set()); setOutside([]); setNp({ name: '', email: '' }); setInviting(false); setQ(''); setPaid(emptyPaid())
+      if (r.problems?.length) throw new Error(`${t('psych_outside_problems')} ${r.problems.join('. ')}`)
       return r
-    }, paidTest ? t('psych_request_sent').replace('{amount}', money(test.price * ids.length, test.currency)) : t('invited_n').replace('{n}', ids.length))
+    }, paidTest ? t('psych_request_sent').replace('{amount}', money(test.price * total, test.currency)) : t('invited_n').replace('{n}', total))
   }
 
   const s = search.trim().toLowerCase()
@@ -582,12 +591,25 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
               ))}
               {matches.length === 0 && <div className="small dim" style={{ padding: 10 }}>{t('no_match_found')}</div>}
             </div>
-            {paidTest && picked.size > 0 && <PaidFields price={test.price} currency={test.currency} count={picked.size} value={paid} onChange={setPaid} />}
+            <div className="psy-outside">
+              <div className="small"><strong>{t('psych_outside_title')}</strong> <span className="dim">{t('psych_outside_hint')}</span></div>
+              <div className="psy-outside-row">
+                <input aria-label={t('psych_outside_name')} placeholder={t('psych_outside_name')} maxLength={190} value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} />
+                <input type="email" aria-label={t('psych_outside_email')} placeholder={t('psych_outside_email')} maxLength={190} value={np.email} onChange={(e) => setNp({ ...np, email: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOutside() } }} />
+                <button type="button" className="btn ghost sm" disabled={!npOk} onClick={addOutside}>{t('add')}</button>
+              </div>
+              {outside.length > 0 && (
+                <div className="lvs-chips" style={{ marginTop: 8 }}>
+                  {outside.map((o) => <span className="lvs-chip" key={o.email}><span>{o.name} <small>{o.email}</small></span><button type="button" aria-label={`${t('remove')} ${o.name}`} title={t('remove')} onClick={() => setOutside(outside.filter((x) => x.email !== o.email))}>✕</button></span>)}
+                </div>
+              )}
+            </div>
+            {paidTest && total > 0 && <PaidFields price={test.price} currency={test.currency} count={total} value={paid} onChange={setPaid} />}
             <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
-              <span className="small dim">{picked.size} {t('participants').toLowerCase()}</span>
+              <span className="small dim">{total} {t('participants').toLowerCase()}</span>
               <span className="row">
                 <button className="btn ghost" onClick={() => setInviting(false)}>{t('cancel')}</button>
-                <button className="btn" disabled={!picked.size || (paidTest && !paidReady(paid))} onClick={invite}>{paidTest ? t('psych_request_send') : t('invite')}</button>
+                <button className="btn" disabled={!total || (paidTest && !paidReady(paid))} onClick={invite}>{paidTest ? t('psych_request_send') : t('invite')}</button>
               </span>
             </div>
           </div>

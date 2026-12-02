@@ -12,6 +12,7 @@ import { writeNarrative, notifySubmission } from '../psychometric/narrative.js';
 import { renderPsychPdf } from '../psychometric/pdf.js';
 import { computeNorm, loadActiveNorm, applyNorm, NORM_MIN_N } from '../psychometric/norms.js';
 import { templateList, templateStructure } from '../psychometric/templates.js';
+import { cleanPeople, ensureTakers } from '../psychometric/outside.js';
 import { createRequest, listRequests, requestById, decideRequest, withdrawRequest, takersOf, CURRENCY } from '../psychometric/requests.js';
 export { scoreResponses, renderPsychPdf };
 
@@ -191,7 +192,11 @@ router.get('/tests/:id', staff, async (req, res) => {
     locked: locked.n > 0 || !!(test.is_standard && test.locked_at),
     can_edit: isSuper(req) ? !!test.is_standard : (req.user.role === 'admin' && !test.is_standard),
     norm_groups: groups.map((g) => ({ ...g, active: !!g.active, provisional: !!g.provisional })),
-    dimensions: dimensions.map((d) => ({ ...d, items: items.filter((i) => i.dimension_id === d.id) })),
+    item_count: items.length,
+    // An organisation sends the platform's assessments but does not read their questions: the statements
+    // (and which are reversed) stay with the platform owner. It sees the dimensions, which its reports name anyway.
+    content_hidden: !isSuper(req) && !!test.is_standard,
+    dimensions: dimensions.map((d) => ({ ...d, items: !isSuper(req) && test.is_standard ? [] : items.filter((i) => i.dimension_id === d.id) })),
   });
 });
 
@@ -462,7 +467,16 @@ router.post('/tests/:id/invite', staff, async (req, res) => {
   if (test.is_standard && test.price > 0) return res.status(402).json({ error: 'This assessment is paid. Send a request with the dates and the participants; they are invited once it is approved.' });
   const ids = (Array.isArray(req.body?.candidate_ids) ? req.body.candidate_ids : [req.body?.candidate_id])
     .map(Number).filter(Number.isInteger);
-  if (!ids.length) return res.status(400).json({ error: 'Pick at least one candidate' });
+  // people outside the system: a name and an email. They get a candidate account and its details by email.
+  let outside, problems = [];
+  try { outside = cleanPeople(req.body?.people); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  if (!ids.length && !outside.length) return res.status(400).json({ error: 'Pick at least one candidate' });
+  if (outside.length) {
+    const made = await ensureTakers({ companyId: req.user.company_id, people: outside, actor: req.user, welcomeNow: true });
+    problems = made.problems;
+    for (const u of made.users) ids.push(u.id);
+    if (!ids.length) return res.status(400).json({ error: problems.join('. ') });
+  }
   // Standard instruments: the invite carries the norm group the participants belong to
   let normGroupId = null;
   if (test.is_standard) {
@@ -493,7 +507,7 @@ router.post('/tests/:id/invite', staff, async (req, res) => {
     }
   }
   audit(req.user, 'psych_invited', `Invited ${invited} candidate(s) to psychometric assessment "${test.title}"`);
-  res.status(201).json({ invited, skipped: ids.length - invited });
+  res.status(201).json({ invited, skipped: ids.length - invited, problems });
 });
 
 // Email reminder to a participant who has not submitted yet
@@ -784,7 +798,7 @@ router.post('/tests/:id/request', staff, async (req, res) => {
     const b = req.body || {};
     const made = await createRequest({
       user: req.user, testId: Number(req.params.id),
-      candidateIds: Array.isArray(b.candidate_ids) ? b.candidate_ids : [], applicantIds: Array.isArray(b.applicant_ids) ? b.applicant_ids : [],
+      candidateIds: Array.isArray(b.candidate_ids) ? b.candidate_ids : [], applicantIds: Array.isArray(b.applicant_ids) ? b.applicant_ids : [], people: b.people,
       startsOn: b.starts_on, endsOn: b.ends_on, normGroupId: b.norm_group_id, paidConfirmed: b.paid_confirmed === true, paymentRef: b.payment_ref,
     });
     res.status(201).json(made);
