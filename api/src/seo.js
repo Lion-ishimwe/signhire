@@ -58,9 +58,14 @@ export function page({ title, description, url, body, data = [], index = true, i
     `<meta name="twitter:card" content="summary" />`,
     `<meta name="twitter:title" content="${esc(title)}" />`,
     `<meta name="twitter:description" content="${esc(description)}" />`,
+    // The readable text is for search engines and AI assistants. In a browser it would flash for a moment
+    // before the app draws the real page, so it is kept out of sight while the app loads (and shown
+    // after a few seconds if the app never starts).
+    `<script>document.documentElement.classList.add('app-loading');setTimeout(function(){document.documentElement.classList.remove('app-loading')},5000)</script>`,
+    `<style>.app-loading [data-prerender]{visibility:hidden}</style>`,
     ...data.map(ld),
   ].join('\n    ');
-  const text = `<div id="root"><main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#06042E">\n${body}\n</main></div>`;
+  const text = `<div id="root"><main data-prerender style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#06042E">\n${body}\n</main></div>`;
   if (!html) return `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    ${head}\n</head><body>${text}</body></html>`;
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, '')

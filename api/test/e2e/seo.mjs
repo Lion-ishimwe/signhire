@@ -80,6 +80,9 @@ ok('the sitemap never lists drafts, closed positions or signed-in pages', !map.t
 const llms = await get('/llms.txt');
 ok('the AI summary explains the platform in plain text and links the public pages', llms.status === 200 && /text\/plain/.test(llms.type) && llms.text.startsWith('# Signhire') && /## What it does/.test(llms.text) && /## Questions and answers/.test(llms.text) && llms.text.includes(`/c/${slug}/jobs)`) && llms.text.includes(title) && !llms.text.includes('Secret Draft Role') && !llms.text.includes('Closed Old Role'), llms.text.slice(0, 300));
 
+const homeText = (await get('/')).text;
+ok('the readable text does not flash in a browser: it is hidden while the app loads, and still in the page for crawlers', homeText.includes('<main data-prerender') && homeText.includes('.app-loading [data-prerender]{visibility:hidden}') && homeText.includes("classList.add('app-loading')") && homeText.includes('<h1>') && homeText.indexOf('app-loading') < homeText.indexOf('<main data-prerender'));
+
 // ---- the price list
 const price = await get('/pricing');
 const product = structured(price.text).find((d) => d['@type'] === 'Product');
