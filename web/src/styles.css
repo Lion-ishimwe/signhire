@@ -2531,3 +2531,42 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .lvs-pick-list button { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .lvs-pick-list button.on { background: var(--surface-2); }
 .lvs-pick-list small { color: var(--text-dim); font-size: 12.5px; white-space: nowrap; }
+
+/* Leave plan calendar: a line per person, a column per day */
+.pc { margin-top: 12px; }
+.pc-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.pc-month { display: flex; align-items: center; gap: 6px; }
+.pc-month strong { min-width: 140px; text-align: center; text-transform: capitalize; }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--text-dim); }
+.pc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pc-key { width: 22px; height: 10px; border-radius: 3px; display: inline-block; }
+.pc-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.pc-switch button { border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: 13.5px; font-weight: 600; padding: 7px 12px; cursor: pointer; }
+.pc-switch button.on { background: var(--accent-soft); color: var(--accent); }
+.pc-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.pc-grid { min-width: 1180px; }
+.pc-row { display: grid; align-items: stretch; border-top: 1px solid var(--border); min-height: 52px; }
+.pc-row.pc-head { border-top: 0; min-height: 0; }
+.pc-name { position: sticky; left: 0; z-index: 2; grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-right: 1px solid var(--border); min-width: 0; }
+.pc-name > span:last-child { min-width: 0; }
+.pc-name strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-name small { display: block; font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-name input { width: 100%; padding: 7px 9px; font-size: 13.5px; }
+.pc-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 0; border-left: 1px solid var(--border); font-size: 13px; font-weight: 700; }
+.pc-day small { font-size: 11px; font-weight: 500; color: var(--text-dim); text-transform: capitalize; }
+.pc-day span { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; }
+.pc-day.off, .pc-cell.off { background: color-mix(in srgb, var(--text-dim) 7%, transparent); }
+.pc-day.today span { background: var(--accent); color: #fff; }
+.pc-day.today small { color: var(--accent); font-weight: 700; }
+.pc-cell { border-left: 1px solid var(--border); }
+.pc-cell.today { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 45%, transparent), inset -2px 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+.pc-item { z-index: 1; align-self: center; height: 24px; margin: 0 2px; border-radius: 6px; cursor: default; }
+.pc-item:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pc-item.cut-left { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 0; }
+.pc-item.cut-right { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: 0; }
+/* three kinds, told apart by colour and by pattern (stripes, dots, plain) */
+.pc-item.plan, .pc-key.plan { background: repeating-linear-gradient(135deg, #3B82F6 0 8px, #60A5FA 8px 16px); }
+.pc-item.pending, .pc-key.pending { background-color: #F59E0B; background-image: radial-gradient(rgba(255, 255, 255, 0.55) 1.5px, transparent 1.6px); background-size: 8px 8px; }
+.pc-item.approved, .pc-key.approved { background: #16A34A; }
+.pc-grid { min-width: 1080px; }
+.pc-name strong { white-space: normal; line-height: 1.25; }

@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
 import { when } from './common.jsx'
 import { days, period } from './leaveCommon.jsx'
+import PlanCalendar from './PlanCalendar.jsx'
 
 // Leave plan: leave someone intends to take, written down early so the team can
 // plan around it. It is not a request: nobody approves it and no days are taken.
@@ -17,7 +18,9 @@ export default function LeavePlans({ all = false, onRequest = null, setError }) 
   const [form, setForm] = useState(null) // { id?, type_id, start_date, end_date, note }
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
-  const load = () => api('/people/leave/plans').then(setD).catch((e) => setError(e.message))
+  const [view, setView] = useState('calendar') // 'calendar' (the month) or 'list' (every plan, with its actions)
+  const [stamp, setStamp] = useState(0)        // the calendar is read again after a change
+  const load = () => { setStamp((n) => n + 1); return api('/people/leave/plans').then(setD).catch((e) => setError(e.message)) }
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   if (!d || !d.enabled) return d && all ? <div className="card muted-note">{t('lp_off')}</div> : null
   const today = new Date().toISOString().slice(0, 10)
@@ -59,15 +62,22 @@ export default function LeavePlans({ all = false, onRequest = null, setError }) 
           <h2 className="cp-h" style={{ marginBottom: 2 }}>{t('lp_title')}</h2>
           <div className="small dim">{t(all ? 'lp_intro_hr' : 'lp_intro')} {t(`lp_seen_${d.seen_by}`)}</div>
         </div>
-        {d.is_employee && !all && <button className="btn ghost" onClick={() => { setFormError(''); setForm({ type_id: '', start_date: '', end_date: '', note: '' }) }}><Icon name="plus" size={15} /> {t('lp_add')}</button>}
+        <span className="row" style={{ gap: 8 }}>
+          <span className="pc-switch" role="group" aria-label={t('pc_view')}>
+            <button type="button" className={view === 'calendar' ? 'on' : ''} aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>{t('pc_calendar')}</button>
+            <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{t('pc_list')}</button>
+          </span>
+          {d.is_employee && !all && <button className="btn ghost" onClick={() => { setFormError(''); setForm({ type_id: '', start_date: '', end_date: '', note: '' }) }}><Icon name="plus" size={15} /> {t('lp_add')}</button>}
+        </span>
       </div>
+      {view === 'calendar' && <PlanCalendar refresh={stamp} setError={setError} />}
       {!all && (
         <>
           <div className="stat-label" style={{ marginTop: 10 }}>{t('lp_mine')}</div>
           {d.mine.length ? d.mine.map((p) => line(p, true)) : <div className="small dim" style={{ margin: '4px 0 6px' }}>{t('lp_none_mine')}</div>}
         </>
       )}
-      {(all || d.others.length > 0) && (
+      {view === 'list' && (all || d.others.length > 0) && (
         <>
           <div className="stat-label" style={{ marginTop: 14 }}>{t(all ? 'lp_everyone' : 'lp_team')}</div>
           {(all ? [...d.mine, ...d.others].sort((a, b) => (a.start_date < b.start_date ? -1 : 1)) : d.others).map((p) => line(p, false))}
@@ -90,7 +100,7 @@ export default function LeavePlans({ all = false, onRequest = null, setError }) 
           </form>
         </div>
       )}
-      {d.mine.length + d.others.length > 0 && <div className="small dim" style={{ marginTop: 10 }}>{t('lp_as_of').replace('{date}', when(today))}</div>}
+      {view === 'list' && d.mine.length + d.others.length > 0 && <div className="small dim" style={{ marginTop: 10 }}>{t('lp_as_of').replace('{date}', when(today))}</div>}
     </div>
   )
 }

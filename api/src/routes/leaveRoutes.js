@@ -217,6 +217,47 @@ async function cleanPlan(req) {
   }
   return { start, end, typeId, note: str(b.note, 300) || null };
 }
+// Whose plans may this person see: HR all; everyone when switched on; a chosen person all;
+// a supervisor the people under them (at any depth); and always their own.
+async function planSeer(req, rule) {
+  if (req.hr || rule.everyone || (!!req.me && rule.people.includes(req.me.id))) return () => true;
+  const under = new Set();
+  if (req.me && rule.supervisors) {
+    const people = await employeesFor(req.user.company_id);
+    const boss = new Map(people.map((p) => [p.id, p.supervisor_id]));
+    for (const p of people) { let up = boss.get(p.id), hops = 0; while (up && hops++ < 20) { if (up === req.me.id) { under.add(p.id); break; } up = boss.get(up); } }
+  }
+  return (employeeId) => employeeId === req.me?.id || under.has(employeeId);
+}
+// One month as a calendar: a line per person, with their plans and the leave they already requested
+router.get('/plans/calendar', wrap(async (req, res) => {
+  const cid = req.user.company_id;
+  const settings = await getSettings(cid);
+  const rule = settings.custom.plans;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month)) ? req.query.month : today().slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const first = `${month}-01`, last = `${month}-${String(count).padStart(2, '0')}`;
+  const holidays = await holidaySet(cid, first, last);
+  const days = Array.from({ length: count }, (_, i) => { const date = `${month}-${String(i + 1).padStart(2, '0')}`; return { date, off: !settings.working_days.includes(new Date(`${date}T00:00:00Z`).getUTCDay()) || holidays.has(date) }; });
+  if (!rule.enabled || (!req.me && !req.hr)) return res.json({ enabled: rule.enabled, month, today: today(), days, people: [] });
+  const can = await planSeer(req, rule);
+  const [plans] = await pool.query(`${PLAN} WHERE p.company_id = ? AND p.start_date <= ? AND p.end_date >= ? ORDER BY p.start_date LIMIT 3000`, [cid, last, first]);
+  const [leave] = await pool.query(
+    `SELECT r.id, r.employee_id, r.status, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, t.name AS type,
+            CONCAT(e.first_name, ' ', e.last_name) AS employee, d.name AS department
+     FROM leave_requests r JOIN employees e ON e.id = r.employee_id AND e.deleted_at IS NULL JOIN leave_types t ON t.id = r.type_id LEFT JOIN departments d ON d.id = e.department_id
+     WHERE r.company_id = ? AND r.status IN ('pending', 'approved') AND r.start_date <= ? AND r.end_date >= ? ORDER BY r.start_date LIMIT 3000`, [cid, last, first]);
+  const people = new Map();
+  const put = (row, kind) => {
+    if (!can(row.employee_id)) return;
+    if (!people.has(row.employee_id)) people.set(row.employee_id, { id: row.employee_id, name: row.employee, department: row.department || null, mine: row.employee_id === req.me?.id, items: [] });
+    people.get(row.employee_id).items.push({ kind, id: row.id, type: row.type || null, start_date: row.start_date, end_date: row.end_date });
+  };
+  for (const p of plans) put(p, 'plan');
+  for (const r of leave) put(r, r.status);
+  res.json({ enabled: true, month, today: today(), days, people: [...people.values()].sort((a, b) => (a.mine === b.mine ? a.name.localeCompare(b.name) : a.mine ? -1 : 1)) });
+}));
 router.get('/plans', wrap(async (req, res) => {
   const cid = req.user.company_id;
   const settings = await getSettings(cid);
@@ -225,15 +266,8 @@ router.get('/plans', wrap(async (req, res) => {
   const seen_by = rule.everyone ? 'everyone' : rule.supervisors && rule.people.length ? 'supervisors_people' : rule.supervisors ? 'supervisors' : rule.people.length ? 'people' : 'hr';
   if (!rule.enabled || (!req.me && !req.hr)) return res.json({ enabled: rule.enabled, is_employee: !!req.me, hr: req.hr, seen_by, types, mine: [], others: [] });
   const [rows] = await pool.query(`${PLAN} WHERE p.company_id = ? AND p.end_date >= CURDATE() ORDER BY p.start_date, p.id LIMIT 2000`, [cid]);
-  // whose plans may I see: HR all; everyone when switched on; the people under me; or I am one of the chosen people
-  let mayAll = req.hr || rule.everyone || (!!req.me && rule.people.includes(req.me.id));
-  const under = new Set();
-  if (!mayAll && req.me && rule.supervisors) {
-    const people = await employeesFor(cid);
-    const boss = new Map(people.map((p) => [p.id, p.supervisor_id]));
-    for (const p of people) { let up = boss.get(p.id), hops = 0; while (up && hops++ < 20) { if (up === req.me.id) { under.add(p.id); break; } up = boss.get(up); } }
-  }
-  const visible = rows.filter((p) => p.employee_id === req.me?.id || mayAll || under.has(p.employee_id));
+  const can = await planSeer(req, rule);
+  const visible = rows.filter((p) => can(p.employee_id));
   const holidays = visible.length ? await holidaySet(cid, visible[0].start_date, visible.reduce((m, p) => (p.end_date > m ? p.end_date : m), visible[0].end_date)) : new Set();
   const shapePlan = (p) => ({ id: p.id, employee_id: p.employee_id, employee: p.employee, department: p.department, type_id: p.type_id, type: p.type, start_date: p.start_date, end_date: p.end_date, note: p.note, days: countDays(p.start_date, p.end_date, settings, holidays) });
   res.json({ enabled: true, is_employee: !!req.me, hr: req.hr, seen_by, types,

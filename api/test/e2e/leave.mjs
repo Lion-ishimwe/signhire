@@ -349,6 +349,15 @@ await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
   const bossSees = (await j(P, {}, boss.token)).d, hanaSees = (await j(P, {}, hana.token)).d, hrSees = (await j(P, {}, A)).d;
   ok('the supervisor and HR see it, a colleague does not', bossSees.others.some((p) => p.id === made.d.id && p.employee === 'Emma Leave') && bossSees.seen_by === 'supervisors'
     && !hanaSees.others.some((p) => p.id === made.d.id) && [...hrSees.mine, ...hrSees.others].some((p) => p.id === made.d.id), { boss: bossSees.others.length, hana: hanaSees.others.length });
+  {
+    const cal = (who) => j(`${P}/calendar?month=${d1.slice(0, 7)}`, {}, who);
+    const forBoss = (await cal(boss.token)).d, forHana = (await cal(hana.token)).d, forEmp = (await cal(emp.token)).d;
+    const row = forBoss.people.find((p) => p.id === emp.id);
+    ok('the month calendar shows a line per visible person, with the plan on its days', forBoss.enabled && forBoss.days.length >= 28 && forBoss.days[0].date === `${d1.slice(0, 7)}-01` && forBoss.days.some((x) => x.off) && !!row
+      && row.items.some((it) => it.kind === 'plan' && it.id === made.d.id && it.start_date === d1 && it.end_date === d2) && forEmp.people[0]?.id === emp.id && forEmp.people[0].mine === true, { row, days: forBoss.days.length });
+    ok('the calendar follows the same visibility: a colleague does not see the plan, and a bad month falls back to this month', !forHana.people.some((p) => p.id === emp.id && p.items.some((it) => it.kind === 'plan'))
+      && /^\d{4}-\d{2}$/.test((await j(`${P}/calendar?month=nope`, {}, emp.token)).d.month));
+  }
   await setPlans({ people: [hana.id] });
   ok('a chosen person sees everyone\'s plans', (await j(P, {}, hana.token)).d.others.some((p) => p.id === made.d.id) && (await j(P, {}, hana.token)).d.seen_by === 'supervisors_people');
   await setPlans({ people: [], supervisors: false });
