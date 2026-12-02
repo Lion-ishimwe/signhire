@@ -210,7 +210,7 @@ ok('candidate submits the standard instrument', (await j(`/psychometric/my/${sMi
 const sInvites = (await j(`/psychometric/tests/${sid}/invites`, {}, A)).d;
 ok('company invites list carries the norm group', sInvites.length === 1 && sInvites[0].norm_group === 'Graduate applicants');
 ok('superadmin sees participants of every company with the company name', (await j(`/psychometric/tests/${sid}/invites`, {}, S)).d[0].company === 'Acme Assessments Ltd');
-const repBefore = (await j(`/psychometric/invites/${sMine.id}/report`, {}, A)).d;
+const repBefore = (await j(`/psychometric/invites/${sMine.id}/report`, {}, S)).d;
 ok('report has no norm before activation', repBefore.norm === null && repBefore.dimensions[0].percentile === null && repBefore.test.is_standard === true);
 const groupsS = (await j(`/psychometric/tests/${sid}/norm-groups`, {}, S)).d;
 ok('norm group counts submissions', groupsS[0].submitted === 1 && groupsS[0].active === false);
@@ -221,11 +221,23 @@ ok('norm table: one dimension, n 1, mean 7.8', norms.length === 1 && norms[0].n 
 const actNo = await j(`/psychometric/tests/${sid}/norm-groups/${grp.d.id}`, { method: 'PUT', body: { active: true } }, S);
 ok('activation below the minimum sample is refused', actNo.status === 409 && actNo.d.min_n >= 1, JSON.stringify(actNo.d));
 ok('activation forced as provisional', (await j(`/psychometric/tests/${sid}/norm-groups/${grp.d.id}`, { method: 'PUT', body: { active: true, force: true } }, S)).status === 200);
-const repAfter = (await j(`/psychometric/invites/${sMine.id}/report`, {}, A)).d;
+const repAfter = (await j(`/psychometric/invites/${sMine.id}/report`, {}, S)).d;
 ok('report normed: percentile 50, sten 5, provisional group', repAfter.norm?.provisional === true && repAfter.norm?.n === 1 && repAfter.dimensions[0].percentile === 50 && repAfter.dimensions[0].sten === 5 && repAfter.dimensions[0].band === 'moderate', JSON.stringify({ norm: repAfter.norm, d: repAfter.dimensions[0] }));
 ok('superadmin can read the report', (await j(`/psychometric/invites/${sMine.id}/report`, {}, S)).status === 200);
-const pdfS = await j(`/psychometric/invites/${sMine.id}/report.pdf`, {}, A);
+const pdfS = await j(`/psychometric/invites/${sMine.id}/report.pdf`, {}, S);
 ok('normed pdf exports', pdfS.status === 200 && pdfS.ct.includes('pdf'));
+// ---- an organisation gets the summary only of a platform assessment
+const lim = (await j(`/psychometric/invites/${sMine.id}/report`, {}, A)).d;
+ok('the organisation reads a summary: the average, the general profile and its comments, nothing per dimension', lim.limited === true && lim.dimensions.length === 0 && lim.indicators.average === repAfter.indicators.average && lim.indicators.highest.length === 0
+  && lim.indicators.lowest.length === 0 && lim.indicators.clusters.length === 0 && lim.norm === null && lim.items === null && lim.test.version === null && 'overall' in lim && 'notes' in lim && lim.participant.email === repAfter.participant.email
+  && !JSON.stringify(lim).includes(repAfter.dimensions[0].name), JSON.stringify(lim).slice(0, 300));
+ok('the platform owner still reads the full report', repAfter.limited === undefined && repAfter.dimensions.length === 1 && repAfter.indicators.highest.length === 1);
+ok('the organisation can still keep its comments', (await j(`/psychometric/invites/${sMine.id}/notes`, { method: 'PUT', body: { notes: 'Good fit' } }, A)).status === 200 && (await j(`/psychometric/invites/${sMine.id}/report`, {}, A)).d.notes === 'Good fit');
+const pdfLim = await j(`/psychometric/invites/${sMine.id}/report.pdf`, {}, A);
+ok('its PDF is the summary too: much shorter than the full one', pdfLim.status === 200 && pdfLim.ct.includes('pdf') && pdfLim.d.byteLength > 800 && pdfLim.d.byteLength < pdfS.d.byteLength, `${pdfLim.d.byteLength} vs ${pdfS.d.byteLength}`);
+await j(`/psychometric/invites/${sMine.id}/share`, { method: 'POST', body: { enabled: true } }, A);
+const shared = await j(`/psychometric/my/${sMine.id}/report`, {}, (await login('candidate1@exam.local', 'cand1234')).token);
+ok('a participant given their report gets the same summary, not the detail', shared.status === 404 || (shared.status === 200 && shared.d.limited === true && shared.d.dimensions.length === 0 && shared.d.notes === undefined), JSON.stringify(shared.d).slice(0, 200));
 ok('norm group in use cannot be deleted', (await j(`/psychometric/tests/${sid}/norm-groups/${grp.d.id}`, { method: 'DELETE' }, S)).status === 409);
 const v2 = await j(`/psychometric/tests/${sid}/new-version`, { method: 'POST' }, S);
 const v2det = (await j(`/psychometric/tests/${v2.d.id}`, {}, S)).d;

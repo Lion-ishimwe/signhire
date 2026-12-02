@@ -116,13 +116,14 @@ export function renderPsychPdf(doc, r) {
   };
   cell(ML + 14, 'PARTICIPANT', `${who}${r.participant.candidate_no ? `  (${r.participant.candidate_no})` : ''}`);
   cell(ML + 14 + CW / 3, 'COMPLETED', r.submitted_at ? new Date(r.submitted_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
-  cell(ML + 14 + (2 * CW) / 3, 'STATEMENTS ANSWERED', `${r.answered} of ${r.items}`);
+  if (r.limited) cell(ML + 14 + (2 * CW) / 3, 'REPORT', 'Summary');
+  else cell(ML + 14 + (2 * CW) / 3, 'STATEMENTS ANSWERED', `${r.answered} of ${r.items}`);
   doc.font('Helvetica').fontSize(7.5).fillColor(C.dim)
     .text('Scores are on a 1 to 10 scale: below 3.5 low, 3.5 to 7.4 moderate, 7.5 and above high. There are no right or wrong profiles.', ML + 14, y + 46, { width: CW - 28 });
   doc.y = y + 80;
 
   // ---- 1. Indicators ----
-  section(1, 'Indicators', 'The profile at a glance.');
+  section(1, r.limited ? 'Result' : 'Indicators', r.limited ? 'The overall result of this assessment.' : 'The profile at a glance.');
   const ind = r.indicators || {};
   const tw = (CW - 20) / 3, th = 58;
   const tile = (x, label, main, sub, color) => {
@@ -134,11 +135,13 @@ export function renderPsychPdf(doc, r) {
   ensure(th + 10);
   const hi = ind.highest?.[0], lo = ind.lowest?.[0];
   const ty0 = doc.y;
-  tile(ML, 'Average score', ind.average != null ? `${ind.average} / 10` : 'n/a', `${r.dimensions.length} dimensions`);
-  doc.y = ty0;
-  tile(ML + tw + 10, 'Strongest dimension', hi ? `${hi.score10}` : 'n/a', hi ? hi.name : '', hi && colorOf(hi.band));
-  doc.y = ty0;
-  tile(ML + 2 * (tw + 10), 'Lowest dimension', lo ? `${lo.score10}` : 'n/a', lo ? lo.name : '', lo && colorOf(lo.band));
+  tile(ML, 'Average score', ind.average != null ? `${ind.average} / 10` : 'n/a', r.limited ? 'across the whole assessment' : `${r.dimensions.length} dimensions`);
+  if (!r.limited) {
+    doc.y = ty0;
+    tile(ML + tw + 10, 'Strongest dimension', hi ? `${hi.score10}` : 'n/a', hi ? hi.name : '', hi && colorOf(hi.band));
+    doc.y = ty0;
+    tile(ML + 2 * (tw + 10), 'Lowest dimension', lo ? `${lo.score10}` : 'n/a', lo ? lo.name : '', lo && colorOf(lo.band));
+  }
   doc.y = ty0 + th + 12;
   if (ind.clusters?.length > 1) {
     ensure(20 + ind.clusters.length * 16);
@@ -155,6 +158,8 @@ export function renderPsychPdf(doc, r) {
     }
   }
 
+  // The graph, the analysis per dimension and the table are for the platform owner only
+  if (!r.limited) {
   // ---- 2. The graph ----
   doc.addPage(); pageHeader();
   section(2, 'The graph', 'Each axis is one dimension, scored from the centre (1) to the edge (10). Colours group related dimensions.');
@@ -219,12 +224,14 @@ export function renderPsychPdf(doc, r) {
     doc.y = yy + 16;
   }
 
+  }
+
   // ---- 5. Comments ----
-  section(5, 'Comments', 'Observations recorded by the assessor.');
+  section(r.limited ? 2 : 5, 'Comments', 'Observations recorded by the assessor.');
   para(r.notes ? r.notes : 'No comments recorded.', r.notes ? {} : { font: 'Helvetica-Oblique', color: C.dim, size: 9 });
 
   // ---- 6. General profile ----
-  section(6, 'General profile');
+  section(r.limited ? 3 : 6, 'General profile');
   if (r.overall) para(r.overall);
   else para(r.narrative_status === 'pending' ? 'The general profile is still being prepared.' : 'No general profile is available for this report.', { font: 'Helvetica-Oblique', color: C.dim, size: 9 });
 

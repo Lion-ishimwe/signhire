@@ -573,6 +573,22 @@ async function loadInviteForStaff(req, res) {
   return v;
 }
 
+// The summary an organisation gets of a platform assessment: the overall written profile, the average
+// score and its own comments. How the assessment is built stays with the platform owner, so no dimension
+// names, no score per dimension, no graph or table, no counts, no version.
+export function summaryOnly(r) {
+  return {
+    invite_id: r.invite_id, limited: true,
+    test: { id: r.test.id, title: r.test.title, is_standard: true, scale_points: null, version: null },
+    norm: null, participant: r.participant, company: r.company, submitted_at: r.submitted_at,
+    items: null, answered: null, narrative_status: r.narrative_status, model: null, share_report: r.share_report, notes: r.notes,
+    indicators: { average: r.indicators.average, highest: [], lowest: [], clusters: [] },
+    overall: r.overall, dimensions: [],
+  };
+}
+// The report as this viewer may read it: the platform owner in full, everyone else the summary of a platform assessment
+const reportFor = async (req, v, opts) => { const r = await buildReport(v, opts); return v.is_standard && !isSuper(req) ? summaryOnly(r) : r; };
+
 export async function buildReport(v, { forParticipant = false } = {}) {
   const [dims] = await pool.query(
     'SELECT id, name, description, cluster, position FROM psychometric_dimensions WHERE test_id = ? ORDER BY position, id', [v.test_id]
@@ -632,21 +648,21 @@ export async function buildReport(v, { forParticipant = false } = {}) {
 router.get('/invites/:inviteId/report', staff, async (req, res) => {
   const v = await loadInviteForStaff(req, res);
   if (!v) return;
-  res.json(await buildReport(v));
+  res.json(await reportFor(req, v));
 });
 
 // Re-run the AI narrative (e.g. AI was off at submission, or the call failed)
 router.post('/invites/:inviteId/narrative', staff, async (req, res) => {
   const v = await loadInviteForStaff(req, res);
   if (!v) return;
-  if (!configured() || (!isSuper(req) && !(await companyAiEnabled(req.user.company_id)))) {
+  if (!configured() || (!isSuper(req) && !v.is_standard && !(await companyAiEnabled(req.user.company_id)))) {
     return res.status(403).json({ error: 'AI is not enabled for your organization' });
   }
   try {
     await writeNarrative(v.id);
     audit(req.user, 'psych_report', `Regenerated AI narrative for psychometric report #${v.id}`);
     const [[fresh]] = await pool.query('SELECT narrative, narrative_status, model FROM psychometric_results WHERE invite_id = ?', [v.id]);
-    res.json(await buildReport({ ...v, ...fresh }));
+    res.json(await reportFor(req, { ...v, ...fresh }));
   } catch (e) {
     await pool.query("UPDATE psychometric_results SET narrative_status = 'failed' WHERE invite_id = ?", [v.id]);
     res.status(502).json({ error: `AI report failed: ${e.message}` });
@@ -675,7 +691,7 @@ router.put('/invites/:inviteId/notes', staff, async (req, res) => {
 router.get('/invites/:inviteId/report.pdf', staff, async (req, res) => {
   const v = await loadInviteForStaff(req, res);
   if (!v) return;
-  const r = await buildReport(v);
+  const r = await reportFor(req, v);
   const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 46, left: 40, right: 40 }, bufferPages: true });
   res.setHeader('Content-Type', 'application/pdf');
   const safe = String(r.participant.name || 'participant').replace(/[^\w.-]+/g, '_');
@@ -851,7 +867,7 @@ router.get('/my', candidateOnly, async (req, res) => {
 
 async function loadMyInvite(req, res) {
   const [[v]] = await pool.query(
-    `SELECT v.*, t.title, t.intro, t.scale_points, t.scale_labels, t.status AS test_status,
+    `SELECT v.*, t.title, t.intro, t.scale_points, t.scale_labels, t.is_standard, t.status AS test_status,
             (v.opens_on IS NOT NULL AND CURDATE() < v.opens_on) AS not_open, (v.closes_on IS NOT NULL AND CURDATE() > v.closes_on) AS closed,
             DATE_FORMAT(v.opens_on, '%e %M %Y') AS opens_text, DATE_FORMAT(v.closes_on, '%e %M %Y') AS closes_text
      FROM psychometric_invites v JOIN psychometric_tests t ON t.id = v.test_id
@@ -908,7 +924,7 @@ router.get('/my/:inviteId/report', candidateOnly, async (req, res) => {
   const [[v]] = await pool.query(`${INVITE_ROW} WHERE v.id = ? AND v.candidate_id = ? AND t.deleted_at IS NULL`, [req.params.inviteId, req.user.id]);
   if (!v || v.status !== 'submitted') return res.status(404).json({ error: 'Report not found' });
   if (!v.share_report) return res.status(403).json({ error: 'Your report has not been shared with you' });
-  res.json(await buildReport(v, { forParticipant: true }));
+  res.json(await reportFor(req, v, { forParticipant: true }));
 });
 
 router.post('/my/:inviteId/submit', candidateOnly, async (req, res) => {
@@ -921,7 +937,8 @@ router.post('/my/:inviteId/submit', candidateOnly, async (req, res) => {
   if (missing > 0) return res.status(400).json({ error: `Please answer every statement (${missing} left)`, missing });
 
   const scores = scoreResponses(v, dimensions, items, responses);
-  const aiOn = configured() && (await companyAiEnabled(req.user.company_id)) && !(await budgetExceeded());
+  // the written profile of a platform assessment is part of what the organisation paid for: it does not depend on its own AI switch
+  const aiOn = configured() && (!!v.is_standard || (await companyAiEnabled(req.user.company_id))) && !(await budgetExceeded());
   await pool.query(
     'INSERT INTO psychometric_results (invite_id, scores, narrative_status) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE scores = VALUES(scores), narrative_status = VALUES(narrative_status), narrative = NULL',
     [v.id, JSON.stringify(scores), aiOn ? 'pending' : 'skipped']

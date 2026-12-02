@@ -52,10 +52,14 @@ export default function PsychReport({ mine = false, platform = false }) {
   const clusterColor = (c) => CLUSTER_COLORS[clusters.indexOf(c || '') % CLUSTER_COLORS.length]
   const ind = r.indicators || {}
   const hi = ind.highest?.[0], lo = ind.lowest?.[0]
-  const sections = [
-    ['indicators', t('indicators')], ['graph', t('the_graph')], ['analysis', t('personalised_analysis')],
-    ['table', t('detailed_table')], ...(mine ? [] : [['comments', t('comments')]]), ['profile', t('general_profile')],
-  ]
+  // a platform assessment read by an organisation or by the participant: the summary only
+  const lim = !!r.limited
+  const sections = lim
+    ? [['indicators', t('psy_result')], ...(mine ? [] : [['comments', t('comments')]]), ['profile', t('general_profile')]]
+    : [
+      ['indicators', t('indicators')], ['graph', t('the_graph')], ['analysis', t('personalised_analysis')],
+      ['table', t('detailed_table')], ...(mine ? [] : [['comments', t('comments')]]), ['profile', t('general_profile')],
+    ]
   const H = ({ n, id, title, hint, right }) => (
     <div id={id} className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10, flexWrap: 'wrap' }}>
       <div>
@@ -94,14 +98,14 @@ export default function PsychReport({ mine = false, platform = false }) {
 
       {/* 1. Indicators */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <H n="1" id="indicators" title={t('indicators')} hint={t('indicators_hint')} />
+        <H n="1" id="indicators" title={lim ? t('psy_result') : t('indicators')} hint={lim ? t('psy_result_hint') : t('indicators_hint')} />
         <div className="grid grid-3" style={{ marginBottom: 12 }}>
           <div className="mini-stat" style={{ textAlign: 'left', padding: '12px 14px' }}>
             <div className="l">{t('average_score')}</div>
             <div className="v">{ind.average != null ? ind.average : 'n/a'}<span className="small dim" style={{ fontWeight: 400 }}> / 10</span></div>
-            <div className="small dim">{r.dimensions.length} {t('dimensions').toLowerCase()}</div>
+            {!lim && <div className="small dim">{r.dimensions.length} {t('dimensions').toLowerCase()}</div>}
           </div>
-          <div className="mini-stat" style={{ textAlign: 'left', padding: '12px 14px' }}>
+          {!lim && <><div className="mini-stat" style={{ textAlign: 'left', padding: '12px 14px' }}>
             <div className="l">{t('strongest_dimension')}</div>
             <div className="v" style={{ color: hi ? bandColor(hi.band) : undefined }}>{hi ? hi.score10 : 'n/a'}</div>
             <div className="small">{hi?.name || ''}</div>
@@ -110,7 +114,7 @@ export default function PsychReport({ mine = false, platform = false }) {
             <div className="l">{t('lowest_dimension')}</div>
             <div className="v" style={{ color: lo ? bandColor(lo.band) : undefined }}>{lo ? lo.score10 : 'n/a'}</div>
             <div className="small">{lo?.name || ''}</div>
-          </div>
+          </div></>}
         </div>
         {ind.clusters?.length > 1 && (
           <>
@@ -125,12 +129,13 @@ export default function PsychReport({ mine = false, platform = false }) {
           </>
         )}
         <div className="small dim" style={{ marginTop: 10 }}>
-          {r.norm
+          {lim ? t('psy_limited_note') : r.norm
             ? t('norm_report_note').replace('{group}', r.norm.name).replace('{n}', r.norm.n) + (r.norm.provisional ? ` ${t('norm_report_provisional')}` : '')
             : t('psych_scale_note')}
         </div>
       </div>
 
+      {!lim && <>
       {/* 2. The graph */}
       <div className="card" style={{ marginBottom: 14 }}>
         <H n="2" id="graph" title={t('the_graph')} hint={t('graph_hint')} />
@@ -189,10 +194,12 @@ export default function PsychReport({ mine = false, platform = false }) {
         </table>
       </div>
 
+      </>}
+
       {/* 5. Comments (staff only) */}
       {!mine && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <H n="5" id="comments" title={t('comments')} hint={t('comments_hint')} />
+          <H n={lim ? '2' : '5'} id="comments" title={t('comments')} hint={t('comments_hint')} />
           <textarea rows="5" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('no_comments_recorded')} />
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
             {notesMsg && <span className="small" style={{ color: 'var(--success)' }}>{notesMsg}</span>}
@@ -203,7 +210,8 @@ export default function PsychReport({ mine = false, platform = false }) {
 
       {/* 6. General profile */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <H n={mine ? '5' : '6'} id="profile" title={t('general_profile')} />
+        <H n={lim ? (mine ? '2' : '3') : mine ? '5' : '6'} id="profile" title={t('general_profile')}
+          right={lim && !mine && !r.overall && r.narrative_status !== 'pending' ? <button className="btn ghost sm" disabled={busy} onClick={regenerate}>{busy ? t('ai_thinking') : t('generate_interpretation')}</button> : null} />
         {r.overall
           ? <div className="psych-summary"><p style={{ margin: 0 }}>{r.overall}</p></div>
           : <div className="muted-note">{r.narrative_status === 'pending' ? t('report_pending') : t('report_skipped')}</div>}
