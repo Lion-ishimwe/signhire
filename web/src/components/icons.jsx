@@ -4,7 +4,7 @@
 //   <Icon name="camera" />            18 px, inherits the text colour
 //   <Icon name="download" size={14} /> inline next to a label
 import {
-  LayoutDashboard, Users, UserRound, Library, FileText, Eye, ClipboardCheck, UserCheck, BarChart3, Building2, Building,
+  LayoutDashboard, ListFilter, Users, UserRound, Library, FileText, Eye, ClipboardCheck, UserCheck, BarChart3, Building2, Building,
   Settings, LogOut, Sun, Moon, Menu, IdCard, Activity, TriangleAlert, Inbox, CircleHelp, Bell, Pencil, Copy, Folder,
   FolderOpen, ClipboardList, Mic, Trash2, LayoutGrid, Mail, Paperclip, Lock, Shield, ShieldAlert, Target, GraduationCap,
   List, ListChecks, Brain, Download, Upload, Check, CircleCheck, SquareCheck, CircleX, CircleAlert, X, Camera, CameraOff,
@@ -23,7 +23,7 @@ const MAP = {
   alert: TriangleAlert, inbox: Inbox, question: CircleHelp, bell: Bell, eye: Eye, edit: Pencil, copy: Copy,
   folder: Folder, survey: ClipboardList, interview: Mic, trash: Trash2, grid: LayoutGrid, mail: Mail,
   paperclip: Paperclip, lock: Lock, shield: Shield, target: Target, cap: GraduationCap, list: List, psych: Brain,
-  download: Download, upload: Upload, check: Check, 'grip': GripVertical, 'globe': Globe, 'search': Search, briefcase: Briefcase, 'map-pin': MapPin, calendar: Calendar, plus: Plus,
+  download: Download, upload: Upload, check: Check, 'grip': GripVertical, 'globe': Globe, 'search': Search, filter: ListFilter, briefcase: Briefcase, 'map-pin': MapPin, calendar: Calendar, plus: Plus,
   // inline icons used in page content
   camera: Camera, 'camera-off': CameraOff, monitor: Monitor, sparkles: Sparkles, sparkle: Sparkle, key: KeyRound,
   timer: Timer, clock: Clock, hourglass: Hourglass, lightbulb: Lightbulb, ban: Ban, calculator: Calculator, flag: Flag,

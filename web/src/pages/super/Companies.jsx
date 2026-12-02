@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, auth, downloadFile, fileToDataUrl } from '../../api.js'
+import { useI18n } from '../../i18n.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
 import SearchSelect from '../../components/SearchSelect.jsx'
 import Icon from '../../components/icons.jsx'
 
 // ---------------- Companies ----------------
 // Plans: a named bundle of the module switches (see api/src/plans.js)
+// name and what are translation keys
 const PLANS = [
-  { id: 'basic', name: 'Basic', what: 'Careers, Exams, Interviews, Documents for recruitment only' },
-  { id: 'premium', name: 'Premium', what: 'Basic + AI, Surveys, full Documents' },
-  { id: 'gold', name: 'Gold', what: 'Premium + People (employees and leave)' },
+  { id: 'basic', name: 'plan_basic', what: 'plan_basic_what' },
+  { id: 'premium', name: 'plan_premium', what: 'plan_premium_what' },
+  { id: 'gold', name: 'plan_gold', what: 'plan_gold_what' },
 ]
-const PLAN_NAMES = { basic: 'Basic', premium: 'Premium', gold: 'Gold', custom: 'Custom' }
+const PLAN_NAMES = { basic: 'plan_basic', premium: 'plan_premium', gold: 'plan_gold', custom: 'plan_custom' }
 
 export default function Companies({ flash, setError }) {
+  const { t } = useI18n()
   const confirm = useConfirm()
   const navigate = useNavigate()
   const [companies, setCompanies] = useState([])
@@ -94,12 +97,12 @@ export default function Companies({ flash, setError }) {
 
       <div className="card">
         <table>
-          <thead><tr><th>Company</th><th>Plan</th><th>Users</th><th>Candidates</th><th>Exams</th><th>Status</th><th style={{ textAlign: 'right' }}></th></tr></thead>
+          <thead><tr><th>Company</th><th>{t('plan_col')}</th><th>Users</th><th>Candidates</th><th>Exams</th><th>Status</th><th style={{ textAlign: 'right' }}></th></tr></thead>
           <tbody>
             {companies.map((c) => (
               <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(c.id)}>
                 <td><strong>{c.name}</strong>{c.contact_email && <div className="small dim">{c.contact_email}</div>}</td>
-                <td>{c.plan ? <span className={`badge ${c.plan === 'custom' ? 'gray' : 'blue'}`}>{PLAN_NAMES[c.plan] || c.plan}</span> : <span className="dim">–</span>}</td>
+                <td>{c.plan ? <span className={`badge ${c.plan === 'custom' ? 'gray' : 'blue'}`}>{PLAN_NAMES[c.plan] ? t(PLAN_NAMES[c.plan]) : c.plan}</span> : <span className="dim">–</span>}</td>
                 <td className="mono">{c.user_count}</td>
                 <td className="mono">{c.candidate_count}</td>
                 <td className="mono">{c.exam_count}</td>
@@ -139,7 +142,7 @@ export default function Companies({ flash, setError }) {
               </div>
             ))}
             {detail.admins.length === 0 && <div className="muted-note">No admins — add one below so someone can manage this workspace.</div>}
-            <div className="stat-label" style={{ marginTop: 14 }}>Plan{detail.company.plan === 'custom' ? ' · custom (switches changed by hand)' : ''}</div>
+            <div className="stat-label" style={{ marginTop: 14 }}>{t('plan_col')}{detail.company.plan === 'custom' ? ` · ${t('plan_custom_note')}` : ''}</div>
             <div className="plan-pick">
               {PLANS.map((p) => (
                 <button type="button" key={p.id} className={detail.company.plan === p.id ? 'on' : ''}
@@ -147,15 +150,15 @@ export default function Companies({ flash, setError }) {
                     if (detail.company.plan === p.id) return
                     try {
                       await api.post(`/super/companies/${detail.company.id}/plan`, { plan: p.id })
-                      flash(`${detail.company.name} is now on ${p.name}.`)
+                      flash(t('plan_now_on').replace('{name}', detail.company.name).replace('{plan}', t(p.name)))
                       await openDetail(detail.company.id); load()
                     } catch (err) { setError(err.message) }
                   }}>
-                  <strong>{p.name}</strong><small>{p.what}</small>
+                  <strong>{t(p.name)}</strong><small>{t(p.what)}</small>
                 </button>
               ))}
             </div>
-            <div className="small dim">Choosing a plan sets the switches below. You can still change a single switch afterwards.</div>
+            <div className="small dim">{t('plan_hint')}</div>
             <div className="toggle-row" style={{ marginTop: 12 }}>
               <span className="small"><Icon name="sparkles" size={14} /> AI features (exam drafting, marking suggestions, Ask AI)</span>
               <label className="switch">
@@ -278,14 +281,14 @@ export default function Companies({ flash, setError }) {
               </label>
             </div>
             <div className="toggle-row">
-              <span className="small">Documents for recruitment only (offers and contracts to candidates; no other documents)</span>
+              <span className="small">{t('plan_docs_recruit')}</span>
               <label className="switch">
                 <input type="checkbox" checked={detail.company.documents_scope === 'recruitment'} disabled={!detail.company.documents_enabled}
                   onChange={async (e) => {
                     const scope = e.target.checked ? 'recruitment' : 'full'
                     try {
                       await api.post(`/super/companies/${detail.company.id}/documents-scope`, { scope })
-                      flash(`Documents ${scope === 'full' ? 'for everything' : 'for recruitment only'} for ${detail.company.name}.`)
+                      flash(t(scope === 'full' ? 'plan_docs_full_msg' : 'plan_docs_recruit_msg').replace('{name}', detail.company.name))
                       await openDetail(detail.company.id); load()
                     } catch (err) { setError(err.message) }
                   }} />
@@ -293,7 +296,7 @@ export default function Companies({ flash, setError }) {
               </label>
             </div>
             <div className="toggle-row">
-              <span className="small">May create its own psychometric assessments (off: it uses yours)</span>
+              <span className="small">{t('plan_psych_own')}</span>
               <label className="switch">
                 <input type="checkbox" checked={!!detail.company.psych_own_tests}
                   onChange={async (e) => {
@@ -301,7 +304,7 @@ export default function Companies({ flash, setError }) {
                     try {
                       await api.post(`/super/companies/${detail.company.id}/psychometric-own`, { enabled })
                       setDetail((d) => ({ ...d, company: { ...d.company, psych_own_tests: enabled ? 1 : 0 } }))
-                      flash(`Own psychometric assessments ${enabled ? 'allowed' : 'not allowed'} for ${detail.company.name}.`)
+                      flash(t(enabled ? 'plan_psych_own_on' : 'plan_psych_own_off').replace('{name}', detail.company.name))
                     } catch (err) { setError(err.message) }
                   }} />
                 <span className="slider" />

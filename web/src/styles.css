@@ -2491,3 +2491,9 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .lv-req-table .badge { white-space: nowrap; }
 .lv-who { min-width: 150px; }
 .lv-req-table th.wrap { white-space: normal; line-height: 1.25; }
+
+/* Leave requests: the filters open from a button */
+.lv-filter-wrap { position: relative; display: inline-block; }
+.lv-filter-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: min(720px, calc(100vw - 48px)); box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18); }
+.lv-filter-on { border-color: var(--brand-blue, #0055FF); color: var(--brand-blue, #0055FF); }
+.lv-filter-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 2px; border-radius: 999px; background: var(--brand-blue, #0055FF); color: #fff; font-size: 11px; font-weight: 800; }
