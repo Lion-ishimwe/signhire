@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, downloadFile } from '../../api.js'
 import Icon from '../../components/icons.jsx'
 import { when } from './common.jsx'
-import { RequestModal, RequestRow, WhoIsOut, ImportModal, REQ_STATUS, days } from './leaveCommon.jsx'
+import { RequestModal, RequestRow, RequestDetail, WhoIsOut, ImportModal, REQ_STATUS, days } from './leaveCommon.jsx'
 
 // People -> Leave, for HR: Overview, All requests, All balances, Add / Deduct, Carried days.
 const TABS = [['overview', 'At a glance'], ['requests', 'Requests'], ['balances', 'Balances'], ['adjust', 'Adjustments'], ['carried', 'Carry-over']]
@@ -52,27 +52,105 @@ function Overview({ setError }) {
   )
 }
 
+const initials = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
+const NO_FILTER = { from: '', to: '', type_id: '', status: '', department_id: '' }
+
+// Every request in one table: who, which leave, the dates, the days, what is left, the status.
 function Requests({ setError }) {
+  const navigate = useNavigate()
   const [rows, setRows] = useState(null)
-  const [f, setF] = useState({ status: '', from: '', to: '' })
+  const [opts, setOpts] = useState({ types: [], departments: [] })
+  const [f, setF] = useState(NO_FILTER)
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(null) // id of the request whose details are shown
+  const [menu, setMenu] = useState(null) // { id, top, right }: the actions of one row, placed next to its button
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const key = (e) => { if (e.key === 'Escape') close() }
+    document.addEventListener('click', close); window.addEventListener('scroll', close, true); window.addEventListener('resize', close); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('click', close); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); document.removeEventListener('keydown', key) }
+  }, [menu])
+  const openMenu = (e, r) => {
+    e.stopPropagation()
+    if (menu?.id === r.id) return setMenu(null)
+    const b = e.currentTarget.getBoundingClientRect()
+    const below = window.innerHeight - b.bottom > 190
+    setMenu({ id: r.id, right: Math.max(8, window.innerWidth - b.right), ...(below ? { top: b.bottom + 4 } : { bottom: window.innerHeight - b.top + 4 }) })
+  }
   const [importing, setImporting] = useState(false)
   const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v))).toString()
   const load = () => api(`/people/leave/requests?${qs}`).then(setRows).catch((e) => setError(e.message))
   useEffect(() => { load() }, [qs]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api('/people/leave/requests/filters').then(setOpts).catch(() => {}) }, [])
+  const set = (patch) => setF((x) => ({ ...x, ...patch }))
+  const filtered = Object.values(f).some(Boolean) || !!q
+  const needle = q.trim().toLowerCase()
+  const shown = (rows || []).filter((r) => !needle || `${r.employee} ${r.employee_no || ''} ${r.requested_by_name || ''}`.toLowerCase().includes(needle))
+  const act = async (r, what, body) => { setError(''); try { await api.post(`/people/leave/requests/${r.id}/${what}`, body || {}); load() } catch (e) { setError(e.message) } }
+  const decline = (r) => { const reason = window.prompt('Why are you turning it down? (the employee sees this)', ''); if (reason != null) act(r, 'decline', { reason }) }
   return (
     <>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <select style={{ width: 'auto' }} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="">Any status</option>{Object.entries(REQ_STATUS).map(([k, s]) => <option key={k} value={k}>{s[1]}</option>)}</select>
-        <input type="date" style={{ width: 'auto' }} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} aria-label="From" title="From" />
-        <input type="date" style={{ width: 'auto' }} value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} aria-label="Until" title="Until" />
-        {rows && <span className="small dim">{rows.length} request{rows.length === 1 ? '' : 's'}</span>}
+      <div className="card lv-filters">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <strong>Filters</strong>
+          {filtered && <button className="btn ghost sm" onClick={() => { setF(NO_FILTER); setQ('') }}>Clear filters</button>}
+        </div>
+        <div className="lv-filter-grid">
+          <div className="field"><label htmlFor="lvf-from">From date</label><input id="lvf-from" type="date" value={f.from} max={f.to || undefined} onChange={(e) => set({ from: e.target.value })} /></div>
+          <div className="field"><label htmlFor="lvf-to">To date</label><input id="lvf-to" type="date" value={f.to} min={f.from || undefined} onChange={(e) => set({ to: e.target.value })} /></div>
+          <div className="field"><label htmlFor="lvf-type">Leave type</label><select id="lvf-type" value={f.type_id} onChange={(e) => set({ type_id: e.target.value })}><option value="">All leave types</option>{opts.types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.active ? '' : ' (not in use)'}</option>)}</select></div>
+          <div className="field"><label htmlFor="lvf-status">Status</label><select id="lvf-status" value={f.status} onChange={(e) => set({ status: e.target.value })}><option value="">Any status</option>{Object.entries(REQ_STATUS).map(([k, s]) => <option key={k} value={k}>{s[1]}</option>)}</select></div>
+          <div className="field"><label htmlFor="lvf-dept">Department</label><select id="lvf-dept" value={f.department_id} onChange={(e) => set({ department_id: e.target.value })}><option value="">All departments</option>{opts.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+          <div className="field"><label htmlFor="lvf-q">Employee</label><input id="lvf-q" placeholder="Name or employee number" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '12px 0' }}>
+        {rows && <span className="small dim">{shown.length} request{shown.length === 1 ? '' : 's'}</span>}
         <span style={{ marginLeft: 'auto' }} className="row">
           <Link className="btn ghost" to="/people/leave?tab=balances"><Icon name="plus" size={15} /> File for someone</Link>
           <button className="btn ghost" onClick={() => setImporting(true)}><Icon name="upload" size={15} /> Import from Excel</button>
           <button className="btn ghost" onClick={() => downloadFile(`/people/leave/requests/export?${qs}`, `leave-requests-${new Date().toISOString().slice(0, 10)}.xlsx`).catch((e) => setError(e.message))}><Icon name="download" size={15} /> Export</button>
         </span>
       </div>
-      <div className="card">{!rows ? <div className="dim">Loading…</div> : rows.length === 0 ? <div className="small dim">No leave request matches.</div> : rows.map((r) => <RequestRow key={r.id} r={r} showEmployee reload={load} setError={setError} />)}</div>
+      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
+        {!rows ? <div className="dim" style={{ padding: 16 }}>Loading…</div> : shown.length === 0 ? <div className="small dim" style={{ padding: 16 }}>No leave request matches.</div> : (
+          <table className="table lv-table lv-req-table">
+            <thead><tr><th>Employee name</th><th>Employee No</th><th>Requested by</th><th>Leave type</th><th>Start date</th><th>End date</th><th className="num">Days</th><th className="num wrap">Remaining<br />balance</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {shown.map((r) => {
+                const s = REQ_STATUS[r.status] || ['gray', r.status]
+                return [
+                  <tr key={r.id} className={open === r.id ? 'open' : ''}>
+                    <td><span className="lv-who"><span className="lv-initials" aria-hidden="true">{initials(r.employee)}</span><span><Link to={`/people/employees/${r.employee_id}?tab=leave`}><strong>{r.employee}</strong></Link>{r.department && <small>{r.department}</small>}</span></span></td>
+                    <td className="nowrap">{r.employee_no || <span className="dim">—</span>}</td>
+                    <td>{r.requested_by_name || <span className="dim">—</span>}{r.source === 'import' && <small className="dim"> (imported)</small>}</td>
+                    <td className="nowrap">{r.type}</td>
+                    <td className="nowrap">{when(r.start_date)}</td>
+                    <td className="nowrap">{when(r.end_date)}</td>
+                    <td className="num">{n(r.days)}</td>
+                    <td className="num">{r.remaining == null ? <span className="dim">—</span> : <strong className={r.remaining < 0 ? 'lv-neg' : ''} title={`Left of ${r.type} in ${r.balance_year}`}>{n(r.remaining)}</strong>}</td>
+                    <td><span className={`badge ${s[0]}`}>{s[1]}</span>{r.status === 'pending' && <small className="dim lv-with">with {r.waiting_on.join(' or ')}</small>}</td>
+                    <td className="nowrap" style={{ textAlign: 'right' }}>
+                      <button className="kebab" title="Actions" aria-label={`Actions for the request of ${r.employee}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id} onClick={(e) => openMenu(e, r)}>⋮</button>
+                      {menu?.id === r.id && (
+                        <div className="kebab-menu lv-menu" role="menu" style={{ top: menu.top, bottom: menu.bottom, right: menu.right }}>
+                          <button role="menuitem" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'Hide details' : 'View details'}</button>
+                          {r.can_decide && <button role="menuitem" onClick={() => act(r, 'approve')}>Sign off</button>}
+                          {r.can_decide && <button role="menuitem" className="danger" onClick={() => decline(r)}>Turn down</button>}
+                          {r.can_cancel && <button role="menuitem" className="danger" onClick={() => { if (window.confirm('Withdraw this leave?')) act(r, 'cancel') }}>Withdraw</button>}
+                          <button role="menuitem" onClick={() => navigate(`/people/employees/${r.employee_id}?tab=leave`)}>Open employee</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>,
+                  open === r.id && <tr key={`${r.id}-d`} className="lv-req-detail"><td colSpan="10"><RequestDetail r={r} setError={setError} /></td></tr>,
+                ]
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
       {importing && <ImportModal title="Import past leave" intro="Every line of the file is recorded as leave already signed off. Use it to bring in leave taken before you started with Signhire." template="/people/leave/requests/template" templateName="leave-history-template.xlsx" endpoint="/people/leave/requests/import" onClose={() => setImporting(false)} onDone={load} />}
     </>
   )

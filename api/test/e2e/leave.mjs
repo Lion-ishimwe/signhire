@@ -308,6 +308,27 @@ ok('when an approver has left, the next one is asked straight away', afterGone.d
 ok('a request decided meanwhile is not decided twice', (await j(`${L}/requests/${afterGone.d.id}/cancel`, { method: 'POST' }, emp.token)).status === 200 && (await j(`${L}/requests/${afterGone.d.id}/approve`, { method: 'POST' }, hana.token)).status === 409);
 await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
 
+// ---- the list of all requests: balance left, employee number, department, filters
+{
+  const [[{ employee_no: empNo }]] = await pool.query('SELECT employee_no FROM employees WHERE id = ?', [emp.id]);
+  const all = (await j(`${L}/requests`, {}, A)).d;
+  const mineRows = all.filter((r) => r.employee_id === emp.id);
+  const bal = (await j(`${L}/employees/${emp.id}/balances`, {}, A)).d.balances;
+  const row = mineRows.find((r) => r.type_id === annual && Number(r.start_date.slice(0, 4)) <= NOW_Y);
+  ok('each request shows the employee number, the department and what is left of that leave type', mineRows.length > 0 && mineRows.every((r) => /^EMP-/.test(empNo) && r.employee_no === empNo && r.department === dep.name && 'remaining' in r && r.requested_by_name)
+    && (!row || row.remaining === bal.find((b) => b.type_id === annual)?.remaining), { row, bal: bal.find((b) => b.type_id === annual) });
+  const byDep = (await j(`${L}/requests?department_id=${dep.id}`, {}, A)).d, noDep = (await j(`${L}/requests?department_id=99999999`, {}, A)).d;
+  const byType = (await j(`${L}/requests?type_id=${annual}`, {}, A)).d;
+  const cancelled = (await j(`${L}/requests?status=cancelled&type_id=${annual}&department_id=${dep.id}`, {}, A)).d;
+  ok('the list can be narrowed by department, leave type and status together', byDep.length > 0 && byDep.every((r) => r.department === dep.name) && noDep.length === 0 && byType.length > 0 && byType.every((r) => r.type_id === annual)
+    && cancelled.length > 0 && cancelled.every((r) => r.status === 'cancelled' && r.type_id === annual && r.department === dep.name), { byDep: byDep.length, byType: byType.length, cancelled: cancelled.length });
+  const one = byType[0];
+  const inRange = (await j(`${L}/requests?from=${one.start_date}&to=${one.end_date}`, {}, A)).d, before = (await j(`${L}/requests?to=1999-01-01`, {}, A)).d;
+  ok('and by dates', inRange.some((r) => r.id === one.id) && inRange.every((r) => r.end_date >= one.start_date && r.start_date <= one.end_date) && before.length === 0);
+  const opts = await j(`${L}/requests/filters`, {}, A);
+  ok('the filters offer the leave types and departments of the organisation, to HR only', opts.status === 200 && opts.d.types.some((t) => t.id === annual) && opts.d.departments.some((d) => d.id === dep.id) && (await j(`${L}/requests/filters`, {}, emp.token)).status === 403, opts.d);
+}
+
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
 ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);

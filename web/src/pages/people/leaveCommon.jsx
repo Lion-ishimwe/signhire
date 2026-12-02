@@ -114,15 +114,22 @@ export function RequestRow({ r, showEmployee = false, reload, setError }) {
           <button className="doc-icon-btn" title="Details" aria-label="Details" aria-expanded={open} onClick={() => setOpen((o) => !o)}><Icon name="chevron-down" size={15} /></button>
         </div>
       </div>
-      {open && (
-        <div className="lv-detail">
-          {r.reason && <div><span>Note</span>{r.reason}</div>}
-          <div><span>Filed</span>{when(r.created_at)}{r.requested_by_name ? ` by ${r.requested_by_name}` : ''}</div>
-          {r.chain.length > 0 && <div><span>Sign-off</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {c.status === 'waiting' ? 'to decide' : c.status === 'skipped' ? 'not needed' : c.status === 'approved' ? 'signed off' : 'turned down'}</span>)}</div>}
-          {r.decided_by_name && r.status !== 'pending' && <div><span>{REQ_STATUS[r.status]?.[1]}</span>by {r.decided_by_name}{r.decided_at ? ` on ${when(r.decided_at)}` : ''}</div>}
-          {r.has_attachment && <div><span>Proof</span><button type="button" className="pp-file-name" onClick={() => downloadFile(`/people/leave/requests/${r.id}/attachment`, r.attachment_name).catch((e) => setError(e.message))}>{r.attachment_name}</button></div>}
-        </div>
-      )}
+      {open && <RequestDetail r={r} setError={setError} />}
+    </div>
+  )
+}
+
+// What is behind one request: the note, who filed it, the sign-off steps, the proof
+export function RequestDetail({ r, setError }) {
+  return (
+    <div className="lv-detail">
+      {r.reason && <div><span>Note</span>{r.reason}</div>}
+      {r.backup && <div><span>Cover</span>{r.backup}</div>}
+      <div><span>Filed</span>{when(r.created_at)}{r.requested_by_name ? ` by ${r.requested_by_name}` : ''}</div>
+      {r.chain.length > 0 && <div><span>Sign-off</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {c.status === 'waiting' ? 'to decide' : c.status === 'skipped' ? 'not needed' : c.status === 'approved' ? 'signed off' : 'turned down'}</span>)}</div>}
+      {r.decided_by_name && r.status !== 'pending' && <div><span>{REQ_STATUS[r.status]?.[1]}</span>by {r.decided_by_name}{r.decided_at ? ` on ${when(r.decided_at)}` : ''}</div>}
+      {r.status === 'declined' && r.decline_reason && <div><span>Reason</span>{r.decline_reason}</div>}
+      {r.has_attachment && <div><span>Proof</span><button type="button" className="pp-file-name" onClick={() => downloadFile(`/people/leave/requests/${r.id}/attachment`, r.attachment_name).catch((e) => setError(e.message))}>{r.attachment_name}</button></div>}
     </div>
   )
 }

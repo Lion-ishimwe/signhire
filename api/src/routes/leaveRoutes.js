@@ -296,17 +296,44 @@ async function requestRows(req) {
   const where = ['r.company_id = ?'], params = [req.user.company_id];
   if (['pending', 'approved', 'declined', 'cancelled'].includes(req.query.status)) { where.push('r.status = ?'); params.push(req.query.status); }
   for (const k of ['employee_id', 'type_id']) if (Number(req.query[k]) > 0) { where.push(`r.${k} = ?`); params.push(Number(req.query[k])); }
+  if (Number(req.query.department_id) > 0) { where.push('e.department_id = ?'); params.push(Number(req.query.department_id)); }
   if (cleanDay(req.query.from)) { where.push('r.end_date >= ?'); params.push(req.query.from); }
   if (cleanDay(req.query.to)) { where.push('r.start_date <= ?'); params.push(req.query.to); }
   const [rows] = await pool.query(`${REQ} WHERE ${where.join(' AND ')} ORDER BY r.start_date DESC, r.id DESC LIMIT 3000`, params);
-  return rows;
+  return withBalance(req.user.company_id, rows);
+}
+// Each request with the employee number, the department and what the employee has left of that
+// leave type: for the year of the request when it is this year or later, otherwise for this year.
+async function withBalance(cid, rows) {
+  if (!rows.length) return rows;
+  const ids = [...new Set(rows.map((r) => r.employee_id))];
+  const [emps] = await pool.query('SELECT e.id, e.employee_no, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.company_id = ? AND e.id IN (?)', [cid, ids]);
+  const who = new Map(emps.map((e) => [e.id, e]));
+  const now = thisYear();
+  const yearFor = (r) => Math.max(now, Number(r.start_date.slice(0, 4)));
+  const byYear = new Map();
+  for (const y of new Set(rows.map(yearFor))) {
+    const mine = [...new Set(rows.filter((r) => yearFor(r) === y).map((r) => r.employee_id))];
+    if (y === now) await ensureCarried(cid, mine, y);
+    byYear.set(y, await balancesFor(cid, mine, y));
+  }
+  return rows.map((r) => {
+    const b = byYear.get(yearFor(r))?.get(r.employee_id)?.find((x) => x.type_id === r.type_id);
+    return { ...r, employee_no: who.get(r.employee_id)?.employee_no || null, department: who.get(r.employee_id)?.department || null, remaining: b ? b.remaining : null, balance_year: yearFor(r) };
+  });
 }
 router.get('/requests', hr, wrap(async (req, res) => { res.json((await requestRows(req)).map((r) => shape(r, viewerOf(req)))); }));
+// What the list can be narrowed by
+router.get('/requests/filters', hr, wrap(async (req, res) => {
+  const cid = req.user.company_id;
+  const [departments] = await pool.query('SELECT id, name FROM departments WHERE company_id = ? ORDER BY name', [cid]);
+  res.json({ types: (await listTypes(cid)).map((t) => ({ id: t.id, name: t.name, active: !!t.active })), departments });
+}));
 router.get('/requests/export', hr, wrap(async (req, res) => {
   const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Leave requests', { views: [{ state: 'frozen', ySplit: 1 }] });
-  ws.columns = [['Employee', 26], ['Leave type', 22], ['From', 13], ['To', 13], ['Days', 8], ['Status', 12], ['Backup person', 22], ['Reason', 34], ['Requested by', 22], ['Decided by', 22], ['Decline reason', 30]].map(([header, width]) => ({ header, width }));
+  ws.columns = [['Employee', 26], ['Employee No', 14], ['Department', 20], ['Leave type', 22], ['From', 13], ['To', 13], ['Days', 8], ['Remaining balance', 18], ['Status', 12], ['Backup person', 22], ['Reason', 34], ['Requested by', 22], ['Decided by', 22], ['Decline reason', 30]].map(([header, width]) => ({ header, width }));
   const rows = await requestRows(req);
-  for (const r of rows) ws.addRow([r.employee, r.type, r.start_date, r.end_date, Number(r.days), r.status, r.backup, r.reason, r.requested_by_name, r.decided_by_name, r.decline_reason]);
+  for (const r of rows) ws.addRow([r.employee, r.employee_no, r.department, r.type, r.start_date, r.end_date, Number(r.days), r.remaining, r.status, r.backup, r.reason, r.requested_by_name, r.decided_by_name, r.decline_reason]);
   if ((await getSettings(req.user.company_id)).custom.signature_on_report) {
     // the signature of the last person who approved, taken from their employee profile
     const col = ws.columnCount + 1;
