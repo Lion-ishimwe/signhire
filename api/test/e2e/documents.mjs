@@ -109,6 +109,20 @@ const [[inv3]] = await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE t
 ok('and received the invitation email', inv3.n === 1);
 const asked = await j(`/sign/${t2.token}/code`, { method: 'POST' });
 ok('a code is sent on request', asked.status === 200);
+{
+  // sent in support mode: the platform owner behind it gets the same code as the organisation's sender
+  const [[sg]] = await pool.query('SELECT id, document_id FROM sign_signers WHERE token = ?', [t2.token]);
+  const [[own]] = await pool.query("SELECT id, email FROM users WHERE role = 'superadmin' AND is_active = 1 AND deleted_at IS NULL ORDER BY id LIMIT 1");
+  await pool.query('UPDATE sign_documents SET sent_by_support = ? WHERE id = ?', [own.id, sg.document_id]);
+  await pool.query('UPDATE sign_signers SET code_sent_at = NULL WHERE id = ?', [sg.id]);
+  const [[{ before }]] = await pool.query('SELECT COALESCE(MAX(id), 0) AS `before` FROM mail_outbox');
+  const again = await j(`/sign/${t2.token}/code`, { method: 'POST' });
+  const [got] = await pool.query("SELECT to_email, subject FROM mail_outbox WHERE id > ? AND subject LIKE '% is the code for %' ORDER BY id", [before]);
+  ok('a document sent in support mode also sends the code to the platform owner who sent it', again.status === 200 && got.length === 2 && got.some((m) => m.to_email === own.email) && got.some((m) => m.to_email === 'admin@exam.local') && got[0].subject === got[1].subject && !got.some((m) => m.to_email === OUT), got);
+  await pool.query('UPDATE sign_documents SET sent_by_support = NULL WHERE id = ?', [sg.document_id]);
+  await pool.query('UPDATE sign_signers SET code_sent_at = NULL WHERE id = ?', [sg.id]);
+  await j(`/sign/${t2.token}/code`, { method: 'POST' }); // the checks below read the latest code
+}
 const [[relay]] = await pool.query("SELECT to_email, subject, body FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
 ok('the code goes to the person who sent the document, never to the signer', asked.d.via === 'sender' && relay.to_email === 'admin@exam.local' && relay.to_email !== OUT && relay.body.includes(OUT) && /Give it to them yourself/.test(relay.body) && !/@/.test(asked.d.sent_to) && asked.d.minutes === 30
   && (await pool.query("SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is the code for %'", [OUT]))[0][0].n === 0, { asked: asked.d, to: relay.to_email });

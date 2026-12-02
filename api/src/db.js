@@ -1431,6 +1431,8 @@ export async function initSchema() {
     // Plans: a named bundle of module switches. Documents may be limited to recruitment (offers and contracts).
     'ALTER TABLE companies ADD COLUMN plan VARCHAR(16) NULL',
     "ALTER TABLE companies ADD COLUMN documents_scope VARCHAR(16) NOT NULL DEFAULT 'full'",
+    // The platform owner who sent a document while working in an organisation in support mode
+    'ALTER TABLE sign_documents ADD COLUMN sent_by_support INT NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

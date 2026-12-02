@@ -101,7 +101,8 @@ export async function sendDocument(doc, user, ip = '') {
     `UPDATE sign_signers s LEFT JOIN users u ON u.email = s.email AND u.company_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
      SET s.user_id = u.id WHERE s.document_id = ?`, [doc.company_id, doc.id]);
   const first = Math.min(...signers.map((s) => s.level));
-  await pool.query("UPDATE sign_documents SET status = 'sent', sent_at = NOW(), current_level = ? WHERE id = ?", [first, doc.id]);
+  // sent in support mode: remember the platform owner behind it, who also gets the signing codes
+  await pool.query("UPDATE sign_documents SET status = 'sent', sent_at = NOW(), current_level = ?, sent_by_support = ? WHERE id = ?", [first, Number(user?.impersonated_by) || null, doc.id]);
   logEvent(doc.id, 'sent', { detail: `Sent to ${signers.length} signer(s)`, actor: user?.name || user?.email || '', ip });
   const [[fresh]] = await pool.query('SELECT * FROM sign_documents WHERE id = ?', [doc.id]);
   await inviteLevel(fresh);

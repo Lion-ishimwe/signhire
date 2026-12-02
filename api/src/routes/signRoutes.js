@@ -107,11 +107,20 @@ router.post('/:token/code', limiter, async (req, res) => {
   await pool.query('UPDATE sign_signers SET code_hash = ?, code_expires_at = DATE_ADD(NOW(), INTERVAL ? MINUTE), code_sent_at = NOW(), code_attempts = 0 WHERE id = ?',
     [hashCode(s.id, code), minutes, s.id]);
   if (relay) {
-    await sendMail({
-      companyId: doc.company_id, to: sender.email,
-      subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
-      body: `Hello ${sender.name || ''},\n\n${s.name} (${s.email}) has opened "${doc.title}" and needs this code before they can read and sign it:\n\n${code}\n\nGive it to them yourself, by phone or in person, once you are sure it is really them. It is valid for ${minutes} minutes.\n\nIf you were not expecting ${s.name} to sign now, do not share the code.\n`,
-    });
+    // A document sent in support mode was really sent by a platform owner: they get the code too
+    const people = [sender];
+    if (doc.sent_by_support) {
+      const [[owner]] = await pool.query("SELECT id, name, email FROM users WHERE id = ? AND role = 'superadmin' AND deleted_at IS NULL AND is_active = 1", [doc.sent_by_support]);
+      const taken = [sender.email, s.email].map((e) => String(e).toLowerCase());
+      if (owner?.email && !taken.includes(owner.email.toLowerCase())) people.push(owner);
+    }
+    for (const p of people) {
+      await sendMail({
+        companyId: doc.company_id, to: p.email,
+        subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
+        body: `Hello ${p.name || ''},\n\n${s.name} (${s.email}) has opened "${doc.title}" and needs this code before they can read and sign it:\n\n${code}\n\nGive it to them yourself, by phone or in person, once you are sure it is really them. It is valid for ${minutes} minutes.\n\nIf you were not expecting ${s.name} to sign now, do not share the code.\n`,
+      });
+    }
     logEvent(doc.id, 'code_sent', { signerId: s.id, detail: `A one-time code for ${s.name} was sent to the sender, ${sender.name || maskEmail(sender.email)}`, ip: clientIp(req) });
     return res.json({ ok: true, via: 'sender', sent_to: sender.name || doc.created_by_name || 'the sender', minutes });
   }
