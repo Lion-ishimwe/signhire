@@ -6,7 +6,7 @@ import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { REQ, shape, notifyApprovers, decide } from '../people/leaveFlow.js';
-import { sendLeaveReminders } from '../people/leaveReminders.js';
+import { sendLeaveReminders, sendPlanReminders } from '../people/leaveReminders.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
 import {
@@ -96,7 +96,7 @@ router.get('/days', wrap(async (req, res) => {
   res.json({ days: req.query.half === '1' && a === b && n === 1 ? 0.5 : n });
 }));
 
-async function createRequest(req, body, { imported = false } = {}) {
+export async function createRequest(req, body, { imported = false } = {}) {
   const cid = req.user.company_id;
   const forOther = body.employee_id && Number(body.employee_id) !== req.me?.id;
   if (forOther && !req.hr) throw fail(403, 'Only HR can request leave for someone else');
@@ -257,7 +257,8 @@ router.put('/plans/:id', wrap(async (req, res) => {
   const p = await cleanPlan(req);
   const [[clash]] = await pool.query('SELECT id FROM leave_plans WHERE employee_id = ? AND id <> ? AND start_date <= ? AND end_date >= ? LIMIT 1', [cur.employee_id, cur.id, p.end, p.start]);
   if (clash) throw fail(409, 'You already have a plan on these dates');
-  await pool.query('UPDATE leave_plans SET type_id = ?, start_date = ?, end_date = ?, note = ? WHERE id = ?', [p.typeId, p.start, p.end, p.note, cur.id]);
+  // dates that move are asked about again when their own time comes
+  await pool.query('UPDATE leave_plans SET reminded_at = IF(start_date = ?, reminded_at, NULL), type_id = ?, start_date = ?, end_date = ?, note = ? WHERE id = ?', [p.start, p.typeId, p.start, p.end, p.note, cur.id]);
   res.json({ ok: true });
 }));
 // The owner removes their plan; HR may remove any
@@ -285,7 +286,7 @@ router.put('/settings', hr, wrap(async (req, res) => {
   res.json(await settingsOf(req.user.company_id));
 }));
 // Send the reminders of upcoming leave now (they also go out by themselves, every hour)
-router.post('/reminders/run', hr, wrap(async (req, res) => { res.json({ sent: await sendLeaveReminders(req.user.company_id) }); }));
+router.post('/reminders/run', hr, wrap(async (req, res) => { res.json({ sent: await sendLeaveReminders(req.user.company_id), plans: await sendPlanReminders(req.user.company_id) }); }));
 router.post('/types', hr, wrap(async (req, res) => {
   const t = cleanType(req.body);
   const [[dup]] = await pool.query('SELECT id FROM leave_types WHERE company_id = ? AND name = ? AND employee_group = ?', [req.user.company_id, t.name, t.employee_group]);

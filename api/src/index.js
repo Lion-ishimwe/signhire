@@ -33,7 +33,8 @@ import careersTemplateRoutes from './routes/careersTemplateRoutes.js';
 import peopleRoutes from './routes/peopleRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
 import leaveActionRoutes from './routes/leaveActionRoutes.js';
-import { sendLeaveReminders } from './people/leaveReminders.js';
+import { sendLeaveReminders, sendPlanReminders } from './people/leaveReminders.js';
+import leavePlanActionRoutes from './routes/leavePlanActionRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
 import seoRoutes from './routes/seoRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
@@ -84,6 +85,7 @@ app.use('/api/surveys', surveyRoutes);
 app.use('/api/interviews', interviewRoutes);
 app.use('/api/appeals', appealRoutes);
 app.use('/api/rtc', rtcRoutes);
+app.use('/api/public/leave-plan', leavePlanActionRoutes); // the buttons of the "planned leave is near" email
 app.use('/api/public/leave', leaveActionRoutes); // the buttons of the approval email (no sign-in: the link is the proof)
 app.use('/api/people/leave', leaveRoutes);
 app.use('/api/people', peopleRoutes);
@@ -151,6 +153,10 @@ async function start() {
   setInterval(sweepInterviews, 60_000).unref();
   // reminders of upcoming leave (Settings -> Leave settings -> Custom settings)
   setInterval(() => sendLeaveReminders().catch((e) => console.error('leave reminders:', e.message)), 60 * 60_000).unref();
+  // leave plans: ask the planner to request or cancel, shortly before the planned leave (once at start, then every hour)
+  const askPlans = () => sendPlanReminders().catch((e) => console.error('leave plan reminders:', e.message));
+  setTimeout(askPlans, 90_000).unref();
+  setInterval(askPlans, 60 * 60_000).unref();
   // Automatic AI marking: pick up anything finalized while the API was down, then every few minutes
   startAutoMarkSweep();
 

@@ -35,7 +35,8 @@ export const DEFAULT_CUSTOM = {
   reminders: { enabled: false, days_before: 2 },                            // tell the employee and their backup before leave starts
   signature_on_report: false,           // the approver's signature on the leave report
   // leave plans (intended leave, no approval): on or off, and who sees the plans of others. HR always does.
-  plans: { enabled: true, everyone: false, supervisors: true, people: [] },
+  // remind_days: how long before the planned leave the planner is emailed to request it or cancel it (0 = never)
+  plans: { enabled: true, everyone: false, supervisors: true, people: [], remind_days: 7 },
 };
 export const LEAVE_ICONS = ['calendar', 'briefcase', 'award', 'timer', 'users', 'guest', 'map-pin', 'mail', 'flag', 'hourglass', 'clock', 'lightbulb'];
 const int = (v, min, max, dflt) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : dflt; };
@@ -51,7 +52,7 @@ function cleanCustom(given, cur) {
     min_service_months: g.min_service_months === undefined ? cur.min_service_months : int(g.min_service_months, 0, 60, 0),
     loyalty: { enabled: lo.enabled === true, every_years: int(lo.every_years, 1, 40, 3), extra_days: int(lo.extra_days, 1, 30, 1), max_extra: int(lo.max_extra, 1, 60, 5) },
     reminders: { enabled: re.enabled === true, days_before: int(re.days_before, 1, 30, 2) },
-    plans: { enabled: pl.enabled !== false, everyone: pl.everyone === true, supervisors: pl.supervisors !== false, people: [...new Set((Array.isArray(pl.people) ? pl.people : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500) },
+    plans: { enabled: pl.enabled !== false, everyone: pl.everyone === true, supervisors: pl.supervisors !== false, people: [...new Set((Array.isArray(pl.people) ? pl.people : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500), remind_days: int(pl.remind_days, 0, 90, 7) },
   };
 }
 

@@ -12,6 +12,7 @@ export default function MyLeave() {
   const [error, setError] = useState('')
   const [asking, setAsking] = useState(null) // the balance card "Request" was clicked on, or true
   const [fromPlan, setFromPlan] = useState(null) // a leave plan being turned into a request
+  const [plansKey, setPlansKey] = useState(0)    // the plans are read again once one became a request
   const load = () => api('/people/leave/me').then(setD).catch((e) => setError(e.message))
   useEffect(() => { load() }, [])
   if (error && !d) return <div className="card muted-note">{error}</div>
@@ -37,8 +38,8 @@ export default function MyLeave() {
         </div>
         <WhoIsOut out={d.out} />
       </div>
-      {(d.is_employee || d.hr) && <div style={{ marginTop: 14 }}><LeavePlans setError={setError} onRequest={d.balances.length ? (p) => { setFromPlan(p); setAsking(true) } : null} /></div>}
-      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} initial={fromPlan} people={d.people} rules={d.rules} onClose={() => { setAsking(null); setFromPlan(null) }} onDone={load} />}
+      {(d.is_employee || d.hr) && <div style={{ marginTop: 14 }}><LeavePlans key={plansKey} setError={setError} onRequest={d.balances.length ? (p) => { setFromPlan(p); setAsking(true) } : null} /></div>}
+      {asking && <RequestModal balances={d.balances} type={asking === true ? null : asking} initial={fromPlan} people={d.people} rules={d.rules} onClose={() => { setAsking(null); setFromPlan(null) }} onDone={async () => { if (fromPlan) { await api.delete(`/people/leave/plans/${fromPlan.id}`).catch(() => {}); setPlansKey((k) => k + 1) } load() }} />}
     </>
   )
 }

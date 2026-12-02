@@ -174,6 +174,11 @@ export default function LeaveSettings() {
                   {s.people.length === 0 && <span className="small dim">{t('lvs_plans_no_people')}</span>}
                 </div>
               </div>
+              <div className="row" style={{ gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <label>{t('lvs_plans_remind')}<input type="number" min="0" max="90" value={rules.plans?.remind_days ?? 7} onChange={(e) => setRules({ ...rules, plans: { ...rules.plans, remind_days: e.target.value } })} /></label>
+                <button className="btn sm" onClick={() => saveRules({ plans: rules.plans })}>{t('save')}</button>
+                <span className="small dim" style={{ flex: 1, minWidth: 220 }}>{t('lvs_plans_remind_hint')}</span>
+              </div>
             </div>
           </Rule>
           <Rule icon="clock" title={t('lvs_r_remind')} text={t('lvs_r_remind_txt')} on={rules.reminders.enabled} onToggle={(v) => saveRules({ reminders: { ...rules.reminders, enabled: v } })}>

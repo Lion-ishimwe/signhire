@@ -1449,6 +1449,10 @@ export async function initSchema() {
       FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )`,
+    // the planner is asked once, shortly before the planned leave, to request it or cancel it (a private link)
+    'ALTER TABLE leave_plans ADD COLUMN reminded_at DATETIME NULL',
+    'ALTER TABLE leave_plans ADD COLUMN token_hash VARCHAR(64) NULL',
+    'ALTER TABLE leave_plans ADD INDEX idx_leave_plan_token (token_hash)',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

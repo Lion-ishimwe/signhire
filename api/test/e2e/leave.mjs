@@ -365,6 +365,52 @@ await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
   ok('the settings of plans are for HR only', (await j(`${L}/settings`, { method: 'PUT', body: { custom: { plans: { everyone: true } } } }, emp.token)).status === 403);
 }
 
+// ---- a plan is not a request: shortly before it starts the planner is asked, by email, to request it or cancel it
+{
+  const P = `${L}/plans`, PUB = '/public/leave-plan';
+  const setPlans = (plans) => j(`${L}/settings`, { method: 'PUT', body: { custom: { plans } } }, A);
+  const a1 = dayOf(6, 4), b1 = dayOf(7, 3);
+  const linkOf = async (to) => { const [[m]] = await pool.query("SELECT subject, body FROM mail_outbox WHERE to_email = ? AND subject LIKE 'Your planned leave starts on %' ORDER BY id DESC LIMIT 1", [to]); return { m, token: m?.body.match(/leave\/plan\/([a-f0-9]{48})\?do=request/)?.[1] }; };
+  const withType = (await j(P, { method: 'POST', body: { type_id: annual, start_date: a1, end_date: a1, note: 'Wedding' } }, emp.token)).d;
+  const noType = (await j(P, { method: 'POST', body: { start_date: b1, end_date: b1 } }, emp.token)).d;
+  await setPlans({ remind_days: 0 });
+  ok('with the reminder set to 0 nobody is emailed', (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d.plans === 0);
+  const saved = await setPlans({ remind_days: 90 });
+  const run1 = (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d, run2 = (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d;
+  const first = await linkOf(emp.email);
+  ok('the planner is emailed once, with a button to request and a button to cancel', saved.d.custom.plans.remind_days === 90 && run1.plans === 2 && run2.plans === 0 && !!first.token
+    && /Request this leave: http/.test(first.m.body) && /Cancel the plan: http.*do=cancel/.test(first.m.body) && /A plan is not a request/.test(first.m.body), { run1, run2, m: first.m });
+  ok('nothing is requested by the email itself', (await pool.query('SELECT COUNT(*) AS n FROM leave_requests WHERE employee_id = ? AND start_date IN (?, ?)', [emp.id, a1, b1]))[0][0].n === 0 && (await j(P, {}, emp.token)).d.mine.length === 2);
+  // which link belongs to which plan
+  const [mails] = await pool.query("SELECT body FROM mail_outbox WHERE to_email = ? AND subject LIKE 'Your planned leave starts on %' ORDER BY id DESC LIMIT 2", [emp.email]);
+  const tokens = mails.map((m) => m.body.match(/leave\/plan\/([a-f0-9]{48})\?do=request/)[1]);
+  const seen = await Promise.all(tokens.map((t) => j(`${PUB}/${t}`)));
+  const tWith = tokens[seen.findIndex((x) => x.d.plan.start_date === a1)], tNone = tokens[seen.findIndex((x) => x.d.plan.start_date === b1)];
+  const look = seen.find((x) => x.d.plan.start_date === a1);
+  ok('the link shows the plan without signing in, and opening it changes nothing', look.status === 200 && look.d.employee === 'Emma Leave' && look.d.plan.type === 'Annual leave' && look.d.plan.days === 1 && look.d.plan.note === 'Wedding' && look.d.types.some((t) => t.id === annual)
+    && (await j(P, {}, emp.token)).d.mine.length === 2, look.d);
+  ok('a wrong link is refused, and the link needs a choice', (await j(`${PUB}/${'0'.repeat(48)}`)).status === 404 && (await j(`${PUB}/nope`)).status === 404 && (await j(`${PUB}/${tWith}`, { method: 'POST', body: {} })).status === 400);
+  const needType = await j(`${PUB}/${tNone}`, { method: 'POST', body: { action: 'request' } });
+  ok('a plan with no leave type asks for one before it is requested', needType.status === 400 && needType.d.need_type === true);
+  const asked = await j(`${PUB}/${tWith}`, { method: 'POST', body: { action: 'request' } });
+  const [[made]] = await pool.query("SELECT id, status, source, reason FROM leave_requests WHERE employee_id = ? AND start_date = ? ORDER BY id DESC LIMIT 1", [emp.id, a1]);
+  ok('"Request this leave" sends the real request, through the usual approval, and the plan is gone', asked.status === 200 && asked.d.done === 'requested' && asked.d.request.type === 'Annual leave' && made?.status === 'pending' && made.reason === 'Wedding'
+    && !(await j(P, {}, emp.token)).d.mine.some((p) => p.id === withType.id) && (await j(`${PUB}/${tWith}`)).status === 404, { asked: asked.d, made });
+  ok('the approvers are asked as for any request', (await mine(boss)).approvals.some((r) => r.id === made.id) || (await j(`${L}/requests?status=pending`, {}, A)).d.some((r) => r.id === made.id));
+  const cancelled = await j(`${PUB}/${tNone}`, { method: 'POST', body: { action: 'cancel' } });
+  ok('"Cancel the plan" removes it and requests nothing', cancelled.status === 200 && cancelled.d.done === 'cancelled' && (await j(P, {}, emp.token)).d.mine.length === 0
+    && (await pool.query('SELECT COUNT(*) AS n FROM leave_requests WHERE employee_id = ? AND start_date = ?', [emp.id, b1]))[0][0].n === 0 && (await j(`${PUB}/${tNone}`, { method: 'POST', body: { action: 'request', type_id: annual } })).status === 404);
+  // a request that the rules refuse says why, and the plan stays
+  const again = (await j(P, { method: 'POST', body: { type_id: annual, start_date: a1, end_date: a1 } }, emp.token)).d;
+  await j(`${L}/reminders/run`, { method: 'POST' }, A);
+  const third = await linkOf(emp.email);
+  const refused = await j(`${PUB}/${third.token}`, { method: 'POST', body: { action: 'request' } });
+  ok('when the dates are already requested the email button says so and the plan stays', refused.status === 409 && /overlap/.test(refused.d.error) && (await j(P, {}, emp.token)).d.mine.some((p) => p.id === again.id), refused);
+  await j(`${P}/${again.id}`, { method: 'DELETE' }, emp.token);
+  await j(`${L}/requests/${made.id}/cancel`, { method: 'POST' }, emp.token);
+  await setPlans({ remind_days: 7 });
+}
+
 // ---- notifications catalogue, and tidy up
 const prefs = (await j('/company/notification-prefs', {}, emp.token)).d;
 ok('leave has its own notification switches', prefs.groups.includes('leave') && prefs.events.some((e) => e.key === 'leave_to_approve') && prefs.events.some((e) => e.key === 'leave_decided'), prefs.groups);
