@@ -45,6 +45,8 @@ export default function Psychometric({ platform = false }) {
       {[true, false].map((std) => {
         const rows = (tests || []).filter((x) => !!x.is_standard === std)
         if (!rows.length || (platform && !std)) return null
+        // an organisation is not shown how the platform's assessments are built: no counts, no version
+        const closed = std && !platform
         return (
           <div className="card" key={std ? 'std' : 'own'} style={{ marginBottom: 14 }}>
             {!platform && <div className="stat-label" style={{ marginBottom: 8 }}>{std ? t('standard_assessments') : t('own_assessments')}</div>}
@@ -54,8 +56,8 @@ export default function Psychometric({ platform = false }) {
                   <th>{t('assessment_title')}</th>
                   <th>{t('status')}</th>
                   {std && <th>{t('psych_price')}</th>}
-                  <th>{t('dimensions')}</th>
-                  <th>{t('statements')}</th>
+                  {!closed && <th>{t('dimensions')}</th>}
+                  {!closed && <th>{t('statements')}</th>}
                   <th>{t('invited')}</th>
                   <th>{t('submitted')}</th>
                   <th style={{ textAlign: 'right' }}></th>
@@ -66,14 +68,14 @@ export default function Psychometric({ platform = false }) {
                   <tr key={x.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`${base}/${x.id}`)}>
                     <td>
                       <strong>{x.title}</strong>
-                      {std && <span className="badge blue" style={{ marginLeft: 8 }}>{t('standard_badge')} v{x.version}</span>}
-                      {std && x.locked_at && <span className="badge gray" style={{ marginLeft: 6 }}>{t('locked_badge')}</span>}
+                      {std && !closed && <span className="badge blue" style={{ marginLeft: 8 }}>{t('standard_badge')} v{x.version}</span>}
+                      {std && !closed && x.locked_at && <span className="badge gray" style={{ marginLeft: 6 }}>{t('locked_badge')}</span>}
                       <div className="small dim">{new Date(x.created_at).toLocaleDateString()}</div>
                     </td>
                     <td><StatusBadge status={x.status} t={t} /></td>
                     {std && <td>{x.price > 0 ? <strong>{priceLabel(x, t)}</strong> : <span className="dim">{t('psych_free')}</span>}</td>}
-                    <td className="mono">{x.dimension_count}</td>
-                    <td className="mono">{x.item_count}</td>
+                    {!closed && <td className="mono">{x.dimension_count}</td>}
+                    {!closed && <td className="mono">{x.item_count}</td>}
                     <td className="mono">{x.invite_count}</td>
                     <td className="mono">{x.submitted_count}</td>
                     <td style={{ textAlign: 'right' }}>

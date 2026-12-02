@@ -197,7 +197,7 @@ ok('frozen version cannot go back to draft', (await j(`/psychometric/tests/${sid
 const aList = (await j('/psychometric/tests', {}, A)).d;
 ok('published standard instrument visible to the company, flagged', aList.some((x) => x.id === sid && x.is_standard === true));
 const aDet = (await j(`/psychometric/tests/${sid}`, {}, A)).d;
-ok('company sees it read-only with its norm groups', aDet.can_edit === false && aDet.norm_groups.length === 1 && aDet.dimensions.length === 1);
+ok('company sees it read-only with its norm groups, and nothing of how it is built', aDet.can_edit === false && aDet.norm_groups.length === 1 && aDet.dimensions.length === 0 && aDet.content_hidden === true);
 ok('company cannot edit a standard instrument', (await j(`/psychometric/tests/${sid}/items`, { method: 'POST', body: { dimension_id: sdim.id, prompt: 'x' } }, A)).status === 403);
 ok('invite without a norm group is refused', (await j(`/psychometric/tests/${sid}/invite`, { method: 'POST', body: { candidate_ids: [cand1.id] } }, A)).status === 400);
 const sInv = await j(`/psychometric/tests/${sid}/invite`, { method: 'POST', body: { candidate_ids: [cand1.id], norm_group_id: grp.d.id } }, A);

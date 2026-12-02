@@ -1585,7 +1585,7 @@ export default {
     sv_drag_hint: 'Glisser pour réordonner',
     standard_hint: "Instruments standard maintenus par la plateforme. Les versions publiées sont figées ; les organisations les envoient à leurs participants et les normes se construisent à partir des réponses.",
     new_standard: 'Nouvel instrument standard', standard_badge: 'Standard', locked_badge: 'Verrouillé',
-    standard_assessments: 'Évaluations standard (plateforme)', own_assessments: 'Nos évaluations',
+    standard_assessments: 'Évaluations', own_assessments: 'Nos évaluations',
     standard_readonly_note: "Cet instrument standard est maintenu par la plateforme. Vous pouvez inviter des participants et lire les rapports ; les affirmations ne se modifient pas ici.",
     standard_locked_note: 'La version {v} est publiée et figée pour que ses normes restent valables. Créez une nouvelle version pour changer les affirmations.',
     publish_standard_confirm: 'Publier cette version ? Ses affirmations seront figées définitivement ; tout changement demandera une nouvelle version.',

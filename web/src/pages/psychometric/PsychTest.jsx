@@ -73,10 +73,12 @@ export default function PsychTest({ platform = false }) {
           <div className="small dim" style={{ marginBottom: 4 }}><Link to={listPath}>← {t('psychometric')}</Link></div>
           <h1 className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
             {test.title} <StatusBadge status={test.status} t={t} />
-            {std && <span className="badge blue">{t('standard_badge')} v{test.version}</span>}
-            {std && test.locked_at && <span className="badge gray">{t('locked_badge')}</span>}
+            {std && !test.content_hidden && <span className="badge blue">{t('standard_badge')} v{test.version}</span>}
+            {std && !test.content_hidden && test.locked_at && <span className="badge gray">{t('locked_badge')}</span>}
           </h1>
-          <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}{std && !platform ? ` · ${priceLabel(test, t)}` : ''}</div>
+          {test.content_hidden
+            ? <div className="dim small">{priceLabel(test, t)}</div>
+            : <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}{std && !platform ? ` · ${priceLabel(test, t)}` : ''}</div>}
           {std && platform && <PriceEditor test={test} t={t} onSave={(price) => run(() => api.put(`/psychometric/tests/${id}`, { price }), t('toast_saved'))} />}
         </div>
         {canManage && (

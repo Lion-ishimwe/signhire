@@ -127,7 +127,10 @@ router.get('/tests', staff, async (req, res) => {
      ORDER BY t.is_standard DESC, t.status = 'archived', t.id DESC`,
     isSuper(req) ? [] : [cid]
   );
-  res.json(rows.map((r) => ({ ...r, is_standard: !!r.is_standard, currency: CURRENCY })));
+  // what an organisation learns about a platform assessment: its name, price and its own participants. Not how it is built.
+  const closed = (r) => !isSuper(req) && !!r.is_standard;
+  res.json(rows.map((r) => ({ ...r, is_standard: !!r.is_standard, currency: CURRENCY,
+    ...(closed(r) ? { dimension_count: null, item_count: null, version: null, locked_at: null, scale_points: null, content_hidden: true } : {}) })));
 });
 
 // Ready-made assessments to start from, for whoever may create one
@@ -192,11 +195,11 @@ router.get('/tests/:id', staff, async (req, res) => {
     locked: locked.n > 0 || !!(test.is_standard && test.locked_at),
     can_edit: isSuper(req) ? !!test.is_standard : (req.user.role === 'admin' && !test.is_standard),
     norm_groups: groups.map((g) => ({ ...g, active: !!g.active, provisional: !!g.provisional })),
-    item_count: items.length,
-    // An organisation sends the platform's assessments but does not read their questions: the statements
-    // (and which are reversed) stay with the platform owner. It sees the dimensions, which its reports name anyway.
-    content_hidden: !isSuper(req) && !!test.is_standard,
-    dimensions: dimensions.map((d) => ({ ...d, items: !isSuper(req) && test.is_standard ? [] : items.filter((i) => i.dimension_id === d.id) })),
+    // An organisation sends the platform's assessments but does not see how they are built: no statements,
+    // no dimensions, no counts, no version. All of that stays with the platform owner.
+    ...(!isSuper(req) && test.is_standard
+      ? { content_hidden: true, item_count: null, dimensions: [], version: null, locked_at: null, scale_points: null, scale_labels: null, intro: null }
+      : { content_hidden: false, item_count: items.length, dimensions: dimensions.map((d) => ({ ...d, items: items.filter((i) => i.dimension_id === d.id) })) }),
   });
 });
 

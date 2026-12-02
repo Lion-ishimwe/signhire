@@ -123,8 +123,11 @@ ok('a free assessment needs no request', (await j(`/psychometric/tests/${T}/requ
 // ---- the organisation does not read the platform's questions
 await j(`/psychometric/tests/${T}`, { method: 'PUT', body: { price: 5000 } }, S);
 const asClient = (await j(`/psychometric/tests/${T}`, {}, A)).d, asOwner = (await j(`/psychometric/tests/${T}`, {}, S)).d;
-ok('an organisation sees the assessment but none of its statements; the platform owner sees them', asClient.content_hidden === true && asClient.item_count === 1 && asClient.dimensions.length === 1 && asClient.dimensions.every((d) => d.items.length === 0)
-  && !JSON.stringify(asClient).includes('I finish what I start') && asOwner.content_hidden === false && asOwner.dimensions[0].items[0].prompt === 'I finish what I start', asClient);
+ok('an organisation sees the assessment but nothing of how it is built: no statements, dimensions, counts or version', asClient.content_hidden === true && asClient.item_count === null && asClient.dimensions.length === 0 && asClient.version === null && asClient.scale_points === null
+  && !JSON.stringify(asClient).includes('I finish what I start') && !JSON.stringify(asClient).includes('Drive') && asClient.price === 5000 && asClient.title === `Paid Test ${stamp}`, asClient);
+const inList = (await j('/psychometric/tests', {}, A)).d.find((x) => x.id === T), inOwnerList = (await j('/psychometric/tests', {}, S)).d.find((x) => x.id === T);
+ok('the list tells an organisation the same little; the platform owner sees everything', inList.content_hidden === true && inList.dimension_count === null && inList.item_count === null && inList.version === null && inList.locked_at === null && inList.price === 5000
+  && inOwnerList.dimension_count === 1 && inOwnerList.item_count === 1 && inOwnerList.version === 1 && asOwner.content_hidden === false && asOwner.dimensions[0].items[0].prompt === 'I finish what I start', { inList, inOwnerList });
 
 // ---- sending to someone outside the system
 const outMail = `outside-taker-${stamp}@example.com`;

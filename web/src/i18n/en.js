@@ -1585,7 +1585,7 @@ export default {
     sv_drag_hint: 'Drag to reorder',
     standard_hint: 'Standard instruments maintained by the platform. Published versions are frozen; organizations send them to their participants and norms are built from the answers.',
     new_standard: 'New standard instrument', standard_badge: 'Standard', locked_badge: 'Locked',
-    standard_assessments: 'Standard assessments (platform)', own_assessments: 'Our assessments',
+    standard_assessments: 'Assessments', own_assessments: 'Our assessments',
     standard_readonly_note: 'This standard instrument is maintained by the platform. You can invite participants and read reports; the statements cannot be changed here.',
     standard_locked_note: 'Version {v} is published and frozen so that its norms stay valid. Create a new version to change the statements.',
     publish_standard_confirm: 'Publish this version? Its statements will be frozen for good; changes will need a new version.',
