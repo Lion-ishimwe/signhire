@@ -107,6 +107,20 @@ function CreateModal({ t, platform = false, onClose, onCreated }) {
   const [form, setForm] = useState({ title: '', intro: '', scale_points: 5, labels: labelsFor(5) })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // ready-made assessments to start from; '' is a blank one
+  const [templates, setTemplates] = useState([])
+  const [tpl, setTpl] = useState('')
+  useEffect(() => { api('/psychometric/templates').then(setTemplates).catch(() => {}) }, [])
+  const chosen = templates.find((x) => x.key === tpl)
+  // choosing a template fills the title and the introduction, unless the person already wrote their own
+  const pickTemplate = (key) => {
+    const next = templates.find((x) => x.key === key), prev = templates.find((x) => x.key === tpl)
+    setTpl(key)
+    setForm((f) => ({ ...f,
+      title: !f.title.trim() || f.title === prev?.name ? (next?.name || '') : f.title,
+      intro: !f.intro.trim() || f.intro === prev?.intro ? (next?.intro || '') : f.intro,
+      ...(next ? { scale_points: 5, labels: labelsFor(5) } : {}) }))
+  }
 
   const setPoints = (n) => setForm((f) => ({ ...f, scale_points: n, labels: labelsFor(n) }))
 
@@ -114,7 +128,7 @@ function CreateModal({ t, platform = false, onClose, onCreated }) {
     e.preventDefault(); setError(''); setBusy(true)
     try {
       const r = await api.post('/psychometric/tests', {
-        title: form.title, intro: form.intro, scale_points: form.scale_points, scale_labels: form.labels,
+        title: form.title, intro: form.intro, scale_points: form.scale_points, scale_labels: form.labels, template: tpl || undefined,
       })
       onCreated(r.id)
     } catch (err) { setError(err.message); setBusy(false) }
@@ -127,6 +141,17 @@ function CreateModal({ t, platform = false, onClose, onCreated }) {
           <h2>{platform ? t('new_standard') : t('new_assessment')}</h2>
           <button type="button" className="btn ghost sm" onClick={onClose}>✕</button>
         </div>
+        {templates.length > 0 && (
+          <div className="field"><label htmlFor="psy-tpl">{t('psy_tpl_start')}</label>
+            <select id="psy-tpl" value={tpl} onChange={(e) => pickTemplate(e.target.value)}>
+              <option value="">{t('psy_tpl_blank')}</option>
+              {templates.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}
+            </select>
+            {chosen
+              ? <div className="psy-tpl-note"><div>{chosen.description}</div><div className="small dim">{t('psy_tpl_counts').replace('{d}', chosen.dimensions).replace('{s}', chosen.statements)}: {chosen.dimension_names.join(', ')}</div><div className="small dim">{t('psy_tpl_editable')}</div></div>
+              : <div className="small dim" style={{ marginTop: 4 }}>{t('psy_tpl_blank_hint')}</div>}
+          </div>
+        )}
         <div className="field"><label>{t('assessment_title')} *</label>
           <input autoFocus required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
         <div className="field"><label>{t('assessment_intro')}</label>

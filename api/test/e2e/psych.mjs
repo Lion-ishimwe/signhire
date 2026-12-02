@@ -234,4 +234,28 @@ ok('v2 accepts edits', (await j(`/psychometric/tests/${v2.d.id}/items`, { method
 for (const id of [sid, v2.d.id]) { await j(`/psychometric/tests/${id}`, { method: 'DELETE' }, S); await j('/super/purge', { method: 'POST', body: { type: 'assessment', id } }, S); }
 ok('standard instruments removed', !(await j('/psychometric/tests', {}, S)).d.some((x) => x.id === sid || x.id === v2.d.id));
 
+// ---- ready-made templates to start an assessment from
+{
+  const list = await j('/psychometric/templates', {}, S);
+  const ws = list.d.find((x) => x.key === 'work_style');
+  ok('the platform owner is offered ready-made templates', list.status === 200 && list.d.length >= 5 && !!ws && ws.dimensions === 6 && ws.statements === 36 && ws.dimension_names.length === 6 && list.d.every((x) => x.name && x.description && x.statements >= 20));
+  ok('only whoever may create an assessment sees them', (await j('/psychometric/templates', {}, AS)).status === 403);
+  const made = await j('/psychometric/tests', { method: 'POST', body: { title: 'Template Check', template: 'work_style' } }, S);
+  const det = (await j(`/psychometric/tests/${made.d.id}`, {}, S)).d;
+  const items = det.dimensions.flatMap((d) => d.items);
+  ok('starting from a template copies its dimensions and statements into a draft', made.status === 201 && made.d.statements === 36 && det.status === 'draft' && det.dimensions.length === 6 && items.length === 36
+    && det.dimensions[0].name === 'Organisation and reliability' && det.dimensions[0].cluster === 'Getting things done' && !!det.dimensions[0].description && /There are no right or wrong answers/.test(det.intro));
+  ok('reversed statements are marked, and the order is kept', items.filter((i) => i.reverse).length === 12 && items[0].prompt === 'I plan my work before I start it.' && det.dimensions.every((d) => d.items.some((i) => i.reverse)));
+  const first = det.dimensions[0].items[0];
+  ok('the copy is the organisation\'s own to edit', (await j(`/psychometric/tests/${made.d.id}/items/${first.id}`, { method: 'PUT', body: { prompt: 'I plan my day before I start it.', reverse: false } }, S)).status === 200
+    && (await j(`/psychometric/tests/${made.d.id}`, { method: 'PUT', body: { status: 'published' } }, S)).status === 200);
+  const own = await j('/psychometric/tests', { method: 'POST', body: { title: 'With my intro', intro: 'My own words', template: 'integrity' } }, S);
+  ok('an introduction typed by the person is kept', (await j(`/psychometric/tests/${own.d.id}`, {}, S)).d.intro === 'My own words' && own.d.statements === 20);
+  ok('an unknown template is refused, and a blank assessment still starts empty', (await j('/psychometric/tests', { method: 'POST', body: { title: 'X', template: 'nope' } }, S)).status === 400
+    && (await j('/psychometric/tests', { method: 'POST', body: { title: 'X', template: '__proto__' } }, S)).status === 400);
+  const blank = await j('/psychometric/tests', { method: 'POST', body: { title: 'Blank Check' } }, S);
+  ok('a blank one has no content', blank.d.statements === 0 && (await j(`/psychometric/tests/${blank.d.id}`, {}, S)).d.dimensions.length === 0);
+  for (const id of [made.d.id, own.d.id, blank.d.id]) { await j(`/psychometric/tests/${id}`, { method: 'DELETE' }, S); }
+}
+
 console.log(out.join('\n'));

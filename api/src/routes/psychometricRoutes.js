@@ -11,6 +11,7 @@ import { parseCsv, rowsToStructure, cleanStructure } from '../psychometric/impor
 import { writeNarrative, notifySubmission } from '../psychometric/narrative.js';
 import { renderPsychPdf } from '../psychometric/pdf.js';
 import { computeNorm, loadActiveNorm, applyNorm, NORM_MIN_N } from '../psychometric/norms.js';
+import { templateList, templateStructure } from '../psychometric/templates.js';
 import { createRequest, listRequests, requestById, decideRequest, withdrawRequest, takersOf, CURRENCY } from '../psychometric/requests.js';
 export { scoreResponses, renderPsychPdf };
 
@@ -128,19 +129,37 @@ router.get('/tests', staff, async (req, res) => {
   res.json(rows.map((r) => ({ ...r, is_standard: !!r.is_standard, currency: CURRENCY })));
 });
 
+// Ready-made assessments to start from, for whoever may create one
+router.get('/templates', adminOnly, async (req, res) => {
+  if (!isSuper(req) && !(await mayCreate(req.user.company_id))) return res.json([]);
+  res.json(templateList());
+});
+
 router.post('/tests', adminOnly, async (req, res) => {
   if (!isSuper(req) && !(await mayCreate(req.user.company_id))) return res.status(403).json({ error: 'Assessments are provided by the platform. Choose one from the list.' });
   const { title = '', intro = '', scale_points = 5, scale_labels = null } = req.body || {};
+  // started from a template: its dimensions and statements are copied in, and can be edited afterwards
+  const tpl = req.body?.template ? templateStructure(String(req.body.template)) : null;
+  if (req.body?.template && !tpl) return res.status(400).json({ error: 'That template does not exist' });
   if (!title.trim()) return res.status(400).json({ error: 'Title is required' });
   const points = Math.min(10, Math.max(2, Number(scale_points) || 5));
   const labels = Array.isArray(scale_labels) && scale_labels.length === points
     ? scale_labels.map((l) => String(l).slice(0, 60)) : null;
   const [r] = await pool.query(
     'INSERT INTO psychometric_tests (company_id, is_standard, title, intro, scale_points, scale_labels, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [isSuper(req) ? null : req.user.company_id, isSuper(req) ? 1 : 0, title.trim().slice(0, 190), intro || null, points, labels ? JSON.stringify(labels) : null, req.user.id]
+    [isSuper(req) ? null : req.user.company_id, isSuper(req) ? 1 : 0, title.trim().slice(0, 190), intro || tpl?.intro || null, points, labels ? JSON.stringify(labels) : null, req.user.id]
   );
-  audit(req.user, 'psych_test_created', `Created ${isSuper(req) ? 'standard instrument' : 'psychometric assessment'} "${title.trim()}"`);
-  res.status(201).json({ id: r.insertId });
+  let copied = 0;
+  if (tpl) {
+    let dpos = 0, ipos = 0;
+    for (const d of tpl.dimensions) {
+      const [dr] = await pool.query('INSERT INTO psychometric_dimensions (test_id, name, description, cluster, position) VALUES (?, ?, ?, ?, ?)', [r.insertId, d.name, d.description, d.cluster, ++dpos]);
+      await pool.query('INSERT INTO psychometric_items (test_id, dimension_id, prompt, reverse, position) VALUES ?', [d.items.map((it) => [r.insertId, dr.insertId, it.prompt, it.reverse ? 1 : 0, ++ipos])]);
+      copied += d.items.length;
+    }
+  }
+  audit(req.user, 'psych_test_created', `Created ${isSuper(req) ? 'standard instrument' : 'psychometric assessment'} "${title.trim()}"${tpl ? ` from the template "${tpl.name}" (${copied} statements)` : ''}`);
+  res.status(201).json({ id: r.insertId, statements: copied });
 });
 
 router.get('/tests/template', staff, (req, res) => {
