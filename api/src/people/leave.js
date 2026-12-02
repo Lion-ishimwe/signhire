@@ -150,7 +150,7 @@ export function loyaltyDays(type, employee, year, custom) {
 
 const empRows = async (companyId, ids) => {
   const [rows] = await pool.query(
-    `SELECT e.id, e.first_name, e.last_name, e.status, e.department_id, e.branch_id, e.supervisor_id, e.user_id, DATE_FORMAT(e.joining_date, '%Y-%m-%d') AS joining_date, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS created_on,
+    `SELECT e.id, e.employee_no, e.first_name, e.last_name, e.status, e.department_id, e.branch_id, e.supervisor_id, e.user_id, DATE_FORMAT(e.joining_date, '%Y-%m-%d') AS joining_date, DATE_FORMAT(e.created_at, '%Y-%m-%d') AS created_on,
             JSON_UNQUOTE(JSON_EXTRACT(e.work, '$.employee_group')) AS employee_group, d.name AS department
      FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.company_id = ? AND e.deleted_at IS NULL${ids ? ' AND e.id IN (?)' : ''} ORDER BY e.first_name, e.last_name`, ids ? [companyId, ids] : [companyId]);
   return rows.map((r) => ({ ...r, name: `${r.first_name} ${r.last_name}` }));

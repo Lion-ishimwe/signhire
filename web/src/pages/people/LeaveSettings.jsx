@@ -24,6 +24,56 @@ function Switch({ checked, onChange, label }) {
   return <label className="switch"><input type="checkbox" checked={!!checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} /><span className="slider" /></label>
 }
 // One rule: an icon, what it does, its switch, and its own fields when it is on
+// Pick people by typing: at most ten suggestions at a time; the chosen ones are listed above the box.
+// Two people can share a name, so each line also shows the employee number and the department.
+const MAX_SUGGESTIONS = 10
+function PeoplePicker({ t, people, value, disabled, onChange }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [at, setAt] = useState(0)
+  const tag = (p) => [p.employee_no, p.department].filter(Boolean).join(' · ')
+  const chosen = value.map((id) => people.find((p) => p.id === id)).filter(Boolean)
+  const needle = q.trim().toLowerCase()
+  const matches = people.filter((p) => !value.includes(p.id) && (!needle || `${p.name} ${p.employee_no || ''} ${p.department || ''}`.toLowerCase().includes(needle)))
+  const shown = matches.slice(0, MAX_SUGGESTIONS)
+  const add = (p) => { onChange([...value, p.id]); setQ(''); setAt(0) }
+  const key = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((i) => Math.min(i + 1, shown.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[at]) add(shown[at]) }
+    else if (e.key === 'Escape') setOpen(false)
+  }
+  return (
+    <div className="lvs-pick">
+      {chosen.length > 0 && (
+        <div className="lvs-chips">
+          {chosen.map((p) => (
+            <span className="lvs-chip" key={p.id}>
+              <span>{p.name}{tag(p) && <small> {tag(p)}</small>}</span>
+              <button type="button" disabled={disabled} aria-label={t('lvs_pick_remove').replace('{name}', p.name)} title={t('remove')} onClick={() => onChange(value.filter((x) => x !== p.id))}>✕</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="lvs-pick-box">
+        <input type="search" role="combobox" aria-expanded={open} aria-controls="lvs-pick-list" aria-autocomplete="list" aria-label={t('lvs_pick_ph')} placeholder={t(people.length ? 'lvs_pick_ph' : 'lvs_plans_no_people')}
+          disabled={disabled || people.length === 0} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setAt(0) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={key} />
+        {open && !disabled && (
+          <div className="lvs-pick-list" id="lvs-pick-list" role="listbox">
+            {shown.map((p, i) => (
+              <button type="button" role="option" aria-selected={i === at} key={p.id} className={i === at ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setAt(i)} onClick={() => add(p)}>
+                <strong>{p.name}</strong>{tag(p) && <small>{tag(p)}</small>}
+              </button>
+            ))}
+            {shown.length === 0 && <div className="small dim" style={{ padding: '8px 10px' }}>{t(needle ? 'lvs_pick_none' : 'lvs_pick_all_chosen')}</div>}
+            {matches.length > MAX_SUGGESTIONS && <div className="small dim" style={{ padding: '6px 10px' }}>{t('lvs_pick_more').replace('{n}', matches.length - MAX_SUGGESTIONS)}</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Rule({ icon, title, text, on, onToggle, children }) {
   return (
     <div className="card lvs-rule">
@@ -167,12 +217,7 @@ export default function LeaveSettings() {
               <label className="doc-check"><input type="checkbox" disabled={!!rules.plans?.everyone} checked={!!rules.plans?.everyone || rules.plans?.supervisors !== false} onChange={(e) => saveRules({ plans: { ...rules.plans, supervisors: e.target.checked } })} /> {t('lvs_plans_supervisors')}</label>
               <div>
                 <div className="small" style={{ marginBottom: 4 }}>{t('lvs_plans_people')}</div>
-                <div className="lvs-people">
-                  {s.people.map((p) => { const on = (rules.plans?.people || []).includes(p.id); return (
-                    <label key={p.id} className="doc-check"><input type="checkbox" disabled={!!rules.plans?.everyone} checked={on} onChange={() => saveRules({ plans: { ...rules.plans, people: on ? rules.plans.people.filter((x) => x !== p.id) : [...(rules.plans?.people || []), p.id] } })} /> {p.name}</label>
-                  ) })}
-                  {s.people.length === 0 && <span className="small dim">{t('lvs_plans_no_people')}</span>}
-                </div>
+                <PeoplePicker t={t} people={s.people} value={rules.plans?.people || []} disabled={!!rules.plans?.everyone} onChange={(people) => saveRules({ plans: { ...rules.plans, people } })} />
               </div>
               <div className="row" style={{ gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <label>{t('lvs_plans_remind')}<input type="number" min="0" max="90" value={rules.plans?.remind_days ?? 7} onChange={(e) => setRules({ ...rules, plans: { ...rules.plans, remind_days: e.target.value } })} /></label>

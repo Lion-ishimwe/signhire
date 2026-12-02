@@ -277,7 +277,7 @@ const settingsOf = async (cid) => {
   const [departments] = await pool.query('SELECT id, name FROM departments WHERE company_id = ? ORDER BY name', [cid]);
   const [branches] = await pool.query('SELECT id, name FROM branches WHERE company_id = ? ORDER BY name', [cid]);
   return { ...(await getSettings(cid)), types: await listTypes(cid), holidays, approvers: await listApprovers(cid), departments, branches,
-    people: (await employeesFor(cid)).map((p) => ({ id: p.id, name: p.name })) };
+    people: (await employeesFor(cid)).map((p) => ({ id: p.id, name: p.name, employee_no: p.employee_no || null, department: p.department || null })) };
 };
 router.get('/settings', hr, wrap(async (req, res) => { res.json(await settingsOf(req.user.company_id)); }));
 router.put('/settings', hr, wrap(async (req, res) => {
