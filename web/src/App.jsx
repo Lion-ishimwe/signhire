@@ -8,6 +8,7 @@ import Layout from './components/Layout.jsx'
 import Login from './pages/Login.jsx'
 import SavedToast from './components/SavedToast.jsx'
 import Landing from './pages/public/Landing.jsx'
+import Pricing from './pages/public/Pricing.jsx'
 
 // Every page after login loads on demand, so a candidate never downloads
 // the admin, marking or superadmin screens (and vice versa).
@@ -115,6 +116,7 @@ export default function App() {
       <Routes>
         {/* Public start page: what Signhire is, sign in, contact us */}
         <Route path="/" element={<Landing />} />
+        <Route path="/pricing" element={<Pricing />} />
         <Route path="/login" element={<Login />} />
         {/* Signing a document from its private link: with or without an account */}
         <Route path="/sign/:token" element={<SignPage />} />

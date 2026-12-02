@@ -4,7 +4,7 @@
 // the web app is served as files.
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { landingPage, jobsPage, jobPage, talentPage, sitemap, robots, llms, page, SITE } from '../seo.js';
+import { landingPage, pricingPage, jobsPage, jobPage, talentPage, sitemap, robots, llms, page, SITE } from '../seo.js';
 
 const router = Router();
 // Only on the addresses below. This router is mounted at '/', so a router-wide limit would count every request of the whole platform.
@@ -30,6 +30,7 @@ router.get('/robots.txt', limit, (req, res) => send(res, 'text/plain; charset=ut
 router.get('/sitemap.xml', limit, async (req, res) => send(res, 'application/xml; charset=utf-8', await sitemap(), 900));
 router.get('/llms.txt', limit, async (req, res) => send(res, 'text/plain; charset=utf-8', await llms(), 900));
 router.get('/', limit, html(() => landingPage()));
+router.get('/pricing', limit, html(() => pricingPage()));
 router.get('/c/:slug/jobs', limit, html((req) => jobsPage(req.params.slug)));
 router.get('/c/:slug/jobs/:jobId', limit, html((req) => jobPage(req.params.slug, req.params.jobId)));
 router.get('/c/:slug/talent', limit, html((req) => talentPage(req.params.slug)));

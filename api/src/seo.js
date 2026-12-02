@@ -98,14 +98,43 @@ const FAQ = [
   ['What do candidates need?', 'A computer, a camera and a web browser. There is nothing to install.'],
   ['How does Signhire keep exams fair?', 'Exams are monitored through the camera and screen sharing. Every integrity event is recorded with the time and a snapshot, and candidates can appeal a result.'],
   ['Which languages does Signhire support?', 'English and French.'],
+  ['How much does Signhire cost?', `There are three plans, billed per month in Rwandan francs: Basic at RWF 150,000, Premium at RWF 240,000 and Gold at RWF 385,000. Psychometric assessments are paid per use. The full list is on ${SITE}/pricing.`],
   ['How do I get Signhire for my organisation?', `Contact the Signhire team through the form on ${SITE} or by email at ${EMAIL}.`],
 ];
 const list = (rows, tag = 'h3') => rows.map(([a, b]) => `<${tag}>${esc(a)}</${tag}>\n<p>${esc(b)}</p>`).join('\n');
 
+// ---- the price list. The same figures are shown by web/src/pages/public/Pricing.jsx: change both together.
+export const PRICE_PLANS = [
+  { name: 'Basic', price: 150000, summary: 'Recruit and assess candidates from application to signed offer.',
+    points: ['Careers page and hiring pipeline', 'Proctored online exams and item bank', 'Recorded and live video interviews', 'Offer letters and contracts with e-signature', 'Psychometric assessments, paid per use'] },
+  { name: 'Premium', price: 240000, summary: 'Everything in Basic, with AI, surveys and e-signature for any document. The preferred plan.',
+    points: ['Everything in Basic', 'AI: exam drafting, marking suggestions, candidate match score, Ask AI', 'Surveys and feedback', 'E-signature for any document, not only recruitment'] },
+  { name: 'Gold', price: 385000, summary: 'Everything in Premium, plus managing the people you hire.',
+    points: ['Everything in Premium', 'People: employee records and documents', 'Leave requests, balances and approvals'] },
+];
+const rwf = (n) => `RWF ${n.toLocaleString('en-US')}`;
+const PRICE_DESCRIPTION = `${NAME} pricing: ${PRICE_PLANS.map((p) => `${p.name} ${rwf(p.price)}`).join(', ')} per month. Recruitment, proctored exams, interviews, e-signature, AI and HR tools.`;
+
+export function pricingPage() {
+  const body = `<h1>${NAME} pricing</h1>
+<p>Three plans, billed per month in Rwandan francs (RWF).</p>
+${PRICE_PLANS.map((p) => `<h2>${p.name}: ${rwf(p.price)} per month</h2>\n<p>${esc(p.summary)}</p>\n<ul>${p.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('\n')}
+<h2>Good to know</h2>
+<p>Psychometric assessments are available on every plan and paid per use: each assessment shows its own price per participant.</p>
+<p>Every plan works in English and French, in a web browser, with nothing to install.</p>
+<p><a href="${SITE}/">About ${NAME}</a> · <a href="${SITE}/#contact">Contact us</a> · Email: <a href="mailto:${EMAIL}">${EMAIL}</a></p>`;
+  return page({
+    title: `Pricing | ${NAME}`, description: PRICE_DESCRIPTION.slice(0, 300), url: `${SITE}/pricing`, body,
+    data: [{ '@context': 'https://schema.org', '@type': 'Product', name: NAME, description: DESCRIPTION, brand: { '@type': 'Brand', name: NAME }, url: `${SITE}/pricing`,
+      offers: PRICE_PLANS.map((p) => ({ '@type': 'Offer', name: `${NAME} ${p.name}`, description: p.summary, price: String(p.price), priceCurrency: 'RWF', url: `${SITE}/pricing`, availability: 'https://schema.org/InStock',
+        priceSpecification: { '@type': 'UnitPriceSpecification', price: String(p.price), priceCurrency: 'RWF', billingDuration: 'P1M', unitText: 'month' } })) }],
+  });
+}
+
 export function landingPage() {
   const body = `<h1>${NAME}: hire with confidence, assess with integrity</h1>
 <p>${esc(DESCRIPTION)}</p>
-<p><a href="${SITE}/login">Sign in</a> · <a href="${SITE}/#contact">Contact us</a> · Email: <a href="mailto:${EMAIL}">${EMAIL}</a></p>
+<p><a href="${SITE}/login">Sign in</a> · <a href="${SITE}/pricing">Pricing</a> · <a href="${SITE}/#contact">Contact us</a> · Email: <a href="mailto:${EMAIL}">${EMAIL}</a></p>
 <h2>Everything you need to assess and hire</h2>
 ${list(FEATURES)}
 <h2>From invitation to decision in four steps</h2>
@@ -232,7 +261,7 @@ export async function publicPages() {
 }
 
 export async function sitemap() {
-  const rows = [{ url: `${SITE}/`, often: 'weekly', weight: '1.0' }, ...(await publicPages())];
+  const rows = [{ url: `${SITE}/`, often: 'weekly', weight: '1.0' }, { url: `${SITE}/pricing`, often: 'monthly', weight: '0.9' }, ...(await publicPages())];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows.map((r) => `  <url><loc>${esc(r.url)}</loc>${r.changed ? `<lastmod>${r.changed}</lastmod>` : ''}<changefreq>${r.often}</changefreq><priority>${r.weight}</priority></url>`).join('\n')}\n</urlset>\n`;
 }
 
@@ -241,7 +270,7 @@ const PRIVATE = ['/api/', '/sign/', '/leave/', '/reset/', '/take/', '/interview/
 // Search engines and AI assistants, named so that it is plain they are welcome
 const WELCOME = ['Googlebot', 'Bingbot', 'DuckDuckBot', 'Applebot', 'Applebot-Extended', 'Google-Extended', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'anthropic-ai', 'PerplexityBot', 'Perplexity-User', 'Meta-ExternalAgent', 'Amazonbot', 'CCBot', 'cohere-ai', 'MistralAI-User', 'YouBot'];
 export function robots() {
-  const rules = ['Allow: /$', 'Allow: /c/', 'Allow: /login', 'Allow: /llms.txt', ...PRIVATE.map((p) => `Disallow: ${p}`)].join('\n');
+  const rules = ['Allow: /$', 'Allow: /pricing', 'Allow: /c/', 'Allow: /login', 'Allow: /llms.txt', ...PRIVATE.map((p) => `Disallow: ${p}`)].join('\n');
   return `# ${NAME}: search engines and AI assistants are welcome to read the public pages.\n# The start page and the public careers pages (/c/...) are open. Signed-in areas are not.\n\n${WELCOME.map((b) => `User-agent: ${b}`).join('\n')}\n${rules}\n\nUser-agent: *\n${rules}\n\nSitemap: ${SITE}/sitemap.xml\n`;
 }
 
@@ -263,6 +292,14 @@ ${FEATURES.map(([a, b]) => `- **${a}**: ${b}`).join('\n')}
 ## How it works
 
 ${STEPS.map(([a, b], i) => `${i + 1}. **${a}**: ${b}`).join('\n')}
+
+## Pricing
+
+Billed per month in Rwandan francs. Full list: ${SITE}/pricing
+
+${PRICE_PLANS.map((p) => `- **${p.name}: ${rwf(p.price)} per month**. ${p.summary} Includes: ${p.points.join('; ')}.`).join('\n')}
+
+Psychometric assessments are available on every plan and paid per use.
 
 ## Fairness and integrity
 

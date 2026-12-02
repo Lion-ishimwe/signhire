@@ -80,6 +80,14 @@ ok('the sitemap never lists drafts, closed positions or signed-in pages', !map.t
 const llms = await get('/llms.txt');
 ok('the AI summary explains the platform in plain text and links the public pages', llms.status === 200 && /text\/plain/.test(llms.type) && llms.text.startsWith('# Signhire') && /## What it does/.test(llms.text) && /## Questions and answers/.test(llms.text) && llms.text.includes(`/c/${slug}/jobs)`) && llms.text.includes(title) && !llms.text.includes('Secret Draft Role') && !llms.text.includes('Closed Old Role'), llms.text.slice(0, 300));
 
+// ---- the price list
+const price = await get('/pricing');
+const product = structured(price.text).find((d) => d['@type'] === 'Product');
+ok('the price list has its own page with the three plans and their monthly prices', price.status === 200 && price.text.includes('<title>Pricing | Signhire</title>') && price.text.includes('Basic: RWF 150,000 per month') && price.text.includes('Premium: RWF 240,000 per month') && price.text.includes('Gold: RWF 385,000 per month') && price.text.includes('/pricing" />'));
+ok('the prices are described as offers in Rwandan francs per month', product?.offers?.length === 3 && product.offers.map((o) => o.price).join() === '150000,240000,385000' && product.offers.every((o) => o.priceCurrency === 'RWF' && o.priceSpecification?.billingDuration === 'P1M'), product);
+const sum = (await get('/llms.txt')).text;
+ok('the price list is in the sitemap, open to crawlers, in the AI summary and linked from the start page', (await get('/sitemap.xml')).text.includes('/pricing</loc>') && (await get('/robots.txt')).text.includes('Allow: /pricing') && sum.includes('## Pricing') && sum.includes('Premium: RWF 240,000 per month') && (await get('/')).text.includes('/pricing">Pricing</a>'));
+
 // ---- closing a position removes it everywhere
 const shut = await j(`/careers/jobs/${open.id}`, { method: 'PUT', body: { status: 'closed', closes_at: '2099-12-31' } }, A);
 ok('the position is closed by its organisation', shut.status === 200 && shut.d.status === 'closed', shut.d);

@@ -109,6 +109,9 @@ export default function Landing() {
   useEffect(() => {
     // The start page is always light; the signed-in app re-applies the saved theme
     document.documentElement.dataset.theme = 'light'
+    // arriving from another page with a section in the address (for example /#contact)
+    const id = window.location.hash.slice(1)
+    if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 60)
   }, [])
 
   if (auth.user) return <Navigate to={homeFor(auth.user)} replace />
@@ -127,6 +130,7 @@ export default function Landing() {
             <a href="#features" onClick={go('features')}>{t('land_nav_features')}</a>
             <a href="#how" onClick={go('how')}>{t('land_nav_how')}</a>
             <a href="#trust" onClick={go('trust')}>{t('land_nav_trust')}</a>
+            <Link to="/pricing">{t('land_nav_pricing')}</Link>
             <a href="#contact" onClick={go('contact')}>{t('land_nav_contact')}</a>
           </nav>
           <div className="lp-nav-right">
@@ -244,6 +248,7 @@ export default function Landing() {
           <Logo />
           <span>{t('login_rights').replace('{y}', new Date().getFullYear())}</span>
           <a href={EMAIL_HREF}>{EMAIL}</a>
+          <Link to="/pricing">{t('land_nav_pricing')}</Link>
           <Link to="/login">{t('sign_in')}</Link>
         </div>
       </footer>
