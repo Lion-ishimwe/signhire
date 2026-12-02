@@ -51,7 +51,7 @@ async function runDocument(title) {
   await j(`/documents/${id}/send`, { method: 'POST' }, A);
   const [[s]] = await pool.query('SELECT token FROM sign_signers WHERE document_id = ?', [id]);
   await j(`/sign/${s.token}/code`, { method: 'POST' });
-  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is your Signhire code' ORDER BY id DESC LIMIT 1", [to]);
+  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
   const session = (await j(`/sign/${s.token}/verify`, { method: 'POST', body: { code: m.subject.slice(0, 6) } })).d.session;
   await j(`/sign/${s.token}/sign`, { method: 'POST', body: { consent: true, signature: png() } }, null, session);
   await new Promise((r) => setTimeout(r, 400)); // the "signed" notice is sent without waiting

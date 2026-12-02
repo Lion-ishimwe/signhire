@@ -38,7 +38,7 @@ export default function ClientTemplates({ c, setError, setInfo, own = false }) {
   const upload = async (kind, file) => {
     if (!file) return
     setError('')
-    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return setError('Only PDF files can be used as a template')
+    if (file.type !== 'application/pdf' && !/\.(pdf|docx?|xlsx?)$/i.test(file.name)) return setError('Only PDF, Word and Excel files can be used as a template')
     if (file.size > MAX) return setError('The file is larger than 5 MB')
     setBusy(kind)
     try {
@@ -68,10 +68,10 @@ export default function ClientTemplates({ c, setError, setInfo, own = false }) {
             <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
               <h2 style={{ margin: 0 }}>{name}</h2>
               <button className="btn sm" disabled={busy === kind} onClick={() => inputs[kind].current?.click()}><Icon name="upload" size={14} /> {busy === kind ? 'Uploading…' : 'Upload PDF'}</button>
-              <input ref={inputs[kind]} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(kind, f) }} />
+              <input ref={inputs[kind]} type="file" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(kind, f) }} />
             </div>
             <div className="small dim" style={{ margin: '6px 0 12px' }}>{own ? OWN_HELP[kind] : help}</div>
-            {list.length === 0 && <div className="ct-empty">No {name.toLowerCase()} template yet. Upload the PDF, then place the boxes: what the candidate fills in and signs, and what your side fills in and signs.</div>}
+            {list.length === 0 && <div className="ct-empty">No {name.toLowerCase()} template yet. Upload the PDF, Word or Excel file, then place the boxes: what the candidate fills in and signs, and what your side fills in and signs.</div>}
             {list.map((t) => (
               <div className="ct-row" key={t.id}>
                 <div style={{ minWidth: 0 }}>

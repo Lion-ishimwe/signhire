@@ -62,7 +62,7 @@ export async function inviteLevel(doc) {
   for (const s of signers) {
     await pool.query("UPDATE sign_signers SET status = 'notified', notified_at = NOW() WHERE id = ?", [s.id]);
     const subject = `${org}: please sign "${doc.title}"`;
-    const bodyFor = (hasAccount) => `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? 'Use the button below. You will be asked to sign in to your Signhire account first, then the document opens for you to read and sign.' : 'Use the button below to read and sign it. To confirm it is you, a one-time code will be sent to this email address.'}\n\nThis link is personal: please do not forward it.`;
+    const bodyFor = (hasAccount) => `Hello ${s.name},\n\n${doc.created_by_name || org} has sent you a document to sign: "${doc.title}".${doc.message ? `\n\n${doc.message}` : ''}\n\n${hasAccount ? 'Use the button below. You will be asked to sign in to your Signhire account first, then the document opens for you to read and sign.' : 'Use the button below to read and sign it. Before the document opens you will be asked for a one-time code. The code is sent to the person who sent you this document: ask them for it.'}\n\nThis link is personal: please do not forward it.`;
     // someone with an account gets a notice under the bell and follows their own choices;
     // someone without an account is always emailed (it is the only way to reach them)
     if (s.user_id) {

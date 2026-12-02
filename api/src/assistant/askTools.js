@@ -64,17 +64,17 @@ export const ASK_TOOLS = [
   },
   {
     name: 'get_organization_dashboard',
-    description: 'A snapshot of the whole organization: counts of candidates, staff, exams by status, attempts by status, submissions awaiting marking, violations, Talent Insights activity and the most recent submissions.',
+    description: 'A snapshot of the whole organization: counts of candidates, staff, exams by status, attempts by status, submissions awaiting marking, violations, Psychometric assessments activity and the most recent submissions.',
     input_schema: { type: 'object', properties: {} },
   },
   {
     name: 'list_talent_insights',
-    description: 'Talent Insights (personality and work-style) assessments of this organization, with every invited participant and their status. Use the invite_id with get_talent_insights_report.',
+    description: 'Psychometric assessments (personality and work-style) assessments of this organization, with every invited participant and their status. Use the invite_id with get_talent_insights_report.',
     input_schema: { type: 'object', properties: { query: { type: 'string', description: 'Optional partial assessment title' } } },
   },
   {
     name: 'get_talent_insights_report',
-    description: 'The full Talent Insights report of one submitted participant: score per dimension (1 to 10), level, group averages, the AI interpretation per dimension, the general profile and the assessor comments.',
+    description: 'The full Psychometric assessments report of one submitted participant: score per dimension (1 to 10), level, group averages, the AI interpretation per dimension, the general profile and the assessor comments.',
     input_schema: { type: 'object', properties: { invite_id: { type: 'integer' } }, required: ['invite_id'] },
   },
 ];
@@ -89,7 +89,7 @@ export const SUPER_TOOLS = [
   },
   {
     name: 'get_platform_overview',
-    description: 'Platform-wide snapshot across all organizations: organizations, users by role, exams, attempts by status, exams live right now, submissions awaiting marking, Talent Insights activity, and estimated AI spend this month by organization.',
+    description: 'Platform-wide snapshot across all organizations: organizations, users by role, exams, attempts by status, exams live right now, submissions awaiting marking, Psychometric assessments activity, and estimated AI spend this month by organization.',
     input_schema: { type: 'object', properties: {} },
   },
   ...ASK_TOOLS.map((t) => ({
@@ -340,12 +340,12 @@ export async function runAskTool(name, input, companyId) {
       );
       t.participants = inv;
     }
-    return tests.length ? tests : 'No Talent Insights assessments yet.';
+    return tests.length ? tests : 'No psychometric assessments yet.';
   }
   if (name === 'get_talent_insights_report') {
     const { buildReport, INVITE_ROW } = await import('../routes/psychometricRoutes.js');
     const [[v]] = await pool.query(`${INVITE_ROW} WHERE v.id = ? AND t.company_id = ?`, [Number(input.invite_id) || 0, companyId]);
-    if (!v) return 'No Talent Insights participant with that invite id in this organization.';
+    if (!v) return 'No psychometric assessment participant with that invite id in this organization.';
     if (v.status !== 'submitted') return `This participant has not submitted yet (status: ${v.status}).`;
     const r = await buildReport(v);
     return {

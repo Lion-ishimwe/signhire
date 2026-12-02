@@ -32,6 +32,12 @@ ok('superadmin toggle on', tg.status === 200);
 st = await j('/psychometric/status', {}, A);
 ok('status on after toggle', st.d.enabled === true);
 
+// ---- organisations use the platform's assessments unless the owner allows their own
+await j(`/super/companies/${cid}/psychometric-own`, { method: 'POST', body: { enabled: false } }, S);
+const refused = await j('/psychometric/tests', { method: 'POST', body: { title: 'Our own test' } }, A);
+ok('an organisation cannot create its own assessment', refused.status === 403 && /provided by the platform/.test(refused.d.error) && (await j('/psychometric/status', {}, A)).d.can_create === false, refused.d);
+ok('only the superadmin can allow it', (await j(`/super/companies/${cid}/psychometric-own`, { method: 'POST', body: { enabled: true } }, A)).status === 403 && (await j(`/super/companies/${cid}/psychometric-own`, { method: 'POST', body: { enabled: true } }, S)).status === 200 && (await j('/psychometric/status', {}, A)).d.can_create === true && (await j('/psychometric/status', {}, S)).d.can_create === true);
+
 // ---- authoring (admin only) ----
 const asCreate = await j('/psychometric/tests', { method: 'POST', body: { title: 'X' } }, AS);
 ok('assessor cannot create tests', asCreate.status === 403);

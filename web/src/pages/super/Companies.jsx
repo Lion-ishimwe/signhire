@@ -146,7 +146,7 @@ export default function Companies({ flash, setError }) {
               </label>
             </div>
             <div className="toggle-row">
-              <span className="small">Talent Insights (personality questionnaires with scored reports)</span>
+              <span className="small">Psychometric assessments (personality questionnaires with scored reports)</span>
               <label className="switch">
                 <input type="checkbox" checked={!!detail.company.psychometric_enabled}
                   onChange={async (e) => {
@@ -154,7 +154,7 @@ export default function Companies({ flash, setError }) {
                     try {
                       await api.post(`/super/companies/${detail.company.id}/psychometric`, { enabled })
                       setDetail((d) => ({ ...d, company: { ...d.company, psychometric_enabled: enabled ? 1 : 0 } }))
-                      flash(`Talent Insights ${enabled ? 'enabled' : 'disabled'} for ${detail.company.name}.`)
+                      flash(`Psychometric assessments ${enabled ? 'enabled' : 'disabled'} for ${detail.company.name}.`)
                     } catch (err) { setError(err.message) }
                   }} />
                 <span className="slider" />

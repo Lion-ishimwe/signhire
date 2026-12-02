@@ -1386,6 +1386,11 @@ export async function initSchema() {
       UNIQUE KEY uq_leave_token (token_hash), INDEX idx_leave_token_request (request_id),
       FOREIGN KEY (request_id) REFERENCES leave_requests(id) ON DELETE CASCADE
     )`,
+    // Organisations use the platform's psychometric assessments; making their own is a per-organisation exception
+    'ALTER TABLE companies ADD COLUMN psych_own_tests TINYINT(1) NOT NULL DEFAULT 0',
+    // A stage may ask for something to be assigned on entry: 'exam' or 'psychometric'
+    'ALTER TABLE pipeline_stages ADD COLUMN assigns VARCHAR(16) NULL',
+    'ALTER TABLE companies ADD COLUMN psych_stage_seeded TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

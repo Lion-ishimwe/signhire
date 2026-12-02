@@ -55,7 +55,7 @@ function MessageEditor({ t, title, hint, heading, field, initial }) {
 }
 
 // The messages candidates see right after they submit: one for exams, one
-// for Talent Insights (only offered when that module is on for the company).
+// for psychometric assessment (only offered when that module is on for the company).
 export default function EndMessageTab() {
   const { t } = useI18n()
   const [data, setData] = useState(null)

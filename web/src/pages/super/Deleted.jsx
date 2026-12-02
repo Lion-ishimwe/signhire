@@ -6,10 +6,10 @@ import SearchSelect from '../../components/SearchSelect.jsx'
 import Icon from '../../components/icons.jsx'
 
 // ---------------- Deleted items ----------------
-// Soft-deleted users, exams, surveys and Talent Insights assessments across
+// Soft-deleted users, exams, surveys and psychometric assessments across
 // every company: what was deleted, by whom (name + role), when. One-click
 // restore, or delete forever.
-const LABEL = { user: 'Account', exam: 'Exam', survey: 'Survey', assessment: 'Talent Insights assessment', interview: 'Interview' }
+const LABEL = { user: 'Account', exam: 'Exam', survey: 'Survey', assessment: 'Psychometric assessment', interview: 'Interview' }
 const BADGE = { user: 'amber', exam: 'blue', survey: 'green', assessment: 'gray', interview: 'blue' }
 const RESTORE_NOTE = {
   user: 'The account becomes active again.',
@@ -78,7 +78,7 @@ export default function Deleted({ flash, setError }) {
         </div>
       </div>
       <div className="muted-note" style={{ marginBottom: 10 }}>
-        Users, exams, surveys and Talent Insights assessments removed by assessors, admins or the superadmin are kept here with the action taker. Restore puts them back; Delete forever erases them and everything attached to them.
+        Users, exams, surveys and psychometric assessments removed by assessors, admins or the superadmin are kept here with the action taker. Restore puts them back; Delete forever erases them and everything attached to them.
       </div>
       <div className="scroll-box">
         <table>

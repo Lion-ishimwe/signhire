@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, auth } from '../../api.js'
+import { api } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import Icon from '../../components/icons.jsx'
 
@@ -18,7 +18,9 @@ export default function Psychometric({ platform = false }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const base = platform ? '/super/talent' : '/psychometric'
-  const isAdmin = auth.user?.role === 'admin' || platform
+  // organisations use the platform's assessments; the button shows only where making their own is allowed
+  const [mayCreate, setMayCreate] = useState(platform)
+  useEffect(() => { if (!platform) api('/psychometric/status').then((s) => setMayCreate(!!s.can_create)).catch(() => {}) }, [platform])
   const [tests, setTests] = useState(null)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
@@ -33,7 +35,7 @@ export default function Psychometric({ platform = false }) {
           <h1>{t('psychometric')}</h1>
           <div className="dim small">{platform ? t('standard_hint') : t('psych_hint')}</div>
         </div>
-        {isAdmin && <button className="btn" onClick={() => setCreating(true)}>+ {platform ? t('new_standard') : t('new_assessment')}</button>}
+        {mayCreate && <button className="btn" onClick={() => setCreating(true)}>+ {platform ? t('new_standard') : t('new_assessment')}</button>}
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
 

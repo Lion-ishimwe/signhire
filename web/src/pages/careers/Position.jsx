@@ -11,6 +11,7 @@ import { AttachmentsBrowser } from './Clients.jsx'
 import { OfferModal } from './Offers.jsx'
 import Compare from './Compare.jsx'
 import ExportModal from './ExportModal.jsx'
+import AssignModal from './AssignModal.jsx'
 import useHiringMode from '../../lib/useHiringMode.js'
 
 // One position: its candidates on a kanban board (one column per pipeline
@@ -30,7 +31,9 @@ export default function PositionPage() {
   const [info, setInfo] = useState('')
   const [open, setOpen] = useState(null) // applicant id in the drawer
   const [edit, setEdit] = useState(false)
-  const [drop, setDrop] = useState(null) // { applicant, stage } awaiting a drop reason
+  const [drop, setDrop] = useState(null) // { applicants, stage } awaiting a drop reason
+  const [assign, setAssign] = useState(null) // { applicants, stage } awaiting the exam or assessment to assign
+  const [selected, setSelected] = useState(() => new Set()) // candidates ticked on the board
   const [details, setDetails] = useState(null) // applicant id in the quick Details modal
   const [mail, setMail] = useState(null) // applicant in the email composer
   const [offer, setOffer] = useState(null) // applicant an offer is being made to
@@ -56,13 +59,16 @@ export default function PositionPage() {
   const load = () => { const seq = ++loadSeq.current; return api(`/careers/jobs/${id}/board`).then((b) => { if (seq === loadSeq.current) setBoard(rehome(b)) }).catch((e) => setError(e.message)) }
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const move = async (applicant, stage, extra = {}) => {
-    if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop({ applicant, stage }); return }
+    if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop({ applicants: [applicant], stage }); return }
+    // a stage that asks for an exam or a psychometric assessment: choose it first
+    if (stage.assigns && extra.assign === undefined) { setAssign({ applicants: [applicant], stage }); return }
+    const { assign: _asked, ...body } = extra
     setError('')
     // optimistic: move the card at once, reload after the server confirms
     setBoard((b) => b && { ...b, stages: b.stages.map((s) => ({ ...s, candidates: s.id === stage.id ? [{ ...applicant, stage_id: stage.id, stage_changed_at: new Date().toISOString() }, ...s.candidates.filter((c) => c.id !== applicant.id)] : s.candidates.filter((c) => c.id !== applicant.id) })) })
     pending.current.set(applicant.id, stage.id)
     try {
-      const r = await api.put(`/careers/applicants/${applicant.id}/stage`, { stage_id: stage.id, ...extra })
+      const r = await api.put(`/careers/applicants/${applicant.id}/stage`, { stage_id: stage.id, ...body })
       if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id)
 if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The contract was sent to them to sign.`)
       else if (r.contract_warning) setError(r.contract_warning)
@@ -72,9 +78,33 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
       if (r.account_created) setInfo(`${applicant.name} moved to ${stage.name}. Candidate account ${r.account_restored ? 'restored' : 'created'}; the login was sent to ${applicant.email}.`)
       else if (r.account_linked) setInfo(`${applicant.name} moved to ${stage.name} and linked to their existing candidate account.`)
       else if (r.account_warning) setError(`${applicant.name} moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
+      if (r.assigned) setInfo((m) => `${m || `${applicant.name} moved to ${stage.name}.`} ${r.assigned.already ? `They already had “${r.assigned.title}”.` : `“${r.assigned.title}” was assigned and they were told by email.`}`)
+      else if (r.assign_warning) setError(`${applicant.name} moved to ${stage.name}, but nothing was assigned: ${r.assign_warning}`)
       load()
-    } catch (e) { if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id); setError(e.message); load() }
+      return r
+    } catch (e) { if (pending.current.get(applicant.id) === stage.id) pending.current.delete(applicant.id); setError(e.message); load(); return null }
   }
+  // Several candidates at once: one drop reason, or one exam / assessment, for all of them
+  const moveMany = async (list, stage, extra = {}) => {
+    const people = list.filter((a) => a.stage_id !== stage.id)
+    if (!people.length) return
+    if (people.length === 1) { setSelected(new Set()); return move(people[0], stage, extra) } // the single move asks what it needs
+    if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop({ applicants: people, stage }); return }
+    if (stage.assigns && extra.assign === undefined) { setAssign({ applicants: people, stage }); return }
+    setSelected(new Set()); setInfo('')
+    const done = []
+    for (const a of people) { const r = await move(a, stage, { assign: false, ...extra }); if (r) done.push(r) }
+    if (!done.length) return
+    // one summary for the whole group, in place of the last candidate's own message
+    const given = done.filter((r) => r.assigned && !r.assigned.already), had = done.filter((r) => r.assigned?.already), accounts = done.filter((r) => r.account_created)
+    setInfo([
+      `${done.length} candidate${done.length === 1 ? '' : 's'} moved to ${stage.name}.`,
+      given.length ? `“${given[0].assigned.title}” was assigned to ${given.length === done.length ? 'each of them' : `${given.length} of them`}, and they were told by email.` : '',
+      had.length ? `${had.length} already had it.` : '',
+      accounts.length ? `${accounts.length} candidate account${accounts.length === 1 ? ' was' : 's were'} created and the login sent.` : '',
+    ].filter(Boolean).join(' '))
+  }
+  const toggle = (ids, on) => setSelected((cur) => { const n = new Set(cur); for (const i of ids) { if (on ?? !n.has(i)) n.add(i); else n.delete(i) } return n })
   const dropIt = (applicant) => { const st = stages.find((x) => x.kind === 'rejected'); if (st) move(applicant, st) }
   const remove = async (applicant) => {
     if (!(await confirm(`Remove ${applicant.name} and their files from this position? This cannot be undone.`, { confirmText: 'Remove' }))) return
@@ -117,7 +147,21 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
-      {tab === 'candidates' && <Board stages={stages} onMove={move} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, offer: setOffer, profile: (a) => navigate(`/careers/applicants/${a.id}`), rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
+      {tab === 'candidates' && (() => {
+        const picked = stages.flatMap((st) => st.candidates).filter((c) => selected.has(c.id))
+        if (!picked.length) return null
+        return (
+          <div className="kanban-bulk">
+            <strong>{picked.length} selected</strong>
+            <select value="" onChange={(e) => { const st = stages.find((x) => x.id === Number(e.target.value)); if (st) moveMany(picked, st) }} aria-label="Move the selected candidates to">
+              <option value="">Move to…</option>
+              {stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+            </select>
+            <button className="btn ghost sm" onClick={() => setSelected(new Set())}>Clear</button>
+          </div>
+        )
+      })()}
+      {tab === 'candidates' && <Board stages={stages} selected={selected} onToggle={toggle} onMove={(a, st) => (selected.has(a.id) && selected.size > 1 ? moveMany(stages.flatMap((x) => x.candidates).filter((c) => selected.has(c.id)), st) : move(a, st))} onOpen={(a) => setOpen(a.id)} actions={{ details: (a) => setDetails(a.id), email: setMail, offer: setOffer, profile: (a) => navigate(`/careers/applicants/${a.id}`), rescreen, drop: dropIt, remove: isAdmin ? remove : null, stageOf }} />}
       {tab === 'compare' && <Compare jobId={id} />}
       {tab === 'summary' && (
         <div className="card">
@@ -140,14 +184,15 @@ if (r.contract_sent) setInfo(`${applicant.name} moved to ${stage.name}. The cont
       {details && <DetailsModal id={details} onClose={() => setDetails(null)} onOpenFull={(a) => { setDetails(null); setOpen(a.id) }} onEmail={(a) => { setDetails(null); setMail(a) }} setError={setError} />}
       {mail && <EmailModal applicant={mail} jobTitle={job.title} onClose={() => setMail(null)} onSent={(r) => setInfo(r.delivered ? `Email sent to ${r.to}.` : `Email to ${r.to} saved in the outbox (sending is not configured on this server).`)} setError={setError} />}
       {edit && <JobEditor job={job} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); load() }} />}
-      {drop && <DropReason applicant={drop.applicant} stage={drop.stage} onClose={() => setDrop(null)} onPick={(reason) => { const d = drop; setDrop(null); move(d.applicant, d.stage, { drop_reason: reason }) }} />}
+      {drop && <DropReason applicant={drop.applicants.length === 1 ? drop.applicants[0] : { name: `${drop.applicants.length} candidates` }} stage={drop.stage} onClose={() => setDrop(null)} onPick={(reason) => { const d = drop; setDrop(null); moveMany(d.applicants, d.stage, { drop_reason: reason }) }} />}
+      {assign && <AssignModal applicants={assign.applicants} stage={assign.stage} onClose={() => setAssign(null)} onPick={(extra) => { const d = assign; setAssign(null); moveMany(d.applicants, d.stage, extra) }} />}
     </>
   )
 }
 
 const Counter = ({ label, n, cls }) => <div className={`pos-counter ${cls}`}><div className="small">{label}</div><strong>{n}</strong></div>
 
-function Board({ stages, onMove, onOpen, actions }) {
+function Board({ stages, selected, onToggle, onMove, onOpen, actions }) {
   const [dragging, setDragging] = useState(null) // applicant being dragged
   const [over, setOver] = useState(null)
   return (
@@ -157,12 +202,18 @@ function Board({ stages, onMove, onOpen, actions }) {
           onDragOver={(e) => { e.preventDefault(); if (over !== s.id) setOver(s.id) }}
           onDragLeave={() => setOver(null)}
           onDrop={(e) => { e.preventDefault(); setOver(null); if (dragging && dragging.stage_id !== s.id) onMove(dragging, s); setDragging(null) }}>
-          <div className="kanban-head"><span>{s.name}</span><span className="badge gray">{s.candidates.length}</span></div>
+          <div className="kanban-head">
+            <span className="row" style={{ gap: 6, alignItems: 'center', minWidth: 0 }}>
+              {s.candidates.length > 0 && <input type="checkbox" className="kanban-pick" title={`Select everyone in ${s.name}`} aria-label={`Select everyone in ${s.name}`} checked={s.candidates.every((c) => selected.has(c.id))} onChange={(e) => onToggle(s.candidates.map((c) => c.id), e.target.checked)} />}
+              <span>{s.name}</span>
+            </span>
+            <span className="badge gray">{s.candidates.length}</span>
+          </div>
           <div className="kanban-cards">
             {s.candidates.map((c) => (
-              <div key={c.id} className="kanban-card" draggable onDragStart={() => setDragging(c)} onDragEnd={() => setDragging(null)} onClick={() => onOpen(c)}>
+              <div key={c.id} className={`kanban-card${selected.has(c.id) ? ' picked' : ''}`} draggable onDragStart={() => setDragging(c)} onDragEnd={() => setDragging(null)} onClick={() => onOpen(c)}>
                 <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
-                  <span className="row" style={{ gap: 6, minWidth: 0, alignItems: 'center' }}><strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</strong></span>
+                  <span className="row" style={{ gap: 6, minWidth: 0, alignItems: 'center' }}><input type="checkbox" className="kanban-pick" aria-label={`Select ${c.name}`} checked={selected.has(c.id)} onClick={(e) => e.stopPropagation()} onChange={() => onToggle([c.id])} /><strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</strong></span>
                   <CardMenu c={c} stages={stages} onMove={onMove} onOpen={() => onOpen(c)} actions={actions} />
                 </div>
                 {c.headline && <div className="small dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.headline}</div>}

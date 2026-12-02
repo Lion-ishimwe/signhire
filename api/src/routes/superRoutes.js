@@ -199,6 +199,15 @@ router.post('/companies/:id/ai', async (req, res) => {
   res.json({ ok: true });
 });
 
+// May this organisation make its own psychometric assessments (off: it uses the platform's)
+router.post('/companies/:id/psychometric-own', async (req, res) => {
+  const enabled = req.body?.enabled ? 1 : 0;
+  const [r] = await pool.query('UPDATE companies SET psych_own_tests = ? WHERE id = ?', [enabled, req.params.id]);
+  if (!r.affectedRows) return res.status(404).json({ error: 'Company not found' });
+  audit(req.user, 'company_updated', `Own psychometric assessments ${enabled ? 'allowed' : 'not allowed'} for company #${req.params.id}`);
+  res.json({ ok: true });
+});
+
 // Per-company psychometric assessment module switch
 router.post('/companies/:id/psychometric', async (req, res) => {
   const enabled = req.body?.enabled ? 1 : 0;

@@ -4,11 +4,12 @@ import { api, downloadFile } from '../../api.js'
 import Icon from '../../components/icons.jsx'
 import { ScoreBadge, AiReview, EmailModal } from './Screening.jsx'
 import { DropReason } from './Position.jsx'
+import AssignModal from './AssignModal.jsx'
 import { OffersCard, OfferModal, OfferBadge } from './Offers.jsx'
 import { DetailsEditor } from './ExportModal.jsx'
 
 // One candidate on one page: the application, where they stand in the pipeline,
-// and everything they have done since: exams, interviews, Talent Insights,
+// and everything they have done since: exams, interviews, Psychometric assessments,
 // the offer, other documents, the stage history and the emails sent.
 const when = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const whenTime = (d) => (d ? new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
@@ -45,6 +46,7 @@ export default function CandidateProfile() {
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [drop, setDrop] = useState(null)
+  const [assign, setAssign] = useState(null) // stage waiting for the exam or assessment to assign
   const [mail, setMail] = useState(false)
   const [offer, setOffer] = useState(false)
   const [offersKey, setOffersKey] = useState(0)
@@ -69,9 +71,13 @@ export default function CandidateProfile() {
 
   const moveTo = async (stage, extra = {}) => {
     if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop(stage); return }
+    if (stage.assigns && extra.assign === undefined) { setAssign(stage); return }
+    const { assign: _asked, ...body } = extra
     setError('')
     try {
-      const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...extra })
+      const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...body })
+      if (r.assigned) setInfo((m) => `${m || `${a.name} moved to ${stage.name}.`} ${r.assigned.already ? `They already had “${r.assigned.title}”.` : `“${r.assigned.title}” was assigned and they were told by email.`}`)
+      if (r.assign_warning) setError(`${a.name} moved to ${stage.name}, but nothing was assigned: ${r.assign_warning}`)
       if (r.account_created) setInfo(`Candidate account created; the login was sent to ${a.email}.`)
       else if (r.account_warning) setError(`Moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
       if (r.contract_sent) setInfo(`${a.name} moved to ${stage.name}. The contract was sent to them to sign.`)
@@ -121,14 +127,14 @@ export default function CandidateProfile() {
         <Tile label="AI match" value={a.ai_score != null ? `${a.ai_score}%` : '—'} tone={pctClass(a.ai_score)} sub={a.ai_score != null ? 'CV against the position' : 'Not evaluated'} />
         <Tile label="Exams" value={s.exam_pct != null ? `${s.exam_pct}%` : '—'} tone={pctClass(s.exam_pct)} sub={s.exams_total ? `${s.exams_passed} passed of ${s.exams_total}` : 'None assigned'} />
         <Tile label="Interviews" value={s.interview_pct != null ? `${s.interview_pct}%` : '—'} tone={pctClass(s.interview_pct)} sub={s.interviews_total ? `${s.interviews_done} scored of ${s.interviews_total}` : 'None assigned'} />
-        <Tile label="Talent Insights" value={s.insights_total ? `${s.insights_done}/${s.insights_total}` : '—'} sub={s.insights_total ? 'completed' : 'None assigned'} />
+        <Tile label="Psychometric assessments" value={s.insights_total ? `${s.insights_done}/${s.insights_total}` : '—'} sub={s.insights_total ? 'completed' : 'None assigned'} />
         <Tile label="Offer" value={latestOffer ? <OfferBadge status={latestOffer.status} short /> : '—'} sub={latestOffer?.salary || (latestOffer ? null : 'No offer yet')} />
       </div>
 
       <div className="cp-grid">
         <div className="cp-main">
           {!x.has_account && (
-            <div className="muted-note cp-note"><Icon name="lightbulb" size={15} /> This person has no candidate account yet, so no exam, interview or Talent Insights can be assigned. Move them to an Assessment or Interview stage, or create the account from the pipeline.</div>
+            <div className="muted-note cp-note"><Icon name="lightbulb" size={15} /> This person has no candidate account yet, so no exam, interview or psychometric assessment can be assigned. Move them to an Assessment or Interview stage, or create the account from the pipeline.</div>
           )}
           <Section title="Exams" count={x.exams.length} empty="No exam assigned yet.">
             <table className="table cp-table">
@@ -162,7 +168,7 @@ export default function CandidateProfile() {
               </tbody>
             </table>
           </Section>
-          <Section title="Talent Insights" count={x.insights.length} empty="No assessment assigned yet.">
+          <Section title="Psychometric assessments" count={x.insights.length} empty="No assessment assigned yet.">
             <table className="table cp-table">
               <thead><tr><th>Assessment</th><th>Status</th><th>Completed</th><th /></tr></thead>
               <tbody>
@@ -232,6 +238,7 @@ export default function CandidateProfile() {
         </div>
       </div>
 
+      {assign && <AssignModal applicants={[a]} stage={assign} onClose={() => setAssign(null)} onPick={(extra) => { const st = assign; setAssign(null); moveTo(st, extra) }} />}
       {drop && <DropReason applicant={a} stage={drop} onClose={() => setDrop(null)} onPick={(reason) => { const st = drop; setDrop(null); moveTo(st, { drop_reason: reason }) }} />}
       {mail && <EmailModal applicant={a} jobTitle={a.job_title} onClose={() => setMail(false)} onSent={(r) => { setInfo(r.delivered ? `Email sent to ${r.to}.` : `Email to ${r.to} saved in the outbox (sending is not configured on this server).`); load() }} setError={setError} />}
       {editing && <DetailsEditor applicantId={a.id} name={a.name} onClose={() => setEditing(false)} onSaved={load} />}

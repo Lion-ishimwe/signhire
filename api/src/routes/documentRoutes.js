@@ -8,8 +8,9 @@ import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { sendMail } from '../mailer.js';
-import { decodeFile, sniffDoc, uploadPath, deleteUpload } from '../uploads.js';
+import { decodeFile, uploadPath, deleteUpload } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
+import { asPdf, converter } from '../documents/convert.js';
 import {
   MAX_PDF_BYTES, MAX_SIGNERS, MAX_FIELDS, FIELD_TYPES, FILLS, moduleEnabled, canSend, newToken, signLink, clientIp,
   logEvent, inviteLevel, publicSigner, createDraft, copyLayout, safeName, sendDocument,
@@ -76,15 +77,21 @@ router.get('/', sender, async (req, res) => {
   res.json(rows);
 });
 
+// Which files can be uploaded here (Word and Excel only where the server can convert them)
+router.get('/upload-types', sender, (req, res) => res.json({ pdf: true, office: !!converter() }));
+
 router.post('/', sender, async (req, res) => {
-  const buffer = decodeFile(req.body?.file);
-  if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a PDF file' });
+  let buffer = decodeFile(req.body?.file);
+  if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a file' });
   if (buffer.length > MAX_PDF_BYTES) return res.status(400).json({ error: 'The file is larger than 5 MB' });
-  if (sniffDoc(buffer) !== 'pdf') return res.status(400).json({ error: 'Only PDF files can be sent for signature' });
+  let fileName = str(req.body?.file_name, 190) || 'document.pdf';
+  const given = fileName;
   let info;
-  try { info = await inspectPdf(buffer); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
-  const fileName = str(req.body?.file_name, 190) || 'document.pdf';
-  const title = str(req.body?.title, 190) || fileName.replace(/\.pdf$/i, '');
+  try {
+    ({ buffer, fileName } = await asPdf({ buffer, fileName, maxBytes: MAX_PDF_BYTES })); // Word and Excel become a PDF here
+    info = await inspectPdf(buffer);
+  } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const title = str(req.body?.title, 190) || given.replace(/\.(pdf|docx?|xlsx?)$/i, '');
   const template = req.body?.template === true;
   const id = await createDraft({ user: req.user, title, fileName, buffer, pageCount: info.pages, template });
   audit(req.user, template ? 'document_template_created' : 'document_created', template ? `Document template "${title}" created` : `Document "${title}" uploaded for signature`);
@@ -115,11 +122,13 @@ router.post('/templates/:id/use', sender, async (req, res) => {
   let buffer, fileName = tpl.file_name, pages = tpl.page_count;
   if (req.body?.file) {
     buffer = decodeFile(req.body.file);
-    if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a PDF file' });
+    if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a file' });
     if (buffer.length > MAX_PDF_BYTES) return res.status(400).json({ error: 'The file is larger than 5 MB' });
-    if (sniffDoc(buffer) !== 'pdf') return res.status(400).json({ error: 'Only PDF files can be sent for signature' });
-    try { pages = (await inspectPdf(buffer)).pages; } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
     fileName = str(req.body?.file_name, 190) || 'document.pdf';
+    try {
+      ({ buffer, fileName } = await asPdf({ buffer, fileName, maxBytes: MAX_PDF_BYTES }));
+      pages = (await inspectPdf(buffer)).pages;
+    } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   } else {
     buffer = await fsp.readFile(uploadPath(tpl.file_path));
   }

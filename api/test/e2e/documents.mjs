@@ -31,7 +31,7 @@ async function pdf(pages = 2) {
   return Buffer.from(await doc.save()).toString('base64');
 }
 const lastCode = async (email) => {
-  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is your Signhire code' ORDER BY id DESC LIMIT 1", [email]);
+  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
   return m ? m.subject.slice(0, 6) : null;
 };
 
@@ -107,7 +107,11 @@ d = (await j(`/documents/${id}`, {}, A)).d;
 ok('level 2 is now invited', d.current_level === 2 && d.signers.find((s) => s.level === 2).status === 'notified' && d.signers.find((s) => s.level === 1).status === 'signed');
 const [[inv3]] = await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [OUT, '%please sign%']);
 ok('and received the invitation email', inv3.n === 1);
-ok('a code is sent on request', (await j(`/sign/${t2.token}/code`, { method: 'POST' })).status === 200);
+const asked = await j(`/sign/${t2.token}/code`, { method: 'POST' });
+ok('a code is sent on request', asked.status === 200);
+const [[relay]] = await pool.query("SELECT to_email, subject, body FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
+ok('the code goes to the person who sent the document, never to the signer', asked.d.via === 'sender' && relay.to_email === 'admin@exam.local' && relay.to_email !== OUT && relay.body.includes(OUT) && /Give it to them yourself/.test(relay.body) && !/@/.test(asked.d.sent_to) && asked.d.minutes === 30
+  && (await pool.query("SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is the code for %'", [OUT]))[0][0].n === 0, { asked: asked.d, to: relay.to_email });
 ok('a second code right away is refused', (await j(`/sign/${t2.token}/code`, { method: 'POST' })).status === 429);
 const code = await lastCode(OUT);
 ok('the code arrives by email', /^\d{6}$/.test(code || ''), String(code));

@@ -5,7 +5,7 @@ import { OfferBadge } from './Offers.jsx'
 import { REC, pctClass } from './CandidateProfile.jsx'
 
 // The candidates of one position side by side: where each stands and how they
-// did in the CV screening, the exams, the interviews and Talent Insights.
+// did in the CV screening, the exams, the interviews and Psychometric assessments.
 // Click a column to sort; the best figure of each column is marked.
 const COLS = [
   { key: 'name', label: 'Candidate', get: (r) => r.name.toLowerCase(), asc: true },
@@ -13,7 +13,7 @@ const COLS = [
   { key: 'ai_score', label: 'AI match', get: (r) => r.ai_score, best: true },
   { key: 'exam_pct', label: 'Exams', get: (r) => r.exam_pct, best: true },
   { key: 'interview_pct', label: 'Interviews', get: (r) => r.interview_pct, best: true },
-  { key: 'insights', label: 'Talent Insights', get: (r) => (r.insights_total ? r.insights_done / r.insights_total : null) },
+  { key: 'insights', label: 'Psychometric assessments', get: (r) => (r.insights_total ? r.insights_done / r.insights_total : null) },
   { key: 'offer', label: 'Offer', get: (r) => ({ accepted: 4, sent: 3, draft: 2, declined: 1, withdrawn: 0 })[r.offer_status] ?? null },
 ]
 

@@ -9,6 +9,7 @@ import { ClientsTab, GuestsTab } from './Clients.jsx'
 import ClientTemplates from './ClientTemplates.jsx'
 import useHiringMode from '../../lib/useHiringMode.js'
 import { DropReason } from './Position.jsx'
+import AssignModal from './AssignModal.jsx'
 import { OffersCard, OfferModal } from './Offers.jsx'
 import ExportModal from './ExportModal.jsx'
 
@@ -332,6 +333,7 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
   const [note, setNote] = useState('')
   const [stages, setStages] = useState(stagesProp || null)
   const [drop, setDrop] = useState(null)
+  const [assign, setAssign] = useState(null) // stage waiting for the exam or assessment to assign
   const [mail, setMail] = useState(false)
   const [consider, setConsider] = useState(false)
   const [share, setShare] = useState(false) // talent pool: share files with a client's guests
@@ -344,8 +346,12 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
   const setTalentStatus = async (talent_status) => { try { await api.put(`/careers/applicants/${id}`, { talent_status }); reload(); onChanged() } catch (e) { setError(e.message) } }
   const moveTo = async (stage, extra = {}) => {
     if (stage.kind === 'rejected' && !extra.drop_reason) { setDrop(stage); return }
+    if (stage.assigns && extra.assign === undefined) { setAssign(stage); return }
+    const { assign: _asked, ...body } = extra
     try {
-      const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...extra })
+      const r = await api.put(`/careers/applicants/${id}/stage`, { stage_id: stage.id, ...body })
+      if (r.assigned) setInfo((m) => `${m || `${a.name} moved to ${stage.name}.`} ${r.assigned.already ? `They already had “${r.assigned.title}”.` : `“${r.assigned.title}” was assigned and they were told by email.`}`)
+      if (r.assign_warning) setError(`${a.name} moved to ${stage.name}, but nothing was assigned: ${r.assign_warning}`)
       if (r.account_created) setInfo(`Candidate account created; the login was sent to ${a.email}.`)
       else if (r.account_warning) setError(`Moved to ${stage.name}, but no candidate account: ${r.account_warning}`)
       if (r.contract_sent) setInfo(`${a.name} moved to ${stage.name}. The contract was sent to them to sign.`)
@@ -440,6 +446,7 @@ export function ApplicantModal({ id, stages: stagesProp, onClose, onCandidate, o
           <details><summary className="small dim" style={{ cursor: 'pointer' }}>CV text (extracted for search)</summary><div className="small" style={{ whiteSpace: 'pre-wrap', maxHeight: 300, overflow: 'auto', marginTop: 6, padding: 8, background: 'var(--bg)', borderRadius: 6 }}>{a.cv_text}</div></details>
         ) : <div className="small dim">The CV text could not be read; download the file to view it.</div>}
       </div>
+      {assign && <AssignModal applicants={[a]} stage={assign} onClose={() => setAssign(null)} onPick={(extra) => { const st = assign; setAssign(null); moveTo(st, extra) }} />}
       {drop && <DropReason applicant={a} stage={drop} onClose={() => setDrop(null)} onPick={(reason) => { const st = drop; setDrop(null); moveTo(st, { drop_reason: reason }) }} />}
       {share && <ShareTalentModal applicant={a} onClose={() => { setShare(false); onChanged() }} setError={setError} />}
       {consider && <ConsiderModal applicant={a} onClose={() => setConsider(false)} onDone={(r) => { setInfo(`${a.name} is now among the applicants of ${r.job_title}.`); reload(); onChanged() }} setError={setError} />}

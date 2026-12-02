@@ -15,7 +15,7 @@ function countdown(ms) {
 }
 
 // Candidate landing page: what is next, what is done, results as far as
-// each exam's release rule allows, Talent Insights, profile and shortcuts.
+// each exam's release rule allows, Psychometric assessments, profile and shortcuts.
 export default function CandidateDashboard() {
   const { t } = useI18n()
   const navigate = useNavigate()

@@ -80,7 +80,7 @@ export function renderPsychPdf(doc, r) {
 
   const pageHeader = () => {
     doc.font('Helvetica-Bold').fontSize(11).fillColor(C.ink).text(brand, ML, 34, { lineBreak: false });
-    doc.font('Helvetica').fontSize(7).fillColor(C.dim).text('TALENT INSIGHTS REPORT', ML, 48, { lineBreak: false });
+    doc.font('Helvetica').fontSize(7).fillColor(C.dim).text('PSYCHOMETRIC ASSESSMENT REPORT', ML, 48, { lineBreak: false });
     doc.font('Helvetica').fontSize(8).fillColor(C.dim).text(who, ML, 40, { width: CW, align: 'right' });
     doc.moveTo(ML, 62).lineTo(ML + CW, 62).strokeColor(C.line).lineWidth(1).stroke();
     doc.y = 76; doc.x = ML;
@@ -107,7 +107,7 @@ export function renderPsychPdf(doc, r) {
   if (logo) { try { doc.image(logo, ML, y, { fit: [70, 70] }); } catch { /* unsupported */ } }
   const tx = ML + (logo ? 86 : 0);
   doc.font('Helvetica-Bold').fontSize(22).fillColor(C.ink).text(r.test.title, tx, y + 4, { width: CW - (logo ? 86 : 0) });
-  doc.font('Helvetica').fontSize(10).fillColor(C.dim).text('Talent Insights report', tx, doc.y + 2);
+  doc.font('Helvetica').fontSize(10).fillColor(C.dim).text('Psychometric assessment report', tx, doc.y + 2);
   y = Math.max(doc.y, y + 78) + 16;
   doc.roundedRect(ML, y, CW, 64, 6).fill(C.tile);
   const cell = (x, label, value) => {

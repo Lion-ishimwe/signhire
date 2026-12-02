@@ -47,7 +47,7 @@ export default function Documents() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return setError(t('doc_only_pdf'))
+    if (!/\.(pdf|docx?|xlsx?)$/i.test(file.name) && file.type !== 'application/pdf') return setError(t('doc_only_pdf'))
     if (file.size > MAX) return setError(t('doc_too_big'))
     setBusy(true)
     try {
@@ -96,7 +96,7 @@ export default function Documents() {
 
   return (
     <>
-      <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={onFile} />
+      <input ref={input} type="file" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx" hidden onChange={onFile} />
       <div className="page-head">
         <div>
           <h1>{t('documents')}</h1>

@@ -159,7 +159,7 @@ export default {
     perm_manage_documents: "Envoyer des documents à signer",
     doc_intro: "Envoyez un PDF à signer, dans l’ordre de votre choix. Les signataires n’ont pas besoin de compte.",
     doc_new: "Nouveau document",
-    doc_only_pdf: "Seuls les fichiers PDF peuvent être envoyés à signer.",
+    doc_only_pdf: "Seuls les fichiers PDF, Word et Excel peuvent être envoyés à signer.",
     doc_too_big: "Le fichier dépasse 5 Mo.",
     doc_all: "Tous",
     doc_st_draft: "Brouillon",
@@ -241,9 +241,10 @@ export default {
     sig_hint: "Elle est apposée sur chaque champ qui la demande.",
     sign_bad_link: "Ce lien ne fonctionne pas",
     sign_from: "Envoyé par {name}, {org}",
-    sign_code_intro: "Pour ouvrir le document, confirmez que cette adresse e-mail est la vôtre. Nous vous enverrons un code à 6 chiffres.",
-    sign_send_code: "Recevoir un code par e-mail",
+    sign_code_intro: "Pour protéger ce document, un code à 6 chiffres est demandé avant son ouverture. Le code est envoyé à la personne qui vous a envoyé le document, et elle vous le communique.",
+    sign_send_code: "Demander le code",
     sign_code_sent: "Nous avons envoyé un code à {email}. Il est valable {n} minutes.",
+    sign_code_sent_sender: "Un code a été envoyé à {name}, qui vous a envoyé ce document. Demandez-le-lui et saisissez-le ici. Il est valable {n} minutes.",
     sign_code: "Code",
     sign_open: "Ouvrir le document",
     sign_resend: "Envoyer un nouveau code",
@@ -333,7 +334,7 @@ export default {
     land_feat_exams_text: "Créez vos examens à partir de votre banque de questions : choix multiples, rédaction, code et études de cas. La caméra et l’écran sont surveillés pendant l’épreuve, et les questions objectives sont corrigées automatiquement.",
     land_feat_interviews: "Entretiens enregistrés et en direct",
     land_feat_interviews_text: "Les candidats enregistrent leurs réponses quand ils le souhaitent, ou réservent un créneau et rencontrent votre jury dans la salle vidéo intégrée. Chaque évaluateur note selon les mêmes compétences.",
-    land_feat_talent: "Talent Insights",
+    land_feat_talent: "Évaluations psychométriques",
     land_feat_talent_text: "Des évaluations psychométriques qui montrent comment une personne travaille et ce qui la motive, avec un rapport clair par candidat et une comparaison à un groupe de référence.",
     land_feat_careers: "Pages carrières et pipeline de recrutement",
     land_feat_careers_text: "Publiez vos postes sur votre propre page carrières, recevez les candidatures et faites avancer chaque candidat dans vos étapes, de la présélection à l’offre.",
@@ -882,9 +883,9 @@ export default {
 
     // --- end message ---
     end_message_tab: 'Messages de fin',
-    end_message_exam: 'Après un examen', end_message_talent: 'Après une évaluation Talent Insights',
+    end_message_exam: 'Après un examen', end_message_talent: 'Après une évaluation psychométrique',
     end_message_hint: "Affiché aux candidats dans une fenêtre dès qu'ils soumettent un examen. Laissez vide pour ne rien afficher.",
-    end_message_talent_hint: "Affiché aux participants dès qu'ils soumettent une évaluation Talent Insights. Laissez vide pour afficher le remerciement standard.",
+    end_message_talent_hint: "Affiché aux participants dès qu'ils soumettent une évaluation psychométrique. Laissez vide pour afficher le remerciement standard.",
     end_message_empty: "Aucun message n'est défini. Les candidats arrivent directement sur leur page de résultat après la soumission.",
     go_home: "Aller à la page d'accueil",
     filter_not_checked_in: 'Non enregistré(e)',
@@ -905,8 +906,8 @@ export default {
     need_help: "Besoin d'aide ?",
     contact_org_at: 'Pour toute question sur vos évaluations, contactez votre organisation à ',
     contact_org: 'Pour toute question sur vos évaluations, contactez votre organisation.',
-    latest_talent: 'Talent Insights',
-    no_talent_yet: "Aucune évaluation Talent Insights ne vous a encore été envoyée.",
+    latest_talent: 'Évaluations psychométriques',
+    no_talent_yet: "Aucune évaluation psychométrique ne vous a encore été envoyée.",
     talent_completed_note: 'Vos évaluations sont terminées. Les rapports sont partagés par votre évaluateur.',
 
     // --- admin: organization ---
@@ -921,7 +922,7 @@ export default {
     nothing_deleted: "Rien n'a été supprimé par les évaluateurs.",
 
     // --- psychometric assessments ---
-    psychometric: 'Talent Insights', assessments: 'Talent Insights', my_assessments: 'Mes Talent Insights',
+    psychometric: 'Évaluations psychométriques', assessments: 'Évaluations psychométriques', my_assessments: 'Mes évaluations psychométriques',
     psych_hint: 'Questionnaires de personnalité et de style de travail. Notés dès la soumission du participant, avec un rapport rédigé.',
     new_assessment: 'Nouvelle évaluation', assessment_title: 'Titre',
     assessment_intro: 'Introduction affichée au candidat',

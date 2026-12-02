@@ -113,7 +113,7 @@ async function session(documentId, email, bearer = null) {
   const [[s]] = await pool.query('SELECT token FROM sign_signers WHERE document_id = ? AND email = ?', [documentId, email]);
   if (bearer) return { token: s.token, session: (await j(`/sign/${s.token}/session`, { method: 'POST' }, bearer)).d.session };
   await j(`/sign/${s.token}/code`, { method: 'POST' });
-  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is your Signhire code' ORDER BY id DESC LIMIT 1", [email]);
+  const [[m]] = await pool.query("SELECT subject FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
   return { token: s.token, session: (await j(`/sign/${s.token}/verify`, { method: 'POST', body: { code: m.subject.slice(0, 6) } })).d.session };
 }
 const g = await session(docId, grace.email);
@@ -216,7 +216,7 @@ ok('entering the Offer stage sends the offer letter by itself', atOffer.status =
 const autoDoc = (await j(`/documents/${atOffer.d.offer_document_id}`, {}, A)).d;
 ok('the candidate signs first, then the company signer of the position', autoDoc.status === 'sent' && autoDoc.signers[0].email === amy.email && autoDoc.signers[0].level === 1 && autoDoc.signers[1].email === 'admin@exam.local' && autoDoc.signers[1].level === 2, autoDoc.signers);
 ok('company name, position and proposed salary are written in', val(autoDoc, 'company_name') === 'Acme Assessments Ltd' && val(autoDoc, 'position') === autoJob.title && val(autoDoc, 'salary') === 'RWF 2,000,000 per month', autoDoc.fields);
-const [amyMail] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject NOT LIKE '% is your Signhire code' ORDER BY id", [amy.email]);
+const [amyMail] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject NOT LIKE '% is the code for %' ORDER BY id", [amy.email]);
 ok('the candidate is emailed the offer to sign, and no second email about the stage', amyMail.length === 1 && /please sign/.test(amyMail[0].subject), amyMail);
 ok('the offer shows on the candidate as sent', (await j(`/careers/applicants/${amy.id}/offers`, {}, A)).d[0]?.status === 'sent');
 

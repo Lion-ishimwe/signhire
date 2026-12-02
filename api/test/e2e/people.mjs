@@ -172,7 +172,7 @@ await j(`/documents/${docId}`, { method: 'PUT', body: { signers: [{ name: 'Hana 
 await j(`/documents/${docId}/send`, { method: 'POST' }, A);
 const [[sg]] = await pool.query('SELECT token FROM sign_signers WHERE document_id = ?', [docId]);
 await j(`/sign/${sg.token}/code`, { method: 'POST' });
-const [[cm]] = await pool.query("SELECT subject FROM mail_outbox WHERE to_email = ? AND subject LIKE '% is your Signhire code' ORDER BY id DESC LIMIT 1", [hMail]);
+const [[cm]] = await pool.query("SELECT subject FROM mail_outbox WHERE subject LIKE '% is the code for %' ORDER BY id DESC LIMIT 1");
 const sess = (await j(`/sign/${sg.token}/verify`, { method: 'POST', body: { code: cm.subject.slice(0, 6) } })).d.session;
 await j(`/sign/${sg.token}/sign`, { method: 'POST', body: { consent: true, signature: png() } }, null, sess);
 await pool.query("INSERT INTO offers (company_id, applicant_id, job_id, document_id, kind, salary, start_date) VALUES (?, ?, ?, ?, 'contract', 'RWF 650,000 per month', '2027-02-01')", [co.id, ins.insertId, job.id, docId]);

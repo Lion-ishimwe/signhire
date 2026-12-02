@@ -7,7 +7,7 @@ import { sendMail } from '../mailer.js';
 
 export const DEFAULT_STAGES = [
   { name: 'New', kind: 'open' }, { name: 'Screening', kind: 'open' }, { name: 'Shortlisted', kind: 'open' },
-  { name: 'Assessment', kind: 'open', creates_account: 1 }, { name: 'Interview', kind: 'open', creates_account: 1 }, { name: 'Client submission', kind: 'open' },
+  { name: 'Assessment', kind: 'open', creates_account: 1, assigns: 'exam' }, { name: 'Psychometrics', kind: 'open', creates_account: 1, assigns: 'psychometric' }, { name: 'Interview', kind: 'open', creates_account: 1 }, { name: 'Client submission', kind: 'open' },
   { name: 'Offered', kind: 'open' }, { name: 'Hired', kind: 'hired' }, { name: 'Rejected', kind: 'rejected' },
 ];
 export const KINDS = ['open', 'hired', 'rejected'];
@@ -16,8 +16,26 @@ export const KEY_FLAGS = ['key_guests', 'key_interview', 'key_offer'];
 
 export async function listStages(companyId) {
   // creates_account NULL (never set by an admin) falls back to the default: on for Assessment and Interview
-  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Interview')) AS UNSIGNED) AS creates_account, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
+  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
   return rows;
+}
+
+// Organisations that had a pipeline before the Psychometrics stage existed get it once, right after
+// Assessment, and their Assessment stage starts asking for an exam. An admin may remove or rename
+// it afterwards: this never runs twice for an organisation.
+async function addPsychStage(companyId, stages) {
+  const [[c]] = await pool.query('SELECT psych_stage_seeded FROM companies WHERE id = ?', [companyId]);
+  if (!c || c.psych_stage_seeded) return false;
+  const [done] = await pool.query('UPDATE companies SET psych_stage_seeded = 1 WHERE id = ? AND psych_stage_seeded = 0', [companyId]);
+  if (!done.affectedRows) return false; // another request got there first
+  const exam = stages.find((s) => s.kind === 'open' && /^assessments?$/i.test(s.name));
+  if (exam && !exam.assigns) await pool.query("UPDATE pipeline_stages SET assigns = 'exam' WHERE id = ?", [exam.id]);
+  if (stages.some((s) => s.assigns === 'psychometric' || /psychometric/i.test(s.name)) || stages.length >= 15) return true;
+  const after = exam || stages.filter((s) => s.kind === 'open' && s.creates_account)[0] || stages.filter((s) => s.kind === 'open').slice(-1)[0];
+  if (!after) return true;
+  await pool.query('UPDATE pipeline_stages SET position = position + 1 WHERE company_id = ? AND position > ?', [companyId, after.position]);
+  await pool.query("INSERT INTO pipeline_stages (company_id, name, kind, position, creates_account, assigns) VALUES (?, 'Psychometrics', 'open', ?, 1, 'psychometric')", [companyId, after.position + 1]);
+  return true;
 }
 
 // Seed the defaults once; give a stage to applicants that still have none
@@ -25,9 +43,10 @@ export async function listStages(companyId) {
 export async function ensureStages(companyId) {
   let stages = await listStages(companyId);
   if (!stages.length) {
-    for (const [i, s] of DEFAULT_STAGES.entries()) await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, creates_account) VALUES (?, ?, ?, ?, ?)', [companyId, s.name, s.kind, i, s.creates_account ? 1 : 0]);
+    for (const [i, s] of DEFAULT_STAGES.entries()) await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, creates_account, assigns) VALUES (?, ?, ?, ?, ?, ?)', [companyId, s.name, s.kind, i, s.creates_account ? 1 : 0, s.assigns || null]);
+    await pool.query('UPDATE companies SET psych_stage_seeded = 1 WHERE id = ?', [companyId]);
     stages = await listStages(companyId);
-  }
+  } else if (await addPsychStage(companyId, stages)) stages = await listStages(companyId);
   const first = stages.find((s) => s.kind === 'open') || stages[0];
   const hired = stages.find((s) => s.kind === 'hired');
   const rejected = stages.find((s) => s.kind === 'rejected');

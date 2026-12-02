@@ -181,11 +181,11 @@ export default function SignPage() {
           ) : !codeSent ? (
             <>
               <p className="small dim">{t('sign_code_intro')}</p>
-              <button className="btn sign-wide" disabled={busy === 'code'} onClick={sendCode}><Icon name="mail" size={15} /> {busy === 'code' ? '…' : t('sign_send_code')}</button>
+              <button className="btn sign-wide" disabled={busy === 'code'} onClick={sendCode}><Icon name="lock" size={15} /> {busy === 'code' ? '…' : t('sign_send_code')}</button>
             </>
           ) : (
             <form onSubmit={verify}>
-              <p className="small dim">{t('sign_code_sent').replace('{email}', codeSent.sent_to).replace('{n}', codeSent.minutes)}</p>
+              <p className="small dim">{t(codeSent.via === 'sender' ? 'sign_code_sent_sender' : 'sign_code_sent').replace('{email}', codeSent.sent_to).replace('{name}', codeSent.sent_to).replace('{n}', codeSent.minutes)}</p>
               <input className="sign-code mono" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000"
                 inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label={t('sign_code')} />
               <button className="btn sign-wide" disabled={busy === 'verify' || code.length !== 6}>{busy === 'verify' ? '…' : t('sign_open')}</button>

@@ -33,10 +33,17 @@ async function moduleEnabled(companyId) {
   return !!c?.psychometric_enabled;
 }
 
+// Assessments are made by the platform owner. An organisation makes its own only where the owner allowed it.
+async function mayCreate(companyId) {
+  if (!companyId) return false;
+  const [[c]] = await pool.query('SELECT psych_own_tests FROM companies WHERE id = ?', [companyId]);
+  return !!c?.psych_own_tests;
+}
+
 router.use(async (req, res, next) => {
   if (req.path === '/status' || req.user.role === 'superadmin') return next();
   if (!(await moduleEnabled(req.user.company_id))) {
-    return res.status(403).json({ error: 'Talent Insights is not enabled for your organization' });
+    return res.status(403).json({ error: 'Psychometric assessments are not enabled for your organization' });
   }
   next();
 });
@@ -50,7 +57,7 @@ router.get('/status', async (req, res) => {
     );
     pending = r.n;
   }
-  res.json({ enabled, pending });
+  res.json({ enabled, pending, can_create: req.user.role === 'superadmin' || (req.user.role === 'admin' && await mayCreate(req.user.company_id)) });
 });
 
 const staff = requireRole('admin', 'assessor', 'superadmin');
@@ -121,6 +128,7 @@ router.get('/tests', staff, async (req, res) => {
 });
 
 router.post('/tests', adminOnly, async (req, res) => {
+  if (!isSuper(req) && !(await mayCreate(req.user.company_id))) return res.status(403).json({ error: 'Assessments are provided by the platform. Choose one from the list.' });
   const { title = '', intro = '', scale_points = 5, scale_labels = null } = req.body || {};
   if (!title.trim()) return res.status(400).json({ error: 'Title is required' });
   const points = Math.min(10, Math.max(2, Number(scale_points) || 5));
@@ -475,7 +483,7 @@ router.post('/invites/:inviteId/remind', staff, async (req, res) => {
   await sendMail({
     companyId: req.user.company_id, to: v.email,
     subject: `Reminder: ${v.title}`,
-    body: `Hello ${v.name || ''},\n\nThis is a reminder to complete the assessment "${v.title}".\n\n${progress}\n\nSign in and open "Talent Insights" to continue: ${APP_URL}/login`,
+    body: `Hello ${v.name || ''},\n\nThis is a reminder to complete the assessment "${v.title}".\n\n${progress}\n\nSign in and open "Psychometric assessments" to continue: ${APP_URL}/login`,
   });
   await pool.query('UPDATE psychometric_invites SET reminded_at = NOW() WHERE id = ?', [v.id]);
   audit(req.user, 'psych_reminder', `Reminder sent to ${v.email} for "${v.title}"`);

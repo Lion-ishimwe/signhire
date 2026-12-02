@@ -7,6 +7,7 @@ import { audit } from '../audit.js';
 import { requireAuth } from '../auth.js';
 import { staff, adminOnly, str } from '../careers/access.js';
 import { autoOffer, autoContract } from '../careers/offers.js';
+import { assignOptions, assignToApplicant, ASSIGNS } from '../careers/assign.js';
 import { ensureStages, listStages, moveApplicant, notifyStageChange, KINDS, KEY_FLAGS, DEFAULT_DROP_REASONS, OTHER_REASON, listDropReasons } from '../careers/pipeline.js';
 
 const router = Router();
@@ -42,6 +43,12 @@ router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
   }
   audit(req.user, 'pipeline_updated', `Pipeline stages: ${clean.map((s) => s.name).join(' → ')}`);
   res.json(await listStages(req.user.company_id));
+});
+
+// What can be assigned when a candidate enters a stage that asks for an exam or a psychometric assessment
+router.get('/assign-options', requireAuth, staff, async (req, res) => {
+  if (!ASSIGNS.includes(req.query.kind)) return res.status(400).json({ error: 'Unknown kind' });
+  res.json(await assignOptions(req.user.company_id, req.query.kind));
 });
 
 // The board of one position: stages with their candidates, plus counters
@@ -97,8 +104,17 @@ router.put('/applicants/:id/stage', requireAuth, staff, async (req, res) => {
   if (contract?.sent) audit(req.user, 'contract_sent', `Contract sent to ${a.name} (${a.email}) on entering "${r.stage.name}"`);
   // (the offer email already tells them, so no second email about the stage)
   const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage).catch((e) => { console.error('stage email not sent:', e.message); return false; });
+  // the exam or psychometric assessment picked in the window of the board
+  let assigned = null, assignWarning = null;
+  const pick = r.stage.assigns === 'exam' ? req.body?.exam_id : r.stage.assigns === 'psychometric' ? req.body?.test_id : null;
+  if (pick) {
+    try {
+      assigned = await assignToApplicant({ applicantId: a.id, companyId: req.user.company_id, user: req.user, kind: r.stage.assigns, itemId: Number(pick), normGroupId: req.body?.norm_group_id });
+      if (!assigned.already) audit(req.user, r.stage.assigns === 'exam' ? 'exam_assigned' : 'psych_invited', `${assigned.title} assigned to ${a.name} (${a.email}) on entering "${r.stage.name}"`);
+    } catch (e) { assignWarning = e.status === 400 ? e.message : 'It could not be assigned. Assign it from the exam or the assessment.'; if (e.status !== 400) console.error('assign on move failed:', e.message); }
+  }
   audit(req.user, 'applicant_stage', `${a.name} (${a.email}) → ${r.stage.name}${a.job_title ? ` for ${a.job_title}` : ''}${r.stage.kind === 'rejected' && req.body?.drop_reason ? ` (${String(req.body.drop_reason).slice(0, 80)})` : ''}`);
-  res.json({ ok: true, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null, candidate_notified: !!notified, offer_sent: !!offer?.sent, offer_document_id: offer?.document_id || null, offer_warning: offer?.warning || null,
+  res.json({ ok: true, assigned: assigned ? { kind: assigned.kind, title: assigned.title, already: !!assigned.already } : null, assign_warning: assignWarning, stage_id: r.stage.id, stage_name: r.stage.name, stage_kind: r.stage.kind, status: r.status, account_created: !!r.account?.created, account_restored: !!r.account?.restored, account_linked: !!r.account?.linked, account_warning: r.account_warning || null, candidate_notified: !!notified, offer_sent: !!offer?.sent, offer_document_id: offer?.document_id || null, offer_warning: offer?.warning || null,
     contract_sent: !!contract?.sent, contract_document_id: contract?.document_id || null, contract_warning: contract?.warning || null });
 });
 

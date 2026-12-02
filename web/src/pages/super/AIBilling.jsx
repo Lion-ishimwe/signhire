@@ -9,7 +9,7 @@ import Icon from '../../components/icons.jsx'
 // The gate to go through before adding credits: what is configured, does
 // the key work, what has been spent, what is the budget, what do calls cost.
 const usd = (n) => (n == null ? '…' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`)
-const FEATURE_LABEL = { ask: 'Ask AI', marking: 'Marking suggestions', exam_draft: 'AI exam drafting', talent_draft: 'Talent Insights drafting', talent_report: 'Talent Insights reports', test: 'Connection tests' }
+const FEATURE_LABEL = { ask: 'Ask AI', marking: 'Marking suggestions', exam_draft: 'AI exam drafting', talent_draft: 'Psychometric assessment drafting', talent_report: 'Psychometric assessment reports', test: 'Connection tests' }
 
 export default function AIBilling({ flash, setError }) {
   const [d, setD] = useState(null)

@@ -9,8 +9,9 @@ import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { staff } from '../careers/access.js';
-import { decodeFile, sniffDoc } from '../uploads.js';
+import { decodeFile } from '../uploads.js';
 import { inspectPdf } from '../documents/pdf.js';
+import { asPdf } from '../documents/convert.js';
 import { MAX_PDF_BYTES, canSend, createDraft } from '../documents/core.js';
 
 const router = Router();
@@ -49,14 +50,17 @@ router.post('/clients/:id/templates', requireAuth, staff, sender, async (req, re
   const c = await loadClient(req, res);
   if (!c) return;
   if (!TEMPLATE_KINDS.includes(req.body?.kind)) return res.status(400).json({ error: 'Say whether this is an offer letter or a contract' });
-  const buffer = decodeFile(req.body?.file);
-  if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a PDF file' });
+  let buffer = decodeFile(req.body?.file);
+  if (!buffer || !buffer.length) return res.status(400).json({ error: 'Choose a file' });
   if (buffer.length > MAX_PDF_BYTES) return res.status(400).json({ error: 'The file is larger than 5 MB' });
-  if (sniffDoc(buffer) !== 'pdf') return res.status(400).json({ error: 'Only PDF files can be used as a template' });
+  let fileName = str(req.body?.file_name, 190) || 'document.pdf';
+  const given = fileName;
   let info;
-  try { info = await inspectPdf(buffer); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
-  const fileName = str(req.body?.file_name, 190) || 'document.pdf';
-  const title = str(req.body?.title, 190) || fileName.replace(/\.pdf$/i, '');
+  try {
+    ({ buffer, fileName } = await asPdf({ buffer, fileName, maxBytes: MAX_PDF_BYTES, what: 'used as a template' }));
+    info = await inspectPdf(buffer);
+  } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const title = str(req.body?.title, 190) || given.replace(/\.(pdf|docx?|xlsx?)$/i, '');
   const id = await createDraft({ user: req.user, title, fileName, buffer, pageCount: info.pages, template: true });
   await pool.query('UPDATE sign_documents SET client_id = ?, template_kind = ? WHERE id = ?', [c.id, req.body.kind, id]);
   audit(req.user, 'client_template_added', `${req.body.kind === 'offer' ? 'Offer letter' : 'Contract'} template "${title}" added for ${c.name}`);

@@ -18,7 +18,8 @@ import { notifyUser } from '../notify.js';
 
 const router = Router();
 const SECRET = process.env.JWT_SECRET;
-const CODE_MINUTES = 10, CODE_TRIES = 5, RESEND_SECONDS = 60, SESSION = '2h';
+// RELAY_MINUTES: a code that the sender passes on by hand needs more time than one read from an inbox
+const CODE_MINUTES = 10, RELAY_MINUTES = 30, CODE_TRIES = 5, RESEND_SECONDS = 60, SESSION = '2h';
 const MAX_IMAGE = 400_000; // characters of a signature image (data URL)
 
 const limiter = rateLimit({
@@ -95,16 +96,32 @@ router.post('/:token/code', limiter, async (req, res) => {
   if (s.code_sent_at && Date.now() - new Date(s.code_sent_at).getTime() < RESEND_SECONDS * 1000) {
     return res.status(429).json({ error: 'A code was just sent. Please wait a minute before asking for another one.' });
   }
+  // The code is not sent to the signer. It goes to the person who sent the document, who gives it to
+  // the signer themselves (by phone, in person): holding the link alone is not enough to sign.
+  // Only when there is no sender to ask (their account is gone, or they are this very signer) does the
+  // code go to the signer's own email.
+  const [[sender]] = doc.created_by ? await pool.query('SELECT id, name, email FROM users WHERE id = ? AND deleted_at IS NULL AND is_active = 1', [doc.created_by]) : [[]];
+  const relay = !!sender?.email && sender.email.toLowerCase() !== String(s.email).toLowerCase();
+  const minutes = relay ? RELAY_MINUTES : CODE_MINUTES;
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   await pool.query('UPDATE sign_signers SET code_hash = ?, code_expires_at = DATE_ADD(NOW(), INTERVAL ? MINUTE), code_sent_at = NOW(), code_attempts = 0 WHERE id = ?',
-    [hashCode(s.id, code), CODE_MINUTES, s.id]);
+    [hashCode(s.id, code), minutes, s.id]);
+  if (relay) {
+    await sendMail({
+      companyId: doc.company_id, to: sender.email,
+      subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
+      body: `Hello ${sender.name || ''},\n\n${s.name} (${s.email}) has opened "${doc.title}" and needs this code before they can read and sign it:\n\n${code}\n\nGive it to them yourself, by phone or in person, once you are sure it is really them. It is valid for ${minutes} minutes.\n\nIf you were not expecting ${s.name} to sign now, do not share the code.\n`,
+    });
+    logEvent(doc.id, 'code_sent', { signerId: s.id, detail: `A one-time code for ${s.name} was sent to the sender, ${sender.name || maskEmail(sender.email)}`, ip: clientIp(req) });
+    return res.json({ ok: true, via: 'sender', sent_to: sender.name || doc.created_by_name || 'the sender', minutes });
+  }
   await sendMail({
     companyId: doc.company_id, to: s.email,
-    subject: `${code} is your Signhire code`,
-    body: `Hello ${s.name},\n\nYour code to open "${doc.title}" is:\n\n${code}\n\nIt is valid for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this email.\n`,
+    subject: `${code} is the code for ${s.name} to sign "${doc.title}"`,
+    body: `Hello ${s.name},\n\nYour code to open "${doc.title}" is:\n\n${code}\n\nIt is valid for ${minutes} minutes. If you did not ask for it, you can ignore this email.\n`,
   });
   logEvent(doc.id, 'code_sent', { signerId: s.id, detail: `A one-time code was sent to ${maskEmail(s.email)}`, ip: clientIp(req) });
-  res.json({ ok: true, sent_to: maskEmail(s.email), minutes: CODE_MINUTES });
+  res.json({ ok: true, via: 'email', sent_to: maskEmail(s.email), minutes });
 });
 
 router.post('/:token/verify', limiter, async (req, res) => {
@@ -119,7 +136,7 @@ router.post('/:token/verify', limiter, async (req, res) => {
     return res.status(400).json({ error: 'That code is not correct' });
   }
   await pool.query("UPDATE sign_signers SET code_hash = NULL, code_expires_at = NULL, code_attempts = 0, verified_by = COALESCE(verified_by, 'email_code') WHERE id = ?", [s.id]);
-  logEvent(doc.id, 'verified', { signerId: s.id, detail: `${s.name} confirmed their email address with a code`, ip: clientIp(req) });
+  logEvent(doc.id, 'verified', { signerId: s.id, detail: `${s.name} entered the one-time code`, ip: clientIp(req) });
   res.json({ session: sessionFor(s) });
 });
 

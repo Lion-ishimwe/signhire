@@ -259,17 +259,17 @@ ok('the closed position still exists for the applicants list', (await j('/career
 
 // ---- pipeline: default stages, a position's board, moves with history and drop reasons
 const stages = (await j('/careers/stages', {}, A)).d;
-ok('default stages seeded in order with one hired and one rejected', stages.length === 9 && stages[0].name === 'New' && stages.filter((s) => s.kind === 'hired').length === 1 && stages.filter((s) => s.kind === 'rejected').length === 1, stages.map((s) => s.name).join(' → '));
+ok('default stages seeded in order with one hired and one rejected', stages.length === 10 && stages[0].name === 'New' && stages.filter((s) => s.kind === 'hired').length === 1 && stages.filter((s) => s.kind === 'rejected').length === 1, stages.map((s) => s.name).join(' → '));
 const pjob = (await j('/careers/jobs', { method: 'POST', body: { title: `Pipeline role ${stamp}`, status: 'published', description: 'HR Officer for a logistics company in Kigali. Requirements: a degree in human resources or business administration, at least 4 years in recruitment and payroll administration, knowledge of Rwandan labour law, fluent English and Kinyarwanda. Sage HR experience is an advantage.' } }, A)).d;
 const papp = await j(`/careers/public/${slug}/apply`, { method: 'POST', body: { job_id: pjob.id, consent: true, answers: ans({ name: 'Nadia Keza', email: `nadia-${stamp}@example.com`, cv: cv('nadia.pdf', NADIA_CV), current_position: 'HR Officer' }) } });
 ok('a new applicant lands in the first stage', papp.status === 201 && (await j(`/careers/applicants?job_id=${pjob.id}`, {}, A)).d[0]?.stage_name === 'New', JSON.stringify(papp.d));
 const board0 = (await j(`/careers/jobs/${pjob.id}/board`, {}, A)).d;
-ok('board groups candidates by stage with counters', board0.stages.length === 9 && board0.stages[0].candidates.length === 1 && board0.counters.in_pipeline === 1 && board0.counters.hired === 0 && board0.total === 1, JSON.stringify(board0.counters));
+ok('board groups candidates by stage with counters', board0.stages.length === 10 && board0.stages[0].candidates.length === 1 && board0.counters.in_pipeline === 1 && board0.counters.hired === 0 && board0.total === 1, JSON.stringify(board0.counters));
 const nadia = board0.stages[0].candidates[0];
 const interview = stages.find((s) => s.name === 'Interview');
 const mv = await j(`/careers/applicants/${nadia.id}/stage`, { method: 'PUT', body: { stage_id: interview.id, note: 'Strong CV, invite to interview' } }, AS);
 ok('granted assessor moves a candidate with a note', mv.status === 200 && mv.d.stage_name === 'Interview' && mv.d.status === 'shortlisted', JSON.stringify(mv.d));
-ok('Assessment and Interview create accounts by default, the other stages do not', stages.filter((s) => s.creates_account).map((s) => s.name).join(',') === 'Assessment,Interview', JSON.stringify(stages.map((s) => [s.name, s.creates_account])));
+ok('Assessment, Psychometrics and Interview create accounts by default, the other stages do not', stages.filter((s) => s.creates_account).map((s) => s.name).join(',') === 'Assessment,Psychometrics,Interview', JSON.stringify(stages.map((s) => [s.name, s.creates_account])));
 const nadiaNow = (await j(`/careers/applicants/${nadia.id}`, {}, A)).d;
 ok('entering Interview created the candidate account at once', mv.d.account_created === true && nadiaNow.candidate_user_id > 0 && (await j('/users', {}, A)).d.some((x) => x.id === nadiaNow.candidate_user_id && x.role === 'candidate' && x.name === 'Nadia Keza'), JSON.stringify([mv.d.account_created, nadiaNow.candidate_user_id]));
 ok('a second move does not create another account', (await j(`/careers/applicants/${nadia.id}/stage`, { method: 'PUT', body: { stage_id: stages.find((s) => s.name === 'Assessment').id } }, A)).d.account_created === false && (await j(`/careers/applicants/${nadia.id}`, {}, A)).d.candidate_user_id === nadiaNow.candidate_user_id);
@@ -312,7 +312,7 @@ ok('assessor cannot change the pipeline', (await j('/careers/stages', { method: 
 ok('two hired stages refused', (await j('/careers/stages', { method: 'PUT', body: { stages: stages.map((s) => ({ ...s, kind: s.kind === 'rejected' ? 'hired' : s.kind })) } }, A)).status === 400);
 ok('removing a stage that holds candidates is refused', (await j('/careers/stages', { method: 'PUT', body: { stages: stages.filter((s) => s.kind !== 'hired').concat([{ name: 'Hired 2', kind: 'hired' }]) } }, A)).status === 409);
 const renamed = (await j('/careers/stages', { method: 'PUT', body: { stages: stages.map((s) => (s.name === 'Screening' ? { ...s, name: 'Phone screen' } : s)).concat([]).filter((s) => s.name !== 'Client submission') } }, A));
-ok('admin renames and removes an empty stage, order kept', renamed.status === 200 && renamed.d.length === 8 && renamed.d[1].name === 'Phone screen' && !renamed.d.some((s) => s.name === 'Client submission'), JSON.stringify(renamed.d.map((s) => s.name)));
+ok('admin renames and removes an empty stage, order kept', renamed.status === 200 && renamed.d.length === 9 && renamed.d[1].name === 'Phone screen' && !renamed.d.some((s) => s.name === 'Client submission'), JSON.stringify(renamed.d.map((s) => s.name)));
 const flagged = (await j('/careers/stages', { method: 'PUT', body: { stages: renamed.d.map((s) => ({ ...s, creates_account: s.name === 'Phone screen' ? 1 : s.name === 'Interview' ? 0 : s.creates_account })) } }, A)).d;
 const keyed = (await j('/careers/stages', { method: 'PUT', body: { stages: flagged.map((s) => ({ ...s, key_guests: s.name === 'Shortlisted' ? 1 : 0, key_interview: s.name === 'Interview' ? 1 : 0, key_offer: s.name === 'Offered' ? 1 : 0 })) } }, A)).d;
 ok('key pipeline stages are saved: guests from Shortlisted, interview at Interview, offer at Offered', keyed.find((s) => s.key_guests)?.name === 'Shortlisted' && keyed.find((s) => s.key_interview)?.name === 'Interview' && keyed.find((s) => s.key_offer)?.name === 'Offered', JSON.stringify(keyed.map((s) => [s.name, s.key_guests, s.key_interview, s.key_offer])));
@@ -322,8 +322,8 @@ await j('/careers/stages', { method: 'PUT', body: { stages: twice.map((s) => ({ 
 const kb = (await j(`/careers/jobs/${pjob.id}/board`, {}, A)).d;
 ok('the board counts candidates who reached the interview and offer stages (Nadia was interviewed before being hired)', kb.counters.interviewed >= 1 && typeof kb.counters.offered === 'number', JSON.stringify(kb.counters));
 ok('the account flag is editable per stage and the admin choice sticks', flagged.find((s) => s.name === 'Phone screen').creates_account === 1 && flagged.find((s) => s.name === 'Interview').creates_account === 0 && flagged.find((s) => s.name === 'Assessment').creates_account === 1 && (await j('/careers/stages', {}, A)).d.find((s) => s.name === 'Interview').creates_account === 0, JSON.stringify(flagged.map((s) => [s.name, s.creates_account])));
-const added = (await j('/careers/stages', { method: 'PUT', body: { stages: [...renamed.d.slice(0, 6), { name: 'Client submission', kind: 'open' }, ...renamed.d.slice(6)] } }, A)).d;
-ok('a stage can be added back before the final ones', added.length === 9 && added[6].name === 'Client submission' && added[7].kind === 'hired');
+const added = (await j('/careers/stages', { method: 'PUT', body: { stages: [...renamed.d.slice(0, 7), { name: 'Client submission', kind: 'open' }, ...renamed.d.slice(7)] } }, A)).d;
+ok('a stage can be added back before the final ones', added.length === 10 && added[7].name === 'Client submission' && added[8].kind === 'hired' && added.find((s) => s.name === 'Psychometrics')?.assigns === 'psychometric' && added.find((s) => s.name === 'Assessment')?.assigns === 'exam', JSON.stringify(added.map((s) => [s.name, s.assigns])));
 ok('applicants list shows the stage and filters by it', (await j(`/careers/applicants?stage_id=${hired.id}`, {}, A)).d.some((x) => x.id === nadia.id && x.stage_name === 'Hired'));
 
 

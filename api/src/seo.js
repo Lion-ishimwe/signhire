@@ -73,7 +73,7 @@ export function page({ title, description, url, body, data = [], index = true, i
 const FEATURES = [
   ['Proctored online exams', 'Build exams from your own item bank with multiple choice, written, coding and case-study questions. The camera and screen are monitored while candidates work, and objective questions are marked automatically.'],
   ['Recorded and live interviews', 'Candidates record their answers when it suits them, or book a time and meet your panel in the built-in video room. Every interviewer scores against the same competencies.'],
-  ['Talent Insights (psychometric assessments)', 'Assessments that show how a person works and what motivates them, with a clear report per candidate and comparison against a norm group.'],
+  ['Psychometric assessments', 'Assessments that show how a person works and what motivates them, with a clear report per candidate and comparison against a norm group.'],
   ['Careers pages and hiring pipeline', 'Publish your open positions on your own branded careers page, receive applications, and move each applicant through your stages from first screening to offer. An AI match score shows how well each candidate fits the position.'],
   ['Offer letters, contracts and e-signature', 'Send offer letters and contracts from your own templates. The candidate signs online, then your signer, and everyone receives the signed copy.'],
   ['People and leave management', 'Turn a hired candidate into an employee record with their documents, and manage leave requests, balances and approvals.'],

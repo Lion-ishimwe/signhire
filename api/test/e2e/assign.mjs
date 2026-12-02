@@ -1,0 +1,107 @@
+// The Psychometrics stage, and assigning an exam or a psychometric assessment
+// at the moment a candidate enters the stage that asks for one.
+import 'dotenv/config';
+const { pool } = await import('../../src/db.js');
+const { officeKind, isPdf, converter } = await import('../../src/documents/convert.js');
+
+const B = (process.env.API_URL || 'http://localhost:4330') + '/api';
+let out = [];
+const ok = (n, c, x = '') => { out.push(`${c ? 'PASS' : 'FAIL'} ${n}${x && !c ? ' — ' + (typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 400) : ''}`); if (!c) process.exitCode = 1; };
+const j = async (path, opts = {}, token) => {
+  const r = await fetch(B + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  let d = null; try { d = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, d };
+};
+const login = async (email, password) => (await j('/auth/login', { method: 'POST', body: { email, password } })).d?.token;
+const S = await login('super@signhire.local', 'super123');
+const A = await login('admin@exam.local', 'admin123');
+const companyId = JSON.parse(Buffer.from(A.split('.')[1], 'base64url').toString()).company_id;
+const stamp = Date.now().toString().slice(-6);
+await j(`/super/companies/${companyId}/careers`, { method: 'POST', body: { enabled: true } }, S);
+await j(`/super/companies/${companyId}/psychometric`, { method: 'POST', body: { enabled: true } }, S);
+
+// ---- the stages
+const stages = (await j('/careers/stages', {}, A)).d;
+const names = stages.map((s) => s.name);
+const exam = stages.find((s) => s.assigns === 'exam'), psy = stages.find((s) => s.assigns === 'psychometric'), first = stages.find((s) => s.kind === 'open');
+ok('the pipeline has a Psychometrics stage right after the stage that assigns an exam', !!exam && !!psy && psy.position === exam.position + 1 && psy.creates_account === 1, names);
+ok('only those two stages ask for something', stages.filter((s) => s.assigns).length === 2 && !stages.find((s) => s.kind !== 'open')?.assigns);
+ok('positions are a clean sequence', stages.every((s, i) => i === 0 || s.position > stages[i - 1].position));
+const again = (await j('/careers/stages', {}, A)).d;
+ok('the stage is added once, not on every visit', again.length === stages.length);
+
+// an organisation whose pipeline was made before the stage existed gets it once; removing it sticks
+const [co] = await pool.query("INSERT INTO companies (name, slug, careers_enabled, is_active) VALUES (?, ?, 1, 1)", [`Old Pipeline ${stamp}`, `old-pipe-${stamp}`]);
+for (const [i, s] of [['New', 'open'], ['Assessment', 'open'], ['Interview', 'open'], ['Hired', 'hired'], ['Rejected', 'rejected']].entries()) await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position) VALUES (?, ?, ?, ?)', [co.insertId, s[0], s[1], i]);
+const { ensureStages } = await import('../../src/careers/pipeline.js');
+const old = await ensureStages(co.insertId);
+ok('an older pipeline gets Psychometrics after Assessment, and Assessment starts asking for an exam', old.map((s) => s.name).join() === 'New,Assessment,Psychometrics,Interview,Hired,Rejected' && old[1].assigns === 'exam' && old[2].assigns === 'psychometric', old.map((s) => `${s.name}:${s.assigns}`));
+await pool.query("DELETE FROM pipeline_stages WHERE company_id = ? AND name = 'Psychometrics'", [co.insertId]);
+ok('an organisation that removes the stage does not get it back', (await ensureStages(co.insertId)).every((s) => s.name !== 'Psychometrics'));
+await pool.query('DELETE FROM pipeline_stages WHERE company_id = ?', [co.insertId]); await pool.query('DELETE FROM companies WHERE id = ?', [co.insertId]);
+
+// ---- what can be picked
+const [ex] = await pool.query("INSERT INTO exams (company_id, code, title, duration_minutes, status, created_by) SELECT ?, ?, ?, 45, 'published', id FROM users WHERE email = 'admin@exam.local'", [companyId, `AS-${stamp}`, `Assign Exam ${stamp}`]);
+const [gone] = await pool.query("INSERT INTO exams (company_id, code, title, duration_minutes, status, deleted_at, created_by) SELECT ?, ?, ?, 45, 'published', NOW(), id FROM users WHERE email = 'admin@exam.local'", [companyId, `AD-${stamp}`, `Deleted Exam ${stamp}`]);
+const [tst] = await pool.query("INSERT INTO psychometric_tests (company_id, is_standard, title, scale_points, status) VALUES (NULL, 1, ?, 5, 'published')", [`Assign Test ${stamp}`]);
+const [hidden] = await pool.query("INSERT INTO psychometric_tests (company_id, is_standard, title, scale_points, status) VALUES (NULL, 1, ?, 5, 'draft')", [`Draft Test ${stamp}`]);
+const opt = await j('/careers/assign-options?kind=exam', {}, A);
+ok('the exams of the organisation can be picked, never a deleted one', opt.status === 200 && opt.d.items.some((x) => x.id === ex.insertId && /45 min/.test(x.detail)) && !opt.d.items.some((x) => x.id === gone.insertId), opt.d);
+const popt = await j('/careers/assign-options?kind=psychometric', {}, A);
+ok('published psychometric assessments of the platform can be picked, never a draft', popt.d.items.some((x) => x.id === tst.insertId) && !popt.d.items.some((x) => x.id === hidden.insertId), popt.d);
+ok('the list needs a kind and a signed-in member of staff', (await j('/careers/assign-options?kind=nope', {}, A)).status === 400 && (await j('/careers/assign-options?kind=exam')).status === 401);
+await j(`/super/companies/${companyId}/psychometric`, { method: 'POST', body: { enabled: false } }, S);
+const off = await j('/careers/assign-options?kind=psychometric', {}, A);
+ok('with psychometric assessments switched off the window says so', off.d.items.length === 0 && /not switched on/.test(off.d.unavailable));
+await j(`/super/companies/${companyId}/psychometric`, { method: 'POST', body: { enabled: true } }, S);
+
+// ---- moving candidates
+const job = (await j('/careers/jobs', { method: 'POST', body: { title: `Assign role ${stamp}`, description: 'A position for the assign-on-move checks.', status: 'published' } }, A)).d;
+const person = async (n) => {
+  const email = `assign-${n}-${stamp}@example.com`;
+  const [r] = await pool.query("INSERT INTO applicants (company_id, job_id, source, name, email, status, applied_at, stage_id, stage_changed_at, consent_at) VALUES (?, ?, 'job', ?, ?, 'new', NOW(), ?, NOW(), NOW())", [companyId, job.id, `Assign Person ${n}`, email, first.id]);
+  return { id: r.insertId, email };
+};
+const p1 = await person(1), p2 = await person(2), p3 = await person(3);
+const m1 = await j(`/careers/applicants/${p1.id}/stage`, { method: 'PUT', body: { stage_id: exam.id, exam_id: ex.insertId } }, A);
+const [[u1]] = await pool.query('SELECT candidate_user_id AS id FROM applicants WHERE id = ?', [p1.id]);
+const [[as1]] = await pool.query('SELECT COUNT(*) AS n FROM assignments WHERE exam_id = ? AND candidate_id = ?', [ex.insertId, u1.id]);
+const [[mail1]] = await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [p1.email, 'New exam assigned%']);
+ok('moving into the exam stage with an exam picked creates the account and assigns the exam', m1.status === 200 && m1.d.account_created === true && m1.d.assigned?.kind === 'exam' && m1.d.assigned.title === `Assign Exam ${stamp}` && m1.d.assigned.already === false && as1.n === 1, m1.d);
+ok('the candidate is told about the exam by email', mail1.n === 1);
+const m1b = await j(`/careers/applicants/${p1.id}/stage`, { method: 'PUT', body: { stage_id: exam.id, exam_id: ex.insertId } }, A);
+ok('assigning the same exam again changes nothing', m1b.d.assigned?.already === true && (await pool.query('SELECT COUNT(*) AS n FROM assignments WHERE exam_id = ? AND candidate_id = ?', [ex.insertId, u1.id]))[0][0].n === 1);
+const m2 = await j(`/careers/applicants/${p2.id}/stage`, { method: 'PUT', body: { stage_id: exam.id } }, A);
+ok('moving without picking assigns nothing', m2.status === 200 && m2.d.assigned === null && m2.d.assign_warning === null && m2.d.account_created === true);
+const m3 = await j(`/careers/applicants/${p3.id}/stage`, { method: 'PUT', body: { stage_id: exam.id, exam_id: gone.insertId } }, A);
+ok('a deleted exam is refused, and the move still happens', m3.status === 200 && m3.d.assigned === null && /not available/.test(m3.d.assign_warning) && m3.d.stage_id === exam.id, m3.d);
+const m4 = await j(`/careers/applicants/${p1.id}/stage`, { method: 'PUT', body: { stage_id: psy.id, test_id: tst.insertId } }, A);
+const [[inv]] = await pool.query('SELECT COUNT(*) AS n FROM psychometric_invites WHERE test_id = ? AND candidate_id = ?', [tst.insertId, u1.id]);
+const [[mail2]] = await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE ?', [p1.email, 'Assessment invitation%']);
+ok('moving into Psychometrics with an assessment picked invites the candidate and tells them', m4.d.assigned?.kind === 'psychometric' && m4.d.assigned.already === false && inv.n === 1 && mail2.n === 1, m4.d);
+const m5 = await j(`/careers/applicants/${p2.id}/stage`, { method: 'PUT', body: { stage_id: psy.id, test_id: hidden.insertId, exam_id: ex.insertId } }, A);
+ok('a draft assessment is refused, and an exam is not assigned in the psychometric stage', m5.d.assigned === null && /not available/.test(m5.d.assign_warning) && (await pool.query('SELECT COUNT(*) AS n FROM assignments a JOIN applicants p ON p.candidate_user_id = a.candidate_id WHERE p.id = ? AND a.exam_id = ?', [p2.id, ex.insertId]))[0][0].n === 0, m5.d);
+const m6 = await j(`/careers/applicants/${p3.id}/stage`, { method: 'PUT', body: { stage_id: first.id, exam_id: ex.insertId } }, A);
+ok('a stage that asks for nothing assigns nothing, whatever is sent', m6.d.assigned === null && m6.d.assign_warning === null);
+const [[other]] = await pool.query("SELECT e.id FROM exams e WHERE e.company_id <> ? LIMIT 1", [companyId]);
+if (other) ok('an exam of another organisation cannot be assigned', (await j(`/careers/applicants/${p3.id}/stage`, { method: 'PUT', body: { stage_id: exam.id, exam_id: other.id } }, A)).d.assigned === null);
+
+// ---- Word and Excel files: recognised by their content and their name together
+const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40)]);
+const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(40)]);
+ok('Word and Excel files are recognised by content and name together', officeKind(zip, 'a.docx') === 'docx' && officeKind(zip, 'a.XLSX') === 'xlsx' && officeKind(ole, 'old.doc') === 'doc' && officeKind(ole, 'old.xls') === 'xls'
+  && officeKind(zip, 'a.pdf') === null && officeKind(zip, 'a.zip') === null && officeKind(ole, 'a.docx') === null && officeKind(Buffer.from('plain text here'), 'a.docx') === null && isPdf(Buffer.from('%PDF-1.7 x')) && !isPdf(zip));
+const types = await j('/documents/upload-types', {}, A);
+if (types.status === 200) {
+  ok('the page is told whether Word and Excel can be converted here', types.d.pdf === true && types.d.office === !!converter(), types.d);
+  const word = await j('/documents', { method: 'POST', body: { file: zip.toString('base64'), file_name: 'letter.docx' } }, A);
+  ok(converter() ? 'a Word file that is not a real document is refused with a plain reason' : 'without a converter a Word file is refused with what to do instead', word.status === 400 && /Save (it|the file) as PDF/.test(word.d.error), word.d);
+  ok('other kinds of file are refused', (await j('/documents', { method: 'POST', body: { file: zip.toString('base64'), file_name: 'archive.zip' } }, A)).status === 400 && (await j('/documents', { method: 'POST', body: { file: Buffer.from('MZ program').toString('base64'), file_name: 'run.docx' } }, A)).status === 400);
+} else out.push('SKIP document upload checks (documents are not switched on for this organisation)');
+
+// tidy up
+await pool.query('UPDATE jobs SET deleted_at = NOW() WHERE id = ?', [job.id]);
+await pool.query('UPDATE exams SET deleted_at = NOW() WHERE id IN (?)', [[ex.insertId]]);
+await pool.query('UPDATE psychometric_tests SET deleted_at = NOW() WHERE id IN (?)', [[tst.insertId, hidden.insertId]]);
+console.log(out.join('\n'));
+await pool.end();
