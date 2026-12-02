@@ -71,7 +71,7 @@ export default function Psychometric({ platform = false }) {
                       <div className="small dim">{new Date(x.created_at).toLocaleDateString()}</div>
                     </td>
                     <td><StatusBadge status={x.status} t={t} /></td>
-                    {std && <td>{x.price > 0 ? <strong>{priceLabel(x)}</strong> : <span className="dim">{t('psych_free')}</span>}</td>}
+                    {std && <td>{x.price > 0 ? <strong>{priceLabel(x, t)}</strong> : <span className="dim">{t('psych_free')}</span>}</td>}
                     <td className="mono">{x.dimension_count}</td>
                     <td className="mono">{x.item_count}</td>
                     <td className="mono">{x.invite_count}</td>

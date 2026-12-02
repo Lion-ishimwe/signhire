@@ -73,7 +73,7 @@ export default function PsychTest({ platform = false }) {
             {std && <span className="badge blue">{t('standard_badge')} v{test.version}</span>}
             {std && test.locked_at && <span className="badge gray">{t('locked_badge')}</span>}
           </h1>
-          <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}{std && !platform ? ` · ${priceLabel(test)}` : ''}</div>
+          <div className="dim small">{test.dimensions.length} {t('dimensions').toLowerCase()} · {itemCount} {t('statements').toLowerCase()} · {test.scale_points} {t('scale_points').toLowerCase()}{std && !platform ? ` · ${priceLabel(test, t)}` : ''}</div>
           {std && platform && <PriceEditor test={test} t={t} onSave={(price) => run(() => api.put(`/psychometric/tests/${id}`, { price }), t('toast_saved'))} />}
         </div>
         {canManage && (
@@ -562,7 +562,7 @@ function CandidatesTab({ t, test, invites, run, confirm, isAdmin, platform = fal
               <h2>{paidTest ? t('psych_request_title') : t('invite_participants')}</h2>
               <button className="btn ghost sm" onClick={() => setInviting(false)}>✕</button>
             </div>
-            {paidTest && <div className="small dim" style={{ marginBottom: 10 }}>{t('psych_request_intro').replace('{price}', priceLabel(test))}</div>}
+            {paidTest && <div className="small dim" style={{ marginBottom: 10 }}>{t('psych_request_intro').replace('{price}', priceLabel(test, t))}</div>}
             {test.is_standard && groups.length > 0 && (
               <div className="field"><label>{t('norm_group_of_participants')}</label>
                 <select value={group} onChange={(e) => setGroup(e.target.value)}>
