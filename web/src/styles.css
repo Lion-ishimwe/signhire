@@ -2601,3 +2601,7 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .etp-mail strong { display: block; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .etp-mail div { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 820px) { .etp-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* Pipeline settings: the tags of a stage sit in fixed columns, so they line up down the list */
+.stage-tag { flex: none; width: 84px; display: inline-flex; justify-content: flex-start; }
+.stage-tag + .stage-tag { width: 58px; }
