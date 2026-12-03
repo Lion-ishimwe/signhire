@@ -9,6 +9,7 @@ import { staff, adminOnly, str } from '../careers/access.js';
 import { autoOffer, autoContract } from '../careers/offers.js';
 import { assignOptions, assignToApplicant, ASSIGNS } from '../careers/assign.js';
 import { ensureStages, listStages, moveApplicant, notifyStageChange, KINDS, KEY_FLAGS, DEFAULT_DROP_REASONS, OTHER_REASON, listDropReasons } from '../careers/pipeline.js';
+import { templateOf } from '../careers/emailTemplates.js';
 
 const router = Router();
 // Sign-in is checked per route: this router shares /api/careers with the public pages
@@ -22,7 +23,12 @@ router.get('/stages', requireAuth, staff, async (req, res) => {
 // A stage that still holds candidates cannot be removed.
 router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
   const input = Array.isArray(req.body?.stages) ? req.body.stages.slice(0, 15) : [];
-  const clean = input.map((s) => ({ id: s.id ? Number(s.id) : null, name: str(s.name, 40), kind: KINDS.includes(s.kind) ? s.kind : 'open', color: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color.toLowerCase() : null, creates_account: s.kind === 'open' && s.creates_account ? 1 : 0, key_guests: s.kind !== 'rejected' && s.key_guests ? 1 : 0, key_interview: s.kind !== 'rejected' && s.key_interview ? 1 : 0, key_offer: s.kind !== 'rejected' && s.key_offer ? 1 : 0, notify_drop: s.kind === 'open' && s.notify_drop ? 1 : 0 })).filter((s) => s.name);
+  const clean = input.map((s) => ({ id: s.id ? Number(s.id) : null, name: str(s.name, 40), kind: KINDS.includes(s.kind) ? s.kind : 'open', color: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color.toLowerCase() : null, creates_account: s.kind === 'open' && s.creates_account ? 1 : 0, key_guests: s.kind !== 'rejected' && s.key_guests ? 1 : 0, key_interview: s.kind !== 'rejected' && s.key_interview ? 1 : 0, key_offer: s.kind !== 'rejected' && s.key_offer ? 1 : 0, notify_drop: s.kind === 'open' && s.notify_drop ? 1 : 0,
+    enter_template_id: Number(s.enter_template_id) > 0 ? Number(s.enter_template_id) : null, drop_template_id: s.kind === 'open' && Number(s.drop_template_id) > 0 ? Number(s.drop_template_id) : null })).filter((s) => s.name);
+  // a template must be one of the organisation's own; anything else is dropped quietly
+  const [mine] = await pool.query('SELECT id FROM email_templates WHERE company_id = ?', [req.user.company_id]);
+  const owned = new Set(mine.map((t) => t.id));
+  for (const st of clean) { if (!owned.has(st.enter_template_id)) st.enter_template_id = null; if (!owned.has(st.drop_template_id)) st.drop_template_id = null; }
   // each key milestone marks one stage at most: the first one flagged wins
   for (const k of KEY_FLAGS) { let seen = false; for (const st of clean) { if (!st[k]) continue; if (seen) st[k] = 0; seen = true; } }
   if (clean.length < 2) return res.status(400).json({ error: 'At least two stages are needed' });
@@ -38,8 +44,8 @@ router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
   }
   for (const s of current) if (!keep.has(s.id)) await pool.query('DELETE FROM pipeline_stages WHERE id = ?', [s.id]);
   for (const [i, s] of clean.entries()) {
-    if (s.id && current.some((c) => c.id === s.id)) await pool.query('UPDATE pipeline_stages SET name = ?, kind = ?, position = ?, color = ?, creates_account = ?, key_guests = ?, key_interview = ?, key_offer = ?, notify_drop = ? WHERE id = ? AND company_id = ?', [s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.id, req.user.company_id]);
-    else await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, color, creates_account, key_guests, key_interview, key_offer, notify_drop) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [req.user.company_id, s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop]);
+    if (s.id && current.some((c) => c.id === s.id)) await pool.query('UPDATE pipeline_stages SET name = ?, kind = ?, position = ?, color = ?, creates_account = ?, key_guests = ?, key_interview = ?, key_offer = ?, notify_drop = ?, enter_template_id = ?, drop_template_id = ? WHERE id = ? AND company_id = ?', [s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.enter_template_id, s.drop_template_id, s.id, req.user.company_id]);
+    else await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, color, creates_account, key_guests, key_interview, key_offer, notify_drop, enter_template_id, drop_template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [req.user.company_id, s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.enter_template_id, s.drop_template_id]);
   }
   audit(req.user, 'pipeline_updated', `Pipeline stages: ${clean.map((s) => s.name).join(' → ')}`);
   res.json(await listStages(req.user.company_id));
@@ -105,7 +111,9 @@ router.put('/applicants/:id/stage', requireAuth, staff, async (req, res) => {
   // (the offer email already tells them, so no second email about the stage)
   // dropped from a stage set to tell the candidate: the email goes out even when the general switch is off
   const cameFrom = r.stage.kind === 'rejected' && a.stage_id ? (await listStages(req.user.company_id)).find((s) => s.id === a.stage_id) : null;
-  const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage, { force: !!cameFrom?.notify_drop }).catch((e) => { console.error('stage email not sent:', e.message); return false; });
+  // which email: the template of the stage they were dropped from, else the template of the stage they enter, else the standard message
+  const template = await templateOf(req.user.company_id, cameFrom?.drop_template_id || r.stage.enter_template_id).catch(() => null);
+  const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage, { force: !!cameFrom?.notify_drop, template }).catch((e) => { console.error('stage email not sent:', e.message); return false; });
   // the exam or psychometric assessment picked in the window of the board
   let assigned = null, assignWarning = null;
   const pick = r.stage.assigns === 'exam' ? req.body?.exam_id : r.stage.assigns === 'psychometric' ? req.body?.test_id : null;

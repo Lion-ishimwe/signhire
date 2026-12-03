@@ -4,6 +4,7 @@
 import { pool } from '../db.js';
 import { ensureCandidateAccount } from './candidates.js';
 import { sendMail, L } from '../mailer.js';
+import { fillTemplate } from './emailTemplates.js';
 
 export const DEFAULT_STAGES = [
   { name: 'New', kind: 'open' }, { name: 'Screening', kind: 'open' }, { name: 'Shortlisted', kind: 'open' },
@@ -16,7 +17,7 @@ export const KEY_FLAGS = ['key_guests', 'key_interview', 'key_offer'];
 
 export async function listStages(companyId) {
   // creates_account NULL (never set by an admin) falls back to the default: on for Assessment and Interview
-  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer, IF(kind = 'open', COALESCE(notify_drop, 0), 0) AS notify_drop FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
+  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer, IF(kind = 'open', COALESCE(notify_drop, 0), 0) AS notify_drop, enter_template_id, IF(kind = 'open', drop_template_id, NULL) AS drop_template_id FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
   return rows;
 }
 
@@ -98,10 +99,16 @@ export async function stageChangeEnabled(companyId) {
   return !!c?.notify_stage_change;
 }
 // force: send it even when the organisation's general switch is off (a stage set to tell candidates dropped from it)
-export async function notifyStageChange(applicant, stage, { force = false } = {}) {
-  if (!applicant?.email || !applicant.job_id || (!force && !(await stageChangeEnabled(applicant.company_id)))) return false;
+// template: the organisation's own email for this move ({ subject, body }); it is sent as written, whatever the general switch
+export async function notifyStageChange(applicant, stage, { force = false, template = null } = {}) {
+  if (!applicant?.email || !applicant.job_id || (!force && !template && !(await stageChangeEnabled(applicant.company_id)))) return false;
   const [[c]] = await pool.query('SELECT name FROM companies WHERE id = ?', [applicant.company_id]);
   const org = c?.name || 'Signhire';
+  if (template) {
+    const vars = { candidate_name: applicant.name || '', job_position_name: applicant.job_title || 'the position you applied for', company_name: org, stage_name: stage.name };
+    await sendMail({ companyId: applicant.company_id, to: applicant.email, subject: fillTemplate(template.subject, vars), body: fillTemplate(template.body, vars) });
+    return true;
+  }
   const job = applicant.job_title ? `the position "${applicant.job_title}"` : 'the position you applied for';
   const text = stage.kind === 'hired'
     ? ['good news about your application', `We are pleased to tell you that you have been selected for ${job}. We will contact you shortly about the next steps.`]

@@ -1457,6 +1457,23 @@ export async function initSchema() {
     'ALTER TABLE psychometric_request_takers ADD COLUMN created_account TINYINT(1) NOT NULL DEFAULT 0',
     // a stage may email the candidate when they are dropped from it (moved from it to the rejected stage)
     'ALTER TABLE pipeline_stages ADD COLUMN notify_drop TINYINT(1) NULL',
+    // The organisation's own emails, and the ones each stage sends (on entering it, on being dropped from it)
+    `CREATE TABLE IF NOT EXISTS email_templates (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      subject VARCHAR(200) NOT NULL,
+      body TEXT NOT NULL,
+      created_by INT NULL,
+      created_by_name VARCHAR(190) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NULL,
+      INDEX idx_email_template_company (company_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE companies ADD COLUMN email_templates_seeded TINYINT(1) NOT NULL DEFAULT 0',
+    'ALTER TABLE pipeline_stages ADD COLUMN enter_template_id INT NULL',
+    'ALTER TABLE pipeline_stages ADD COLUMN drop_template_id INT NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

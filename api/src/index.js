@@ -35,6 +35,7 @@ import leaveRoutes from './routes/leaveRoutes.js';
 import leaveActionRoutes from './routes/leaveActionRoutes.js';
 import { sendLeaveReminders, sendPlanReminders } from './people/leaveReminders.js';
 import leavePlanActionRoutes from './routes/leavePlanActionRoutes.js';
+import careersEmailTemplateRoutes from './routes/careersEmailTemplateRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
 import seoRoutes from './routes/seoRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
@@ -89,6 +90,7 @@ app.use('/api/public/leave-plan', leavePlanActionRoutes); // the buttons of the 
 app.use('/api/public/leave', leaveActionRoutes); // the buttons of the approval email (no sign-in: the link is the proof)
 app.use('/api/people/leave', leaveRoutes);
 app.use('/api/people', peopleRoutes);
+app.use('/api/careers', careersEmailTemplateRoutes);
 app.use('/api/careers', careersTemplateRoutes);
 app.use('/api/careers/clients', careersClientRoutes);
 app.use('/api/careers', careersPipelineRoutes);

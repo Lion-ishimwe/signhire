@@ -2591,3 +2591,13 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .psy-outside { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .psy-outside-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; align-items: center; }
 @media (max-width: 520px) { .psy-outside-row { grid-template-columns: 1fr; } }
+
+/* Email templates (Settings -> Career) */
+.etp { width: min(980px, 96vw); max-height: 94vh; overflow-y: auto; }
+.etp-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 18px; }
+.etp-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.etp-preview { min-width: 0; }
+.etp-mail { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--bg); font-size: 14px; line-height: 1.55; }
+.etp-mail strong { display: block; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.etp-mail div { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 820px) { .etp-cols { grid-template-columns: minmax(0, 1fr); } }

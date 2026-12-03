@@ -122,6 +122,49 @@ if (types.status === 200) {
   await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: noticesWas.stage_change } }, A);
 }
 
+// ---- the organisation's own email templates, picked per stage
+{
+  const AS = await login('assessor@exam.local', 'assess123');
+  const E = '/careers/email-templates';
+  const rejected = stages.find((s) => s.kind === 'rejected');
+  const noticesWas = (await j('/company/candidate-notices', {}, A)).d;
+  await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: false } }, A);
+  const lastTo = async (email) => (await pool.query('SELECT subject, body FROM mail_outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1', [email]))[0][0];
+  const countTo = async (email) => (await pool.query('SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ?', [email]))[0][0].n;
+  const list0 = await j(E, {}, A);
+  ok('an organisation starts with a few ready-made templates, given once', list0.status === 200 && list0.d.templates.length >= 5 && list0.d.templates.some((t) => t.name === 'Candidate rejection') && list0.d.placeholders.some((p) => p.key === 'candidate_name')
+    && (await j(E, {}, A)).d.templates.length === list0.d.templates.length);
+  const bad = await j(E, { method: 'POST', body: { name: '', subject: 'x', body: 'long enough text' } }, A);
+  const made = await j(E, { method: 'POST', body: { name: `Drop note ${stamp}`, subject: 'About {{job_position_name}} at {{company_name}}', body: 'Dear {{candidate_name}},\n\nYou are no longer in {{stage_name}}. {{unknown_word}} stays.\n\n{{ company_name }}' } }, A);
+  const enter = await j(E, { method: 'POST', body: { name: `Welcome step ${stamp}`, subject: 'Next step for {{candidate_name}}', body: 'Hello {{candidate_name}}, you are now in {{stage_name}}.' } }, A);
+  ok('a template needs a name, a subject and a text; names are unique; only admins write them', bad.status === 400 && made.status === 201 && enter.status === 201
+    && (await j(E, { method: 'POST', body: { name: `drop NOTE ${stamp}`, subject: 'x', body: 'long enough text' } }, A)).status === 409 && (await j(E, { method: 'POST', body: { name: 'By assessor', subject: 'x', body: 'long enough text' } }, AS)).status === 403
+    && (await j(E, {}, AS)).status === 200);
+  const prev = await j(`${E}/preview`, { method: 'POST', body: { subject: 'Hi {{candidate_name}}', body: '{{job_position_name}} / {{nope}}' } }, A);
+  ok('the preview fills the known words and leaves the others', prev.d.subject === 'Hi Aline Uwimana' && prev.d.body === 'Finance Officer / {{nope}}', prev.d);
+  const saved = await j('/careers/stages', { method: 'PUT', body: { stages: stages.map((s) => (s.id === first.id ? { ...s, drop_template_id: made.d.id } : s.id === exam.id ? { ...s, enter_template_id: enter.d.id } : s.kind === 'rejected' ? { ...s, drop_template_id: made.d.id, enter_template_id: 99999999 } : s)) } }, A);
+  ok('a stage keeps the template to send on entering and the one for candidates dropped from it', saved.status === 200 && saved.d.find((s) => s.id === first.id).drop_template_id === made.d.id && saved.d.find((s) => s.id === exam.id).enter_template_id === enter.d.id
+    && saved.d.find((s) => s.kind === 'rejected').drop_template_id === null && saved.d.find((s) => s.kind === 'rejected').enter_template_id === null, saved.d);
+  ok('the list says which templates are in use', (await j(E, {}, A)).d.templates.find((t) => t.id === made.d.id).used === 1);
+  const t1 = await person(21), t2 = await person(22);
+  const before2 = await countTo(t2.email);
+  const moved = await j(`/careers/applicants/${t2.id}/stage`, { method: 'PUT', body: { stage_id: exam.id } }, A);
+  const [welcome] = await pool.query("SELECT subject, body FROM mail_outbox WHERE to_email = ? AND subject LIKE 'Next step for %'", [t2.email]);
+  ok('entering a stage sends its template, filled in, even with the general switch off', moved.status === 200 && moved.d.candidate_notified === true && welcome.length === 1 && welcome[0].subject === 'Next step for Assign Person 22'
+    && welcome[0].body.startsWith(`Hello Assign Person 22, you are now in ${exam.name}.`) && (await countTo(t2.email)) > before2, { d: moved.d, welcome });
+  const dropped = await j(`/careers/applicants/${t1.id}/stage`, { method: 'PUT', body: { stage_id: rejected.id, drop_reason: 'Salary expectations' } }, A);
+  const m1 = await lastTo(t1.email);
+  ok('being dropped from a stage sends that stage\'s template, never the reason', dropped.d.candidate_notified === true && m1.subject === `About Assign role ${stamp} at Acme Assessments Ltd` && m1.body.includes('Dear Assign Person 21,') && m1.body.includes(`You are no longer in ${rejected.name}.`)
+    && m1.body.includes('{{unknown_word}} stays.') && m1.body.trim().endsWith('Acme Assessments Ltd') && !/Salary/.test(m1.body), m1);
+  const cut = await j(`${E}/${made.d.id}`, { method: 'PUT', body: { name: `Drop note ${stamp}`, subject: 'Changed {{candidate_name}}', body: 'A new text for the drop.' } }, A);
+  ok('a template can be changed', cut.status === 200 && (await j(E, {}, A)).d.templates.find((t) => t.id === made.d.id).subject === 'Changed {{candidate_name}}');
+  const gone = await j(`${E}/${made.d.id}`, { method: 'DELETE' }, A);
+  ok('deleting a template frees the stages that used it', gone.status === 200 && (await j('/careers/stages', {}, A)).d.find((s) => s.id === first.id).drop_template_id === null && (await j(`${E}/${made.d.id}`, { method: 'DELETE' }, A)).status === 404);
+  await j(`${E}/${enter.d.id}`, { method: 'DELETE' }, A);
+  await j('/careers/stages', { method: 'PUT', body: { stages } }, A);
+  await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: noticesWas.stage_change } }, A);
+}
+
 // tidy up
 await pool.query('UPDATE jobs SET deleted_at = NOW() WHERE id = ?', [job.id]);
 await pool.query('UPDATE exams SET deleted_at = NOW() WHERE id IN (?)', [[ex.insertId]]);

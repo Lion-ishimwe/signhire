@@ -3,6 +3,7 @@ import { api } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
 import { JobsPage, JobPage, TalentPage, DynamicForm } from '../public/CareersPublic.jsx'
+import EmailTemplates from './EmailTemplates.jsx'
 
 // Settings → Career: the public links and page switches, the page designer
 // (draft with live preview → Publish) and the application form builder.
@@ -31,6 +32,7 @@ export default function CareerTab() {
         <button className={`tab${sub === 'form' ? ' active' : ''}`} onClick={() => setSub('form')}>Application form</button>
         <button className={`tab${sub === 'pipeline' ? ' active' : ''}`} onClick={() => setSub('pipeline')}>Pipeline</button>
         <button className={`tab${sub === 'reasons' ? ' active' : ''}`} onClick={() => setSub('reasons')}>Drop reasons</button>
+        <button className={`tab${sub === 'emails' ? ' active' : ''}`} onClick={() => setSub('emails')}>Email templates</button>
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       {info && <div className="muted-note" style={{ marginBottom: 10 }}>{info}</div>}
@@ -39,6 +41,7 @@ export default function CareerTab() {
       {sub === 'form' && <FormBuilder site={site} reload={load} setError={setError} setInfo={setInfo} />}
       {sub === 'pipeline' && <PipelineEditor site={site} setError={setError} setInfo={setInfo} />}
       {sub === 'reasons' && <DropReasonsEditor site={site} setError={setError} setInfo={setInfo} />}
+      {sub === 'emails' && <EmailTemplates site={site} setError={setError} setInfo={setInfo} />}
     </div>
   )
 }
@@ -539,7 +542,7 @@ const KEY_STAGES = [
 ]
 
 // Actions of one stage behind a kebab (⋮): the account flag and removal
-function StageMenu({ stage, onToggleAccount, onToggleDrop, onRemove, disabled }) {
+function StageMenu({ stage, onToggleAccount, onEmails, onRemove, disabled }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -554,7 +557,7 @@ function StageMenu({ stage, onToggleAccount, onToggleDrop, onRemove, disabled })
       {open && (
         <div className="kebab-menu" style={{ minWidth: 250 }}>
           {stage.kind === 'open' && <button onClick={pick(onToggleAccount)} title="Create the candidate account (login by email) the moment a candidate enters this stage"><Icon name={stage.creates_account ? 'check' : 'guest'} size={14} /> {stage.creates_account ? 'Creates the candidate account' : 'Create the candidate account here'}</button>}
-          {stage.kind === 'open' && <button onClick={pick(onToggleDrop)} title="When a candidate is dropped from this stage, they get an email telling them their application will not go further. The drop reason is never sent."><Icon name={stage.notify_drop ? 'check' : 'mail'} size={14} /> {stage.notify_drop ? 'Emails candidates dropped here' : 'Email candidates dropped from here'}</button>}
+          <button onClick={pick(onEmails)} title="The emails this stage sends to candidates"><Icon name="mail" size={14} /> Emails for this stage…</button>
           {stage.kind === 'open' && <div className="sep" />}
           <button className="danger" onClick={pick(onRemove)}><Icon name="trash" size={14} /> Remove stage</button>
         </div>
@@ -571,6 +574,11 @@ function PipelineEditor({ site, setError, setInfo }) {
   const [drag, setDrag] = useState(null) // index being dragged
   const [over, setOver] = useState(null) // { i, after }
   useEffect(() => { api('/careers/stages').then(setStages).catch((e) => setError(e.message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // the organisation's email templates, which a stage can send
+  const [templates, setTemplates] = useState([])
+  const [emailsFor, setEmailsFor] = useState(null) // index of the stage whose emails are being chosen
+  useEffect(() => { api('/careers/email-templates').then((x) => setTemplates(x.templates)).catch(() => {}) }, [])
+  const nameOf = (id) => templates.find((t) => t.id === id)?.name || 'a template'
   if (!stages) return <div className="dim">Loading…</div>
   const can = site.is_admin
   const update = (i, patch) => setStages((x) => x.map((s, j) => (j === i ? { ...s, ...patch } : s)))
@@ -591,6 +599,39 @@ function PipelineEditor({ site, setError, setInfo }) {
   const selectable = stages.filter((s) => s.kind !== 'rejected')
   return (
     <div className="grid" style={{ gap: 14, maxWidth: 820 }}>
+      {emailsFor !== null && stages[emailsFor] && (() => {
+        const st = stages[emailsFor]
+        const dropValue = st.drop_template_id ? String(st.drop_template_id) : st.notify_drop ? 'standard' : ''
+        return (
+          <div className="modal-backdrop" onClick={() => setEmailsFor(null)}>
+            <div className="card modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ marginTop: 0 }}>Emails for "{st.name}"</h2>
+              <div className="field">
+                <label htmlFor="se-enter">When a candidate enters this stage</label>
+                <select id="se-enter" value={st.enter_template_id || ''} onChange={(e) => update(emailsFor, { enter_template_id: e.target.value ? Number(e.target.value) : null })}>
+                  <option value="">Standard message (if switched on)</option>
+                  {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+                <div className="small dim" style={{ marginTop: 4 }}>A template is always sent. The standard message follows Settings → Notifications → "Email to candidates when they change stage".</div>
+              </div>
+              {st.kind === 'open' && (
+                <div className="field">
+                  <label htmlFor="se-drop">When a candidate is dropped from this stage</label>
+                  <select id="se-drop" value={dropValue} onChange={(e) => { const v = e.target.value; update(emailsFor, { drop_template_id: v && v !== 'standard' ? Number(v) : null, notify_drop: v === 'standard' ? 1 : 0 }) }}>
+                    <option value="">No email from this stage</option>
+                    <option value="standard">Standard rejection message</option>
+                    {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <div className="small dim" style={{ marginTop: 4 }}>The drop reason is never sent to the candidate.</div>
+                </div>
+              )}
+              {templates.length === 0 && <div className="muted-note" style={{ marginBottom: 10 }}>You have no email template yet. Create them under the "Email templates" tab.</div>}
+              <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}><button className="btn" onClick={() => setEmailsFor(null)}>Done</button></div>
+              <div className="small dim" style={{ marginTop: 8 }}>Remember to save the pipeline.</div>
+            </div>
+          </div>
+        )
+      })()}
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>Pipeline stages</h2>
@@ -607,8 +648,8 @@ function PipelineEditor({ site, setError, setInfo }) {
             <input value={s.name} maxLength={40} onChange={(e) => update(i, { name: e.target.value })} style={{ flex: 1 }} disabled={!can} />
             <select value={s.kind} onChange={(e) => update(i, { kind: e.target.value })} style={{ width: 150 }} disabled={!can}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <span className="badge blue" style={{ visibility: s.kind === 'open' && s.creates_account ? 'visible' : 'hidden' }} title="The candidate account is created when a candidate enters this stage">Account</span>
-            <span className="badge amber" style={{ visibility: s.kind === 'open' && s.notify_drop ? 'visible' : 'hidden' }} title="A candidate dropped from this stage is told by email">Drop email</span>
-            <StageMenu stage={s} disabled={!can} onToggleAccount={() => update(i, { creates_account: s.creates_account ? 0 : 1 })} onToggleDrop={() => update(i, { notify_drop: s.notify_drop ? 0 : 1 })} onRemove={() => remove(i)} />
+            <span className="badge amber" style={{ visibility: s.enter_template_id || s.drop_template_id || (s.kind === 'open' && s.notify_drop) ? 'visible' : 'hidden' }} title={[s.enter_template_id ? `On entering: ${nameOf(s.enter_template_id)}` : '', s.drop_template_id ? `When dropped: ${nameOf(s.drop_template_id)}` : s.notify_drop ? 'When dropped: the standard message' : ''].filter(Boolean).join(' · ')}>Email</span>
+            <StageMenu stage={s} disabled={!can} onToggleAccount={() => update(i, { creates_account: s.creates_account ? 0 : 1 })} onEmails={() => setEmailsFor(i)} onRemove={() => remove(i)} />
           </div>
         ))}
       </div>
