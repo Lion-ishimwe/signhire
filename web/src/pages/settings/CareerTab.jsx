@@ -468,7 +468,9 @@ function FormBuilder({ site, reload, setError, setInfo }) {
 }
 
 // ---------------- pipeline stages ----------------
-const KIND_LABEL = { open: 'In progress', hired: 'Hired (final)', rejected: 'Rejected (final)' }
+// The two final stages every pipeline has. They can be renamed, not removed or moved.
+const FINAL = { hired: ['green', 'Hired', 'Candidates you hire end here: the contract is sent and they can become employees.'], rejected: ['red', 'Rejected', 'Candidates you drop end here, with a drop reason.'] }
+const byKind = (list) => { const rank = { open: 0, hired: 1, rejected: 2 }; return [...list].sort((a, b) => rank[a.kind] - rank[b.kind]) }
 // ---------------- drop reasons ----------------
 // The built-in reasons stay as defaults; admins add their own, which the
 // move-to-Rejected dialog lists after the defaults and before "Other".
@@ -559,7 +561,7 @@ function StageMenu({ stage, onToggleAccount, onEmails, onRemove, disabled }) {
           {stage.kind === 'open' && <button onClick={pick(onToggleAccount)} title="Create the candidate account (login by email) the moment a candidate enters this stage"><Icon name={stage.creates_account ? 'check' : 'guest'} size={14} /> {stage.creates_account ? 'Creates the candidate account' : 'Create the candidate account here'}</button>}
           <button onClick={pick(onEmails)} title="The emails this stage sends to candidates"><Icon name="mail" size={14} /> Emails for this stage…</button>
           {stage.kind === 'open' && <div className="sep" />}
-          <button className="danger" onClick={pick(onRemove)}><Icon name="trash" size={14} /> Remove stage</button>
+          {stage.kind === 'open' && <button className="danger" onClick={pick(onRemove)}><Icon name="trash" size={14} /> Remove stage</button>}
         </div>
       )}
     </div>
@@ -573,7 +575,7 @@ function PipelineEditor({ site, setError, setInfo }) {
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState(null) // index being dragged
   const [over, setOver] = useState(null) // { i, after }
-  useEffect(() => { api('/careers/stages').then(setStages).catch((e) => setError(e.message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api('/careers/stages').then((x) => setStages(byKind(x))).catch((e) => setError(e.message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // the organisation's email templates, which a stage can send
   const [templates, setTemplates] = useState([])
   const [emailsFor, setEmailsFor] = useState(null) // index of the stage whose emails are being chosen
@@ -587,13 +589,13 @@ function PipelineEditor({ site, setError, setInfo }) {
   const setKey = (key, idx) => setStages((x) => x.map((s, j) => ({ ...s, [key]: j === idx ? 1 : 0 })))
   const onDrop = (e, i) => {
     e.preventDefault()
-    if (drag === null || drag === i) { setDrag(null); setOver(null); return }
+    if (drag === null || drag === i || stages[i]?.kind !== 'open' || stages[drag]?.kind !== 'open') { setDrag(null); setOver(null); return }
     setStages((x) => { const n = [...x]; const [it] = n.splice(drag, 1); let at = i + (over?.after ? 1 : 0); if (drag < at) at--; n.splice(at, 0, it); return n })
     setDrag(null); setOver(null)
   }
   const save = async () => {
     setBusy(true); setError('')
-    try { const r = await api.put('/careers/stages', { stages }); setStages(r); setInfo('Pipeline saved. Every position uses these stages.') } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { const r = await api.put('/careers/stages', { stages }); setStages(byKind(r)); setInfo('Pipeline saved. Every position uses these stages.') } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   const hired = stages.find((s) => s.kind === 'hired')
   const selectable = stages.filter((s) => s.kind !== 'rejected')
@@ -637,16 +639,16 @@ function PipelineEditor({ site, setError, setInfo }) {
           <h2 style={{ margin: 0 }}>Pipeline stages</h2>
           <div className="row" style={{ gap: 8 }}>{can && <button className="btn ghost sm" onClick={add}><Icon name="plus" size={14} /> Add stage</button>}<button className="btn sm" disabled={busy || !can} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
         </div>
-        <div className="small dim" style={{ marginBottom: 10 }}>Candidates move through these stages on every position's board, in this order. Drag a stage by its handle to reorder. Exactly one Hired stage and one Rejected stage are required; a stage that still holds candidates cannot be removed.{!can && ' Only admins can change the pipeline.'}</div>
+        <div className="small dim" style={{ marginBottom: 10 }}>Candidates move through these stages on every position's board, in this order. Drag a stage by its handle to reorder. Every pipeline ends with the Hired stage and the Rejected stage: you can rename them, not remove them. A stage that still holds candidates cannot be removed.{!can && ' Only admins can change the pipeline.'}</div>
         {stages.map((s, i) => (
           <div key={s.id || 'new' + i} className={`stage-row${drag === i ? ' dragging' : ''}${over?.i === i ? (over.after ? ' over-after' : ' over-before') : ''}`}
-            draggable={can} onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { setDrag(null); setOver(null) }}
-            onDragOver={(e) => { if (drag === null || drag === i) return; e.preventDefault(); const box = e.currentTarget.getBoundingClientRect(); setOver({ i, after: e.clientY > box.top + box.height / 2 }) }}
+            draggable={can && s.kind === 'open'} onDragStart={(e) => { setDrag(i); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => { setDrag(null); setOver(null) }}
+            onDragOver={(e) => { if (drag === null || drag === i || s.kind !== 'open') return; e.preventDefault(); const box = e.currentTarget.getBoundingClientRect(); setOver({ i, after: e.clientY > box.top + box.height / 2 }) }}
             onDrop={(e) => onDrop(e, i)}>
-            <span className="stage-handle" title={can ? 'Drag to reorder' : ''}>⠿</span>
+            <span className="stage-handle" style={s.kind === 'open' ? undefined : { visibility: 'hidden' }} title={can ? 'Drag to reorder' : ''}>⠿</span>
             <span className="small dim mono" style={{ width: 20 }}>{i + 1}</span>
             <input value={s.name} maxLength={40} onChange={(e) => update(i, { name: e.target.value })} style={{ flex: 1 }} disabled={!can} />
-            <select value={s.kind} onChange={(e) => update(i, { kind: e.target.value })} style={{ width: 150 }} disabled={!can}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            <span className={`badge ${FINAL[s.kind]?.[0] || ''}`} style={{ visibility: FINAL[s.kind] ? 'visible' : 'hidden', minWidth: 68, textAlign: 'center' }} title={FINAL[s.kind]?.[2] || ''}>{FINAL[s.kind]?.[1] || 'Stage'}</span>
             <span className="badge blue" style={{ visibility: s.kind === 'open' && s.creates_account ? 'visible' : 'hidden' }} title="The candidate account is created when a candidate enters this stage">Account</span>
             <span className="badge amber" style={{ visibility: s.enter_template_id || s.drop_template_id || (s.kind === 'open' && s.notify_drop) ? 'visible' : 'hidden' }} title={[s.enter_template_id ? `On entering: ${nameOf(s.enter_template_id)}` : '', s.drop_template_id ? `When dropped: ${nameOf(s.drop_template_id)}` : s.notify_drop ? 'When dropped: the standard message' : ''].filter(Boolean).join(' · ')}>Email</span>
             <StageMenu stage={s} disabled={!can} onToggleAccount={() => update(i, { creates_account: s.creates_account ? 0 : 1 })} onEmails={() => setEmailsFor(i)} onRemove={() => remove(i)} />

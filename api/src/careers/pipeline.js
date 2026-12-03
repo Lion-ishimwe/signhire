@@ -17,7 +17,7 @@ export const KEY_FLAGS = ['key_guests', 'key_interview', 'key_offer'];
 
 export async function listStages(companyId) {
   // creates_account NULL (never set by an admin) falls back to the default: on for Assessment and Interview
-  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer, IF(kind = 'open', COALESCE(notify_drop, 0), 0) AS notify_drop, enter_template_id, IF(kind = 'open', drop_template_id, NULL) AS drop_template_id FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
+  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer, IF(kind = 'open', COALESCE(notify_drop, 0), 0) AS notify_drop, enter_template_id, IF(kind = 'open', drop_template_id, NULL) AS drop_template_id FROM pipeline_stages WHERE company_id = ? ORDER BY FIELD(kind, 'open', 'hired', 'rejected'), position, id", [companyId]);
   return rows;
 }
 

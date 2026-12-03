@@ -165,6 +165,21 @@ if (types.status === 200) {
   await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: noticesWas.stage_change } }, A);
 }
 
+// ---- the two final stages always close the pipeline
+{
+  const now = (await j('/careers/stages', {}, A)).d;
+  const kinds = (list) => list.map((s) => s.kind).join();
+  ok('the pipeline reads as its ordinary stages, then Hired, then Rejected', /^(open,)+hired,rejected$/.test(kinds(now)), kinds(now));
+  const rej = now.find((s) => s.kind === 'rejected'), hir = now.find((s) => s.kind === 'hired');
+  const mixed = await j('/careers/stages', { method: 'PUT', body: { stages: [now[0], rej, ...now.slice(1).filter((s) => s.kind === 'open'), hir] } }, A);
+  ok('a pipeline sent with Rejected in the middle is saved with the final stages at the end, the rest in the order sent', mixed.status === 200 && /^(open,)+hired,rejected$/.test(kinds(mixed.d)) && mixed.d.filter((s) => s.kind === 'open').map((s) => s.id).join() === now.filter((s) => s.kind === 'open').map((s) => s.id).join(), kinds(mixed.d || []));
+  // an older pipeline stored with Rejected in the middle reads correctly without being saved again
+  await pool.query('UPDATE pipeline_stages SET position = 1 WHERE id = ?', [rej.id]);
+  const read = (await j('/careers/stages', {}, A)).d;
+  ok('an older pipeline stored out of order still reads with Rejected last', read[read.length - 1].id === rej.id && read[read.length - 2].id === hir.id);
+  await j('/careers/stages', { method: 'PUT', body: { stages: read } }, A);
+}
+
 // tidy up
 await pool.query('UPDATE jobs SET deleted_at = NOW() WHERE id = ?', [job.id]);
 await pool.query('UPDATE exams SET deleted_at = NOW() WHERE id IN (?)', [[ex.insertId]]);

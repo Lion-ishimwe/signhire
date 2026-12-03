@@ -43,6 +43,9 @@ router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
     if (n.n) return res.status(409).json({ error: `"${s.name}" still holds ${n.n} candidate${n.n === 1 ? '' : 's'}: move them before removing the stage` });
   }
   for (const s of current) if (!keep.has(s.id)) await pool.query('DELETE FROM pipeline_stages WHERE id = ?', [s.id]);
+  // the two final stages always close the pipeline: Hired, then Rejected
+  const rank = { open: 0, hired: 1, rejected: 2 };
+  clean.sort((a, b) => rank[a.kind] - rank[b.kind]); // stable: ordinary stages keep the order they were sent in
   for (const [i, s] of clean.entries()) {
     if (s.id && current.some((c) => c.id === s.id)) await pool.query('UPDATE pipeline_stages SET name = ?, kind = ?, position = ?, color = ?, creates_account = ?, key_guests = ?, key_interview = ?, key_offer = ?, notify_drop = ?, enter_template_id = ?, drop_template_id = ? WHERE id = ? AND company_id = ?', [s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.enter_template_id, s.drop_template_id, s.id, req.user.company_id]);
     else await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, color, creates_account, key_guests, key_interview, key_offer, notify_drop, enter_template_id, drop_template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [req.user.company_id, s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.enter_template_id, s.drop_template_id]);
