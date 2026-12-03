@@ -99,6 +99,29 @@ if (types.status === 200) {
   ok('other kinds of file are refused', (await j('/documents', { method: 'POST', body: { file: zip.toString('base64'), file_name: 'archive.zip' } }, A)).status === 400 && (await j('/documents', { method: 'POST', body: { file: Buffer.from('MZ program').toString('base64'), file_name: 'run.docx' } }, A)).status === 400);
 } else out.push('SKIP document upload checks (documents are not switched on for this organisation)');
 
+// ---- a stage can be set to email the candidate when they are dropped from it
+{
+  const rejected = stages.find((s) => s.kind === 'rejected');
+  const noticesWas = (await j('/company/candidate-notices', {}, A)).d;
+  await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: false } }, A);
+  const dropMails = async (email) => (await pool.query("SELECT COUNT(*) AS n FROM mail_outbox WHERE to_email = ? AND subject LIKE '%an update on your application'", [email]))[0][0].n;
+  const d1 = await person(11), d2 = await person(12);
+  ok('by default no stage emails a dropped candidate', stages.every((s) => s.notify_drop === 0));
+  const saved = await j('/careers/stages', { method: 'PUT', body: { stages: stages.map((s) => (s.id === first.id ? { ...s, notify_drop: 1 } : s)) } }, A);
+  ok('the switch is kept per stage, on open stages only', saved.status === 200 && saved.d.find((s) => s.id === first.id).notify_drop === 1 && saved.d.filter((s) => s.notify_drop).length === 1
+    && (await j('/careers/stages', { method: 'PUT', body: { stages: saved.d.map((s) => (s.kind === 'rejected' ? { ...s, notify_drop: 1 } : s)) } }, A)).d.find((s) => s.kind === 'rejected').notify_drop === 0, saved.d);
+  const drop1 = await j(`/careers/applicants/${d1.id}/stage`, { method: 'PUT', body: { stage_id: rejected.id, drop_reason: 'Salary expectations' } }, A);
+  const [[mail]] = await pool.query("SELECT body FROM mail_outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1", [d1.email]);
+  ok('a candidate dropped from that stage is told by email, without the reason', drop1.status === 200 && drop1.d.candidate_notified === true && (await dropMails(d1.email)) === 1 && /will not be taking it further/.test(mail.body) && !/Salary/.test(mail.body), { d: drop1.d, mail });
+  await j(`/careers/applicants/${d2.id}/stage`, { method: 'PUT', body: { stage_id: exam.id } }, A);
+  const drop2 = await j(`/careers/applicants/${d2.id}/stage`, { method: 'PUT', body: { stage_id: rejected.id, drop_reason: 'Salary expectations' } }, A);
+  ok('a candidate dropped from a stage without the switch is not emailed', drop2.status === 200 && drop2.d.candidate_notified === false && (await dropMails(d2.email)) === 0);
+  const back = await j(`/careers/applicants/${d1.id}/stage`, { method: 'PUT', body: { stage_id: first.id } }, A);
+  ok('moving between open stages still follows the general switch only', back.status === 200 && back.d.candidate_notified === false);
+  await j('/careers/stages', { method: 'PUT', body: { stages } }, A);
+  await j('/company/candidate-notices', { method: 'PUT', body: { stage_change: noticesWas.stage_change } }, A);
+}
+
 // tidy up
 await pool.query('UPDATE jobs SET deleted_at = NOW() WHERE id = ?', [job.id]);
 await pool.query('UPDATE exams SET deleted_at = NOW() WHERE id IN (?)', [[ex.insertId]]);

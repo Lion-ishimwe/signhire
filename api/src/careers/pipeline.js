@@ -16,7 +16,7 @@ export const KEY_FLAGS = ['key_guests', 'key_interview', 'key_offer'];
 
 export async function listStages(companyId) {
   // creates_account NULL (never set by an admin) falls back to the default: on for Assessment and Interview
-  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
+  const [rows] = await pool.query("SELECT id, name, kind, position, color, CAST(COALESCE(creates_account, kind = 'open' AND name IN ('Assessment', 'Psychometrics', 'Interview')) AS UNSIGNED) AS creates_account, IF(kind = 'open', assigns, NULL) AS assigns, COALESCE(key_guests, 0) AS key_guests, COALESCE(key_interview, 0) AS key_interview, COALESCE(key_offer, 0) AS key_offer, IF(kind = 'open', COALESCE(notify_drop, 0), 0) AS notify_drop FROM pipeline_stages WHERE company_id = ? ORDER BY position, id", [companyId]);
   return rows;
 }
 
@@ -97,8 +97,9 @@ export async function stageChangeEnabled(companyId) {
   const [[c]] = await pool.query('SELECT notify_stage_change FROM companies WHERE id = ?', [companyId]);
   return !!c?.notify_stage_change;
 }
-export async function notifyStageChange(applicant, stage) {
-  if (!applicant?.email || !applicant.job_id || !(await stageChangeEnabled(applicant.company_id))) return false;
+// force: send it even when the organisation's general switch is off (a stage set to tell candidates dropped from it)
+export async function notifyStageChange(applicant, stage, { force = false } = {}) {
+  if (!applicant?.email || !applicant.job_id || (!force && !(await stageChangeEnabled(applicant.company_id)))) return false;
   const [[c]] = await pool.query('SELECT name FROM companies WHERE id = ?', [applicant.company_id]);
   const org = c?.name || 'Signhire';
   const job = applicant.job_title ? `the position "${applicant.job_title}"` : 'the position you applied for';

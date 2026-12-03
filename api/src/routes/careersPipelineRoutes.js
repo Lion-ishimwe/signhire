@@ -22,7 +22,7 @@ router.get('/stages', requireAuth, staff, async (req, res) => {
 // A stage that still holds candidates cannot be removed.
 router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
   const input = Array.isArray(req.body?.stages) ? req.body.stages.slice(0, 15) : [];
-  const clean = input.map((s) => ({ id: s.id ? Number(s.id) : null, name: str(s.name, 40), kind: KINDS.includes(s.kind) ? s.kind : 'open', color: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color.toLowerCase() : null, creates_account: s.kind === 'open' && s.creates_account ? 1 : 0, key_guests: s.kind !== 'rejected' && s.key_guests ? 1 : 0, key_interview: s.kind !== 'rejected' && s.key_interview ? 1 : 0, key_offer: s.kind !== 'rejected' && s.key_offer ? 1 : 0 })).filter((s) => s.name);
+  const clean = input.map((s) => ({ id: s.id ? Number(s.id) : null, name: str(s.name, 40), kind: KINDS.includes(s.kind) ? s.kind : 'open', color: /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color.toLowerCase() : null, creates_account: s.kind === 'open' && s.creates_account ? 1 : 0, key_guests: s.kind !== 'rejected' && s.key_guests ? 1 : 0, key_interview: s.kind !== 'rejected' && s.key_interview ? 1 : 0, key_offer: s.kind !== 'rejected' && s.key_offer ? 1 : 0, notify_drop: s.kind === 'open' && s.notify_drop ? 1 : 0 })).filter((s) => s.name);
   // each key milestone marks one stage at most: the first one flagged wins
   for (const k of KEY_FLAGS) { let seen = false; for (const st of clean) { if (!st[k]) continue; if (seen) st[k] = 0; seen = true; } }
   if (clean.length < 2) return res.status(400).json({ error: 'At least two stages are needed' });
@@ -38,8 +38,8 @@ router.put('/stages', requireAuth, staff, adminOnly, async (req, res) => {
   }
   for (const s of current) if (!keep.has(s.id)) await pool.query('DELETE FROM pipeline_stages WHERE id = ?', [s.id]);
   for (const [i, s] of clean.entries()) {
-    if (s.id && current.some((c) => c.id === s.id)) await pool.query('UPDATE pipeline_stages SET name = ?, kind = ?, position = ?, color = ?, creates_account = ?, key_guests = ?, key_interview = ?, key_offer = ? WHERE id = ? AND company_id = ?', [s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.id, req.user.company_id]);
-    else await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, color, creates_account, key_guests, key_interview, key_offer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [req.user.company_id, s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer]);
+    if (s.id && current.some((c) => c.id === s.id)) await pool.query('UPDATE pipeline_stages SET name = ?, kind = ?, position = ?, color = ?, creates_account = ?, key_guests = ?, key_interview = ?, key_offer = ?, notify_drop = ? WHERE id = ? AND company_id = ?', [s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop, s.id, req.user.company_id]);
+    else await pool.query('INSERT INTO pipeline_stages (company_id, name, kind, position, color, creates_account, key_guests, key_interview, key_offer, notify_drop) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [req.user.company_id, s.name, s.kind, i, s.color, s.creates_account, s.key_guests, s.key_interview, s.key_offer, s.notify_drop]);
   }
   audit(req.user, 'pipeline_updated', `Pipeline stages: ${clean.map((s) => s.name).join(' → ')}`);
   res.json(await listStages(req.user.company_id));
@@ -103,7 +103,9 @@ router.put('/applicants/:id/stage', requireAuth, staff, async (req, res) => {
   const contract = a.stage_id !== r.stage.id ? await autoContract({ applicant: a, stage: r.stage, user: req.user, ip: String(req.ip || '').slice(0, 64) }).catch((e) => { console.error('automatic contract failed:', e.message); return { warning: 'The contract could not be sent. Send it from the candidate (Make offer).' }; }) : null;
   if (contract?.sent) audit(req.user, 'contract_sent', `Contract sent to ${a.name} (${a.email}) on entering "${r.stage.name}"`);
   // (the offer email already tells them, so no second email about the stage)
-  const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage).catch((e) => { console.error('stage email not sent:', e.message); return false; });
+  // dropped from a stage set to tell the candidate: the email goes out even when the general switch is off
+  const cameFrom = r.stage.kind === 'rejected' && a.stage_id ? (await listStages(req.user.company_id)).find((s) => s.id === a.stage_id) : null;
+  const notified = a.stage_id !== r.stage.id && !offer?.sent && !contract?.sent && await notifyStageChange(a, r.stage, { force: !!cameFrom?.notify_drop }).catch((e) => { console.error('stage email not sent:', e.message); return false; });
   // the exam or psychometric assessment picked in the window of the board
   let assigned = null, assignWarning = null;
   const pick = r.stage.assigns === 'exam' ? req.body?.exam_id : r.stage.assigns === 'psychometric' ? req.body?.test_id : null;

@@ -1455,6 +1455,8 @@ export async function initSchema() {
     'ALTER TABLE leave_plans ADD INDEX idx_leave_plan_token (token_hash)',
     // a taker whose account was made for this request (someone outside the system): welcomed on approval, removed if it is declined
     'ALTER TABLE psychometric_request_takers ADD COLUMN created_account TINYINT(1) NOT NULL DEFAULT 0',
+    // a stage may email the candidate when they are dropped from it (moved from it to the rejected stage)
+    'ALTER TABLE pipeline_stages ADD COLUMN notify_drop TINYINT(1) NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

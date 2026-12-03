@@ -539,7 +539,7 @@ const KEY_STAGES = [
 ]
 
 // Actions of one stage behind a kebab (⋮): the account flag and removal
-function StageMenu({ stage, onToggleAccount, onRemove, disabled }) {
+function StageMenu({ stage, onToggleAccount, onToggleDrop, onRemove, disabled }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -554,6 +554,7 @@ function StageMenu({ stage, onToggleAccount, onRemove, disabled }) {
       {open && (
         <div className="kebab-menu" style={{ minWidth: 250 }}>
           {stage.kind === 'open' && <button onClick={pick(onToggleAccount)} title="Create the candidate account (login by email) the moment a candidate enters this stage"><Icon name={stage.creates_account ? 'check' : 'guest'} size={14} /> {stage.creates_account ? 'Creates the candidate account' : 'Create the candidate account here'}</button>}
+          {stage.kind === 'open' && <button onClick={pick(onToggleDrop)} title="When a candidate is dropped from this stage, they get an email telling them their application will not go further. The drop reason is never sent."><Icon name={stage.notify_drop ? 'check' : 'mail'} size={14} /> {stage.notify_drop ? 'Emails candidates dropped here' : 'Email candidates dropped from here'}</button>}
           {stage.kind === 'open' && <div className="sep" />}
           <button className="danger" onClick={pick(onRemove)}><Icon name="trash" size={14} /> Remove stage</button>
         </div>
@@ -606,7 +607,8 @@ function PipelineEditor({ site, setError, setInfo }) {
             <input value={s.name} maxLength={40} onChange={(e) => update(i, { name: e.target.value })} style={{ flex: 1 }} disabled={!can} />
             <select value={s.kind} onChange={(e) => update(i, { kind: e.target.value })} style={{ width: 150 }} disabled={!can}>{Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <span className="badge blue" style={{ visibility: s.kind === 'open' && s.creates_account ? 'visible' : 'hidden' }} title="The candidate account is created when a candidate enters this stage">Account</span>
-            <StageMenu stage={s} disabled={!can} onToggleAccount={() => update(i, { creates_account: s.creates_account ? 0 : 1 })} onRemove={() => remove(i)} />
+            <span className="badge amber" style={{ visibility: s.kind === 'open' && s.notify_drop ? 'visible' : 'hidden' }} title="A candidate dropped from this stage is told by email">Drop email</span>
+            <StageMenu stage={s} disabled={!can} onToggleAccount={() => update(i, { creates_account: s.creates_account ? 0 : 1 })} onToggleDrop={() => update(i, { notify_drop: s.notify_drop ? 0 : 1 })} onRemove={() => remove(i)} />
           </div>
         ))}
       </div>
