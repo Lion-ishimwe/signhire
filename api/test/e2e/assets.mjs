@@ -114,6 +114,8 @@ ok('the signature saved on the profile can be used instead', (await j(`${R}/stat
   const e1 = (await j(R, { method: 'POST', body: { employee_id: emp.id, name: 'Mouse', category: 'other', serial: 'M-1' } }, A)).d;
   const [mail] = await pool.query('SELECT body FROM mail_outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1', [emp.email]);
   ok('assigning an item makes its private link, and the email describes the item', (await pool.query('SELECT COUNT(*) AS n FROM asset_tokens'))[0][0].n === tokensBefore + 1 && mail[0].body.includes('Mouse') && mail[0].body.includes('M-1'), mail[0]);
+  const [[life]] = await pool.query('SELECT TIMESTAMPDIFF(HOUR, NOW(), expires_at) AS h FROM asset_tokens ORDER BY id DESC LIMIT 1');
+  ok('the link lasts seven days, and the email says so', life.h >= 166 && life.h <= 168 && mail[0].body.includes('work for 7 days') && mail[0].body.includes('sign in to Signhire and open Assets'), { life, body: mail[0].body.slice(-260) });
   const t1 = await link(e1.id);
   const seen = await j(`${P}/${t1}`);
   ok('the link shows the item without signing in, and reading it confirms nothing', seen.status === 200 && seen.d.can_answer === true && seen.d.item.name === 'Mouse' && seen.d.employee === emp.name && seen.d.signature === false && (await j(`${R}/${e1.id}`, {}, A)).d.status === 'pending'

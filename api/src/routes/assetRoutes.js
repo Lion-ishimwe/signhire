@@ -91,7 +91,7 @@ const tell = (userId, key, a, subject, body, button) => (userId
   : null);
 // ---- the buttons of the email: a private link per item, for the employee it was assigned to
 const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
-const LINK_DAYS = 30;
+const LINK_DAYS = 7;
 async function answerLink(assetId) {
   const token = crypto.randomBytes(24).toString('hex');
   await pool.query('INSERT INTO asset_tokens (token_hash, asset_id, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? DAY))', [hash(token), assetId, LINK_DAYS]);
@@ -104,8 +104,8 @@ async function askEmployee(a) {
     subject: L(`An item was assigned to you: ${describe(a)}`, `Un article vous a été attribué : ${describe(a)}`),
     body: L(`${a.assigned_by_name} recorded that you received ${describe(a)} on ${a.given_on}. Open My items to confirm that you received it, or to say that you did not.`,
       `${a.assigned_by_name} a enregistré que vous avez reçu ${describe(a)} le ${a.given_on}. Ouvrez Mes articles pour confirmer la réception, ou pour signaler que vous ne l’avez pas reçu.`),
-    emailBody: L(`Hello ${a.employee},\n\n${a.assigned_by_name} recorded that you received this item on ${a.given_on}:\n\n${a.name}${a.serial ? `\nSerial or tag number: ${a.serial}` : ''}\nCondition: ${a.condition_out}${a.note ? `\nNote: ${a.note}` : ''}\n\nPlease confirm that you received it, with the button below. If you did not receive it, say so and the person who assigned it will check.`,
-      `Bonjour ${a.employee},\n\n${a.assigned_by_name} a enregistré que vous avez reçu cet article le ${a.given_on} :\n\n${a.name}${a.serial ? `\nNuméro de série ou d’inventaire : ${a.serial}` : ''}${a.note ? `\nNote : ${a.note}` : ''}\n\nVeuillez confirmer la réception avec le bouton ci-dessous. Si vous ne l’avez pas reçu, indiquez-le et la personne qui l’a attribué vérifiera.`),
+    emailBody: L(`Hello ${a.employee},\n\n${a.assigned_by_name} recorded that you received this item on ${a.given_on}:\n\n${a.name}${a.serial ? `\nSerial or tag number: ${a.serial}` : ''}\nCondition: ${a.condition_out}${a.note ? `\nNote: ${a.note}` : ''}\n\nPlease confirm that you received it, with the button below. If you did not receive it, say so and the person who assigned it will check.\n\nThese buttons work for ${LINK_DAYS} days and only for you: please do not forward this email. After ${LINK_DAYS} days, sign in to Signhire and open Assets to answer.`,
+      `Bonjour ${a.employee},\n\n${a.assigned_by_name} a enregistré que vous avez reçu cet article le ${a.given_on} :\n\n${a.name}${a.serial ? `\nNuméro de série ou d’inventaire : ${a.serial}` : ''}${a.note ? `\nNote : ${a.note}` : ''}\n\nVeuillez confirmer la réception avec le bouton ci-dessous. Si vous ne l’avez pas reçu, indiquez-le et la personne qui l’a attribué vérifiera.\n\nCes boutons fonctionnent pendant ${LINK_DAYS} jours et uniquement pour vous : merci de ne pas transférer cet e-mail. Après ${LINK_DAYS} jours, connectez-vous à Signhire et ouvrez Actifs pour répondre.`),
     link: '/my/assets', companyId: a.company_id,
     buttons: [{ label: L('I received this', 'J’ai reçu ceci'), url: `${link}?do=accept`, kind: 'approve' }, { label: L('I did not receive this', 'Je n’ai pas reçu ceci'), url: `${link}?do=dispute`, kind: 'decline' }, { label: L('View details', 'Voir le détail'), url: `${link}?do=view`, kind: 'plain' }],
   }).catch((e) => console.error('asset notification failed:', e.message));
