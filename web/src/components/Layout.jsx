@@ -83,7 +83,7 @@ export default function Layout() {
       ...(people.can_manage ? [{ to: '/people', label: t('employees'), icon: 'users', end: pathname.startsWith('/people/settings') || pathname.startsWith('/people/leave') }, { to: '/people/leave', label: t('leave'), icon: 'calendar' }, { to: '/people/settings', label: t('people_settings'), icon: 'settings' }] : []),
       ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'card' }] : []),
       // approvers who are not HR still need the page where requests wait for them
-      ...(people.enabled && (people.is_employee || people.can_manage) ? [{ to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }] : []),
+      ...(people.enabled && (people.is_employee || people.can_manage) ? [{ to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }] : []),
     ] },
     // Documents to sign: its own group, with what was sent and what is addressed to me
     { id: 'documents', title: t('documents'), items: [
@@ -122,7 +122,7 @@ export default function Layout() {
     assessor: staffNav,
     candidate: [
       { to: '/my', label: t('dashboard'), icon: 'dashboard', end: true },
-      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'users' }, { to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }] : []),
+      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'users' }, { to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }] : []),
       { to: '/my/exams', label: t('my_exams'), icon: 'exams' },
       { to: '/my/appeals', label: t('my_appeals'), icon: 'submissions' },
       ...(psych ? [{ to: '/my/assessments', label: t('assessments'), icon: 'psych' }] : []),

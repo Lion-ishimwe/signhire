@@ -62,6 +62,7 @@ const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const LeaveDecide = lazy(() => import('./pages/public/LeaveDecide.jsx'))
 const RequestDecide = lazy(() => import('./pages/public/RequestDecide.jsx'))
 const Requests = lazy(() => import('./pages/people/Requests.jsx'))
+const Assets = lazy(() => import('./pages/people/Assets.jsx'))
 const PsychApprove = lazy(() => import('./pages/public/PsychApprove.jsx'))
 const PlanDecide = lazy(() => import('./pages/public/PlanDecide.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
@@ -185,6 +186,7 @@ export default function App() {
           <Route path="/my/profile" element={<MyProfile />} />
           <Route path="/my/leave" element={<MyLeave />} />
           <Route path="/my/requests" element={<Requests />} />
+          <Route path="/my/assets" element={<Assets />} />
           <Route path="/my/surveys" element={<MySurveys />} />
           <Route path="/my/surveys/:inviteId" element={<TakeSurvey />} />
           <Route path="/my/surveys/:inviteId/view" element={<TakeSurvey view />} />

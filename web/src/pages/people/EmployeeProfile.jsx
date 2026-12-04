@@ -7,6 +7,7 @@ import SignaturePad from '../../components/SignaturePad.jsx'
 import { STATUS, SECTION_NAMES, Avatar, StatusBadge, SectionFields, SectionView, Documents, fullName, tenure, when } from './common.jsx'
 import { BalanceCards, RequestModal } from './leaveCommon.jsx'
 import LeaveHistory from './LeaveHistory.jsx'
+import { EmployeeAssets } from './Assets.jsx'
 
 // One employee: the header card (contact, supervisor, joining date, signature),
 // and the tabs Profile, Team and Documents. More tabs arrive with Leave and Payroll.
@@ -101,6 +102,7 @@ export default function EmployeeProfile() {
         <button className={`tab${tab === 'team' ? ' active' : ''}`} onClick={() => setParams({ tab: 'team' })}>Team{d.team.length ? ` (${d.team.length})` : ''}</button>
         <button className={`tab${tab === 'leave' ? ' active' : ''}`} onClick={() => setParams({ tab: 'leave' })}>Leave</button>
         <button className={`tab${tab === 'documents' ? ' active' : ''}`} onClick={() => setParams({ tab: 'documents' })}>Documents{docs?.files.length ? ` (${docs.files.length})` : ''}</button>
+        <button className={`tab${tab === 'assets' ? ' active' : ''}`} onClick={() => setParams({ tab: 'assets' })}>Assets</button>
       </div>
 
       {tab === 'profile' && (
@@ -162,6 +164,7 @@ export default function EmployeeProfile() {
       {tab === 'leave' && (leave ? <><div className="small dim" style={{ marginBottom: 10 }}>What {e.first_name} has left in {leave.year || new Date().getFullYear()}. "Take leave" files it on their behalf.</div><BalanceCards balances={leave.balances} onRequest={setAsking} /><div className="card"><h2 className="cp-h">Leave history</h2><LeaveHistory employeeId={e.id} refresh={leave.balances.reduce((a, b) => a + b.used + b.pending, 0)} setError={setError} /></div></> : <div className="dim">Loading…</div>)}
       {asking && leave && <RequestModal balances={leave.balances} type={asking} forEmployee={{ id: e.id, name: fullName(e) }} onClose={() => setAsking(null)} onDone={loadLeave} />}
       {tab === 'documents' && (docs ? <Documents base={base} data={docs} reload={loadDocs} setError={setError} /> : <div className="dim">Loading…</div>)}
+      {tab === 'assets' && <EmployeeAssets employee={{ id: e.id, name: fullName(e), status: e.status }} />}
       {signing && <SignaturePad title={`Signature of ${fullName(e)}`} name={fullName(e)} onCancel={() => setSigning(false)} onDone={(png) => { setSigning(false); put({ signature: png }) }} />}
     </div>
   )

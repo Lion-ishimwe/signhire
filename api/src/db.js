@@ -1512,6 +1512,21 @@ export async function initSchema() {
     'ALTER TABLE companies ADD COLUMN request_amount_rules TINYINT(1) NOT NULL DEFAULT 0',
     // Requests: hand a step to the cover of an approver who is on leave, or pass it over (see people/away.js)
     'ALTER TABLE companies ADD COLUMN request_skip_away TINYINT(1) NOT NULL DEFAULT 0',
+    // Assets (People): what was handed to an employee, their confirmation that they received it, and its return
+    `CREATE TABLE IF NOT EXISTS employee_assets (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, employee_id INT NOT NULL,
+      name VARCHAR(150) NOT NULL, category VARCHAR(20) NOT NULL DEFAULT 'other', serial VARCHAR(120) NULL, condition_out VARCHAR(12) NOT NULL DEFAULT 'good',
+      value DECIMAL(14,2) NULL, note VARCHAR(500) NULL, given_on DATE NOT NULL,
+      status ENUM('pending','accepted','disputed','returned') NOT NULL DEFAULT 'pending',
+      assigned_by_name VARCHAR(190) NULL, assigned_by_user INT NULL,
+      ack_at DATETIME NULL, ack_name VARCHAR(190) NULL, ack_signature MEDIUMTEXT NULL, snapshot JSON NULL, dispute_reason VARCHAR(500) NULL,
+      returned_on DATE NULL, return_condition VARCHAR(12) NULL, return_note VARCHAR(500) NULL, returned_by_name VARCHAR(190) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_asset_company (company_id, status), INDEX idx_asset_employee (employee_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE companies ADD COLUMN asset_settings JSON NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {
