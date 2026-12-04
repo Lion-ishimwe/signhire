@@ -60,6 +60,8 @@ const DocumentEditor = lazy(() => import('./pages/documents/DocumentEditor.jsx')
 const MyDocuments = lazy(() => import('./pages/documents/MyDocuments.jsx'))
 const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const LeaveDecide = lazy(() => import('./pages/public/LeaveDecide.jsx'))
+const RequestDecide = lazy(() => import('./pages/public/RequestDecide.jsx'))
+const Requests = lazy(() => import('./pages/people/Requests.jsx'))
 const PsychApprove = lazy(() => import('./pages/public/PsychApprove.jsx'))
 const PlanDecide = lazy(() => import('./pages/public/PlanDecide.jsx'))
 const ClientPage = lazy(() => import('./pages/careers/Clients.jsx'))
@@ -122,6 +124,7 @@ export default function App() {
         {/* Signing a document from its private link: with or without an account */}
         <Route path="/sign/:token" element={<SignPage />} />
         <Route path="/leave/decide/:token" element={<LeaveDecide />} />
+        <Route path="/approve/request/:token" element={<RequestDecide />} />
         <Route path="/leave/plan/:token" element={<PlanDecide />} />
         <Route path="/approve/psychometric/:token" element={<PsychApprove />} />
         <Route path="/reset/:token" element={<ResetPassword />} />
@@ -181,6 +184,7 @@ export default function App() {
         <Route element={<RequireRole roles={['admin', 'assessor', 'candidate']}><Layout /></RequireRole>}>
           <Route path="/my/profile" element={<MyProfile />} />
           <Route path="/my/leave" element={<MyLeave />} />
+          <Route path="/my/requests" element={<Requests />} />
           <Route path="/my/surveys" element={<MySurveys />} />
           <Route path="/my/surveys/:inviteId" element={<TakeSurvey />} />
           <Route path="/my/surveys/:inviteId/view" element={<TakeSurvey view />} />

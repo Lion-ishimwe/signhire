@@ -2605,3 +2605,26 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 /* Pipeline settings: the tags of a stage sit in fixed columns, so they line up down the list */
 .stage-tag { flex: none; width: 84px; display: inline-flex; justify-content: flex-start; }
 .stage-tag + .stage-tag { width: 58px; }
+
+/* Requests (People): fuel, purchases, travel and the other day-to-day requests */
+.rq-detail { margin-top: 10px; padding: 14px; border-radius: 12px; background: var(--bg); }
+.rq-kv { background: transparent; padding: 0; margin: 0 0 10px; grid-template-columns: 170px minmax(0, 1fr); }
+.rq-chain { display: flex; flex-wrap: wrap; gap: 6px; }
+.rq-step { font-size: 12.5px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--card); color: var(--text-dim); }
+.rq-step b { display: inline-block; min-width: 16px; text-align: center; color: var(--text); }
+.rq-step.approved { border-color: color-mix(in srgb, var(--success, #0a9d6e) 45%, transparent); color: var(--success, #0a9d6e); }
+.rq-step.declined { border-color: color-mix(in srgb, var(--error) 45%, transparent); color: var(--error); }
+.rq-step.waiting { border-color: color-mix(in srgb, var(--primary, #0055ff) 40%, transparent); color: var(--text); }
+.rq-step.skipped { opacity: .6; }
+.rq-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.rq-count { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; text-align: left; cursor: pointer; font-family: inherit; color: inherit; }
+.rq-count strong { font-size: 22px; }
+.rq-count.on { border-color: var(--primary, #0055ff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #0055ff) 20%, transparent); }
+.rq-h { font-size: 14px; margin: 18px 0 4px; }
+.rq-field { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.rq-approver { display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 10px; }
+.rq-approver b { width: 22px; height: 22px; border-radius: 50%; background: var(--bg); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+.rq-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; max-height: 150px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+@media (max-width: 720px) { .rq-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rq-field { grid-template-columns: 1fr 1fr; } .rq-kv { grid-template-columns: 110px minmax(0, 1fr); } }
+.rq-modal input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 0; }
+.rq-modal label.row { justify-content: flex-start; }

@@ -33,6 +33,8 @@ import careersTemplateRoutes from './routes/careersTemplateRoutes.js';
 import peopleRoutes from './routes/peopleRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
 import leaveActionRoutes from './routes/leaveActionRoutes.js';
+import staffRequestRoutes from './routes/staffRequestRoutes.js';
+import staffRequestActionRoutes from './routes/staffRequestActionRoutes.js';
 import { sendLeaveReminders, sendPlanReminders } from './people/leaveReminders.js';
 import leavePlanActionRoutes from './routes/leavePlanActionRoutes.js';
 import careersEmailTemplateRoutes from './routes/careersEmailTemplateRoutes.js';
@@ -88,6 +90,8 @@ app.use('/api/appeals', appealRoutes);
 app.use('/api/rtc', rtcRoutes);
 app.use('/api/public/leave-plan', leavePlanActionRoutes); // the buttons of the "planned leave is near" email
 app.use('/api/public/leave', leaveActionRoutes); // the buttons of the approval email (no sign-in: the link is the proof)
+app.use('/api/public/staff-request', staffRequestActionRoutes); // the buttons of the request approval email
+app.use('/api/people/requests', staffRequestRoutes);
 app.use('/api/people/leave', leaveRoutes);
 app.use('/api/people', peopleRoutes);
 app.use('/api/careers', careersEmailTemplateRoutes);

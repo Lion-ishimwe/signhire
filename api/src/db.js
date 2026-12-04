@@ -1474,6 +1474,34 @@ export async function initSchema() {
     'ALTER TABLE companies ADD COLUMN email_templates_seeded TINYINT(1) NOT NULL DEFAULT 0',
     'ALTER TABLE pipeline_stages ADD COLUMN enter_template_id INT NULL',
     'ALTER TABLE pipeline_stages ADD COLUMN drop_template_id INT NULL',
+    // Requests (People): what staff ask for day to day that is not leave. Types are the organisation's own.
+    `CREATE TABLE IF NOT EXISTS request_types (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, name VARCHAR(80) NOT NULL, description VARCHAR(300) NULL,
+      fields JSON NULL, steps JSON NULL, fulfil TINYINT(1) NOT NULL DEFAULT 0, fulfil_ids JSON NULL, active TINYINT(1) NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_request_type (company_id, name),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS staff_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, type_id INT NULL, type_name VARCHAR(80) NOT NULL, employee_id INT NOT NULL,
+      title VARCHAR(190) NOT NULL, field_values JSON NULL, amount DECIMAL(14,2) NULL,
+      status ENUM('pending','approved','declined','cancelled','issued') NOT NULL DEFAULT 'pending',
+      chain JSON NULL, current_step INT NOT NULL DEFAULT 1, needs_fulfil TINYINT(1) NOT NULL DEFAULT 0, fulfil_ids JSON NULL,
+      decided_by_name VARCHAR(190) NULL, decided_at DATETIME NULL, decline_reason VARCHAR(500) NULL,
+      fulfilled_by_name VARCHAR(190) NULL, fulfilled_at DATETIME NULL, fulfil_note VARCHAR(500) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_staff_request_company (company_id, status), INDEX idx_staff_request_employee (employee_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE,
+      FOREIGN KEY (type_id) REFERENCES request_types(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS staff_request_tokens (
+      id INT AUTO_INCREMENT PRIMARY KEY, token_hash CHAR(64) NOT NULL, request_id INT NOT NULL, employee_id INT NOT NULL,
+      expires_at DATETIME NOT NULL, used_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_staff_request_token (token_hash), INDEX idx_staff_request_token_request (request_id),
+      FOREIGN KEY (request_id) REFERENCES staff_requests(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE companies ADD COLUMN request_types_seeded TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

@@ -28,8 +28,10 @@ export const EVENTS = [
   { key: 'leave_to_approve', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
   { key: 'leave_decided', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
   { key: 'leave_reminder', group: 'leave', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
+  { key: 'request_to_approve', group: 'requests', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
+  { key: 'request_decided', group: 'requests', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
 ];
-export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'users'];
+export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'requests', 'users'];
 const BY_KEY = new Map(EVENTS.map((e) => [e.key, e]));
 // roles whose emails cannot be switched off
 const EMAIL_LOCKED = new Set(['candidate', 'guest']);
