@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n.jsx'
 import { useEffect, useState } from 'react'
 import { api, downloadFile, fetchFile } from '../../api.js'
 import { useConfirm } from '../../components/Confirm.jsx'
@@ -39,18 +40,30 @@ export function Avatar({ e, px = 44 }) {
     ? <img className="pp-avatar" src={e.photo} alt="" style={{ width: px, height: px }} />
     : <span className="pp-avatar" style={{ width: px, height: px, fontSize: px * 0.36 }}>{initials || '?'}</span>
 }
+// A word of the profile in the reader's language: the translation when there is one, else the text the server gave
+export const optKey = (o) => `po_${String(o).toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+export function useWords() {
+  const { t } = useI18n()
+  const or = (key, fallback) => { const v = t(key); return v === key ? fallback : v }
+  return { t, label: (f) => or(`pf_${f.key}`, f.label), option: (o) => or(optKey(o), o) }
+}
 export function StatusBadge({ status }) {
-  const s = STATUS[status] || ['gray', status]
-  return <span className={`badge ${s[0]}`} title={s[2] || ''}>{s[1]}</span>
+  const { t } = useI18n()
+  const s = STATUS[status]
+  if (!s) return <span className="badge gray">{status}</span>
+  return <span className={`badge ${s[0]}`} title={t(`em_st_${status}_d`)}>{t(`em_st_${status}`)}</span>
 }
 
 export function FieldInput({ f, value, onChange }) {
-  if (f.type === 'select') return <select value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">—</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
+  const { option } = useWords()
+  // what is saved stays as the server defines it; only what is read is translated
+  if (f.type === 'select') return <select value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">—</option>{f.options.map((o) => <option key={o} value={o}>{option(o)}</option>)}</select>
   return <input type={f.type === 'date' ? 'date' : 'text'} value={value || ''} maxLength={300} onChange={(e) => onChange(e.target.value)} />
 }
 // The fields of one section, as a form grid
 export function SectionFields({ fields, values, onChange }) {
-  return <div className="pp-form">{fields.map((f) => <div className="field" key={f.key}><label>{f.label}</label><FieldInput f={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} /></div>)}</div>
+  const { label } = useWords()
+  return <div className="pp-form">{fields.map((f) => <div className="field" key={f.key}><label>{label(f)}</label><FieldInput f={f} value={values[f.key]} onChange={(v) => onChange({ ...values, [f.key]: v })} /></div>)}</div>
 }
 // A section shown read-only, three values to a row
 export function SectionView({ fields, values }) {
