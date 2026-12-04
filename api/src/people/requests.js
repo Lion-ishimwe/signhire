@@ -79,6 +79,7 @@ export async function cleanType(companyId, body) {
   return {
     name, description: str(body?.description, 300) || null, fields: cleanFields(body?.fields), steps: await cleanSteps(companyId, body?.steps),
     fulfil, fulfil_ids: fulfil ? await cleanPeople(companyId, body?.fulfil_ids) : [], active: body?.active === false || body?.active === 0 ? 0 : 1,
+    needs_attachment: body?.needs_attachment ? 1 : 0,
   };
 }
 
@@ -90,15 +91,20 @@ async function seed(companyId) {
       [companyId, t.name, t.description, JSON.stringify(cleanFields(t.fields)), JSON.stringify([{ kind: 'supervisor' }]), t.fulfil, '[]']);
   }
 }
+// What the organisation chose under Settings, Requests
+export async function getSettings(companyId) {
+  const [[c]] = await pool.query('SELECT request_attachments FROM companies WHERE id = ?', [companyId]);
+  return { attachments: !!c?.request_attachments };
+}
 export async function listTypes(companyId, { all = false } = {}) {
   await seed(companyId);
   const [rows] = await pool.query(
-    `SELECT t.id, t.name, t.description, t.fields, t.steps, t.fulfil, t.fulfil_ids, t.active, (SELECT COUNT(*) FROM staff_requests r WHERE r.type_id = t.id) AS used
+    `SELECT t.id, t.name, t.description, t.fields, t.steps, t.fulfil, t.fulfil_ids, t.active, t.needs_attachment, (SELECT COUNT(*) FROM staff_requests r WHERE r.type_id = t.id) AS used
      FROM request_types t WHERE t.company_id = ?${all ? '' : ' AND t.active = 1'} ORDER BY t.name`, [companyId]);
   const ids = [...new Set(rows.flatMap((r) => [...arr(r.steps).map((s) => s.employee_id), ...arr(r.fulfil_ids)]).filter(Boolean))];
   const names = new Map((ids.length ? await employeesFor(companyId, ids) : []).map((e) => [e.id, e.name]));
   return rows.map((r) => ({
-    ...r, fulfil: !!r.fulfil, active: !!r.active, fields: arr(r.fields),
+    ...r, fulfil: !!r.fulfil, active: !!r.active, needs_attachment: !!r.needs_attachment, fields: arr(r.fields),
     steps: arr(r.steps).filter((s) => s.kind === 'supervisor' || names.has(s.employee_id)).map((s) => (s.kind === 'supervisor' ? s : { ...s, name: names.get(s.employee_id) })),
     fulfil_ids: arr(r.fulfil_ids).filter((id) => names.has(id)), fulfil_names: arr(r.fulfil_ids).filter((id) => names.has(id)).map((id) => names.get(id)),
   }));
@@ -147,7 +153,7 @@ export async function chainFor(companyId, type, employee) {
 }
 
 export const REQ = `SELECT r.id, r.company_id, r.type_id, r.type_name AS type, r.employee_id, r.title, r.field_values, r.amount, r.status, r.chain, r.current_step, r.needs_fulfil, r.fulfil_ids,
-         r.decided_by_name, r.decided_at, r.decline_reason, r.fulfilled_by_name, r.fulfilled_at, r.fulfil_note, r.created_at,
+         r.decided_by_name, r.decided_at, r.decline_reason, r.fulfilled_by_name, r.fulfilled_at, r.fulfil_note, r.created_at, r.attachment_name,
          CONCAT(e.first_name, ' ', e.last_name) AS employee, e.employee_no, e.job_title, e.user_id AS employee_user_id, d.name AS department
   FROM staff_requests r JOIN employees e ON e.id = r.employee_id LEFT JOIN departments d ON d.id = e.department_id`;
 
@@ -158,7 +164,7 @@ export function shape(r, viewer = {}) {
   const fulfilIds = arr(r.fulfil_ids);
   const { chain: _c, employee_user_id, company_id, field_values, fulfil_ids, ...rest } = r;
   return {
-    ...rest, amount: r.amount == null ? null : Number(r.amount), needs_fulfil: !!r.needs_fulfil, values: arr(field_values),
+    ...rest, amount: r.amount == null ? null : Number(r.amount), needs_fulfil: !!r.needs_fulfil, values: arr(field_values), has_attachment: !!r.attachment_name,
     chain: chain.map(({ user_id, ...c }) => c),
     waiting_on: r.status === 'pending' ? (waiting.length ? waiting.map((c) => c.name) : ['HR']) : [],
     mine: viewer.employeeId === r.employee_id,
@@ -196,8 +202,8 @@ export async function notifyApprovers(r, approvers, already = null) {
     await notifyUser(c.user_id, 'request_to_approve', {
       subject: L(`${r.employee} sent a request: ${r.type}`, `${r.employee} a envoyé une demande : ${r.type}`),
       body: L(`${r.title}.${already ? ` Already approved by ${already}.` : ''} Open Requests to approve or decline.`, `${r.title}.${already ? ` Déjà approuvée par ${already}.` : ''} Ouvrez Demandes pour approuver ou refuser.`),
-      emailBody: L(`Hello ${c.name},\n\n${r.employee} sent a request (${r.type}): ${r.title}\n\n${lines(r)}${already ? `\n\nAlready approved by ${already}.` : ''}\n\nIt is your turn to decide. Use the buttons below, or open Requests in Signhire.`,
-        `Bonjour ${c.name},\n\n${r.employee} a envoyé une demande (${r.type}) : ${r.title}\n\n${lines(r)}${already ? `\n\nDéjà approuvée par ${already}.` : ''}\n\nC’est à vous de décider. Utilisez les boutons ci-dessous, ou ouvrez Demandes dans Signhire.`),
+      emailBody: L(`Hello ${c.name},\n\n${r.employee} sent a request (${r.type}): ${r.title}\n\n${lines(r)}${r.attachment_name ? `\n\nAttached: ${r.attachment_name}` : ''}${already ? `\n\nAlready approved by ${already}.` : ''}\n\nIt is your turn to decide. Use the buttons below, or open Requests in Signhire.`,
+        `Bonjour ${c.name},\n\n${r.employee} a envoyé une demande (${r.type}) : ${r.title}\n\n${lines(r)}${r.attachment_name ? `\n\nPièce jointe : ${r.attachment_name}` : ''}${already ? `\n\nDéjà approuvée par ${already}.` : ''}\n\nC’est à vous de décider. Utilisez les boutons ci-dessous, ou ouvrez Demandes dans Signhire.`),
       link: '/my/requests', companyId: r.company_id,
       buttons: [{ label: L('Approve', 'Approuver'), url: `${link}?do=approve`, kind: 'approve' }, { label: L('Decline', 'Refuser'), url: `${link}?do=decline`, kind: 'decline' }, { label: L('View details', 'Voir la demande'), url: `${link}?do=view`, kind: 'plain' }],
     }).catch((e) => console.error('request notification failed:', e.message));
@@ -216,14 +222,14 @@ async function tellFulfillers(r, who) {
   }
 }
 
-export async function createRequest({ companyId, employee, type, title, values, user }) {
+export async function createRequest({ companyId, employee, type, title, values, user, attachment = null }) {
   const t = str(title, 190);
   if (!t) throw fail(400, 'Say in a few words what you are asking for');
   const { values: clean, amount } = cleanValues(type, values);
   const chain = await chainFor(companyId, type, employee);
   const [ins] = await pool.query(
-    'INSERT INTO staff_requests (company_id, type_id, type_name, employee_id, title, field_values, amount, chain, current_step, needs_fulfil, fulfil_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
-    [companyId, type.id, type.name, employee.id, t, JSON.stringify(clean), amount, JSON.stringify(chain), type.fulfil ? 1 : 0, JSON.stringify(type.fulfil_ids || [])]);
+    'INSERT INTO staff_requests (company_id, type_id, type_name, employee_id, title, field_values, amount, chain, current_step, needs_fulfil, fulfil_ids, attachment_path, attachment_name, attachment_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)',
+    [companyId, type.id, type.name, employee.id, t, JSON.stringify(clean), amount, JSON.stringify(chain), type.fulfil ? 1 : 0, JSON.stringify(type.fulfil_ids || []), attachment?.path || null, attachment?.name || null, attachment?.ext || null]);
   const r = await requestById(ins.insertId);
   await notifyApprovers(r, chain.filter((c) => c.order === 1));
   if (user) audit(user, 'request_created', `${type.name} request of ${r.employee}: ${t}`);

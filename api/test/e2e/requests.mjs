@@ -127,6 +127,41 @@ const xl = await fetch(`${B}${R}/export`, { headers: { Authorization: `Bearer ${
 ok('and exports to Excel', xl.status === 200 && (xl.headers.get('content-type') || '').includes('spreadsheet') && (await xl.arrayBuffer()).byteLength > 3000);
 ok('my requests lists what I sent', (await j(`${R}/mine`, {}, emp.token)).d.length === 4 && (await j(`${R}/mine`, {}, A)).d.length === 0);
 
+// ---- attachments: switched on under Settings, Requests; a type may require one
+{
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create(); doc.addPage([300, 200]).drawText('Quotation', { x: 30, y: 150, size: 14 });
+  const pdf = Buffer.from(await doc.save()).toString('base64');
+  const att = { data: `data:application/pdf;base64,${pdf}`, name: 'Quotation 12.pdf' };
+  const set0 = await j(`${R}/settings`, {}, A);
+  ok('attachments are off until HR switches them on; only HR may', set0.d.attachments === false && (await j(`${R}/settings`, {}, emp.token)).status === 403 && (await j(`${R}/settings`, { method: 'PUT', body: { attachments: true } }, emp.token)).status === 403
+    && (await j(`${R}/settings`, { method: 'PUT', body: { attachments: 'yes' } }, A)).status === 400);
+  const needy = (await j(`${R}/types`, { method: 'POST', body: { name: `Quoted purchase ${stamp}`, steps: [{ kind: 'person', employee_id: fin.id }], needs_attachment: true } }, A)).d.id;
+  const ask = (body) => j(R, { method: 'POST', body: { type_id: needy, title: 'Printer toner', ...body } }, other.token);
+  const off = await ask({ attachment: att });
+  ok('while off, a file is not kept and a type that requires one does not block', off.status === 201 && off.d.has_attachment === false && (await j(`${R}/${off.d.id}/attachment`, {}, other.token)).status === 404, off.d);
+  const on = await j(`${R}/settings`, { method: 'PUT', body: { attachments: true } }, A);
+  ok('HR switches attachments on, and everyone is told so by the page', on.d.attachments === true && (await j(`${R}/status`, {}, other.token)).d.attachments === true && (await j(`${R}/types`, {}, other.token)).d.find((t) => t.id === needy).needs_attachment === true);
+  ok('now the type requires its document, and only a real PDF, Word, JPG or PNG is taken', (await ask({})).status === 400 && (await ask({ attachment: { data: `data:text/plain;base64,${Buffer.from('not a document at all').toString('base64')}`, name: 'x.pdf' } })).status === 400);
+  const before = (await pool.query("SELECT COUNT(*) AS n FROM staff_requests WHERE attachment_path IS NOT NULL"))[0][0].n;
+  ok('a request refused for another reason keeps no file', (await j(R, { method: 'POST', body: { type_id: needy, title: '', attachment: att } }, other.token)).status === 400 && (await pool.query("SELECT COUNT(*) AS n FROM staff_requests WHERE attachment_path IS NOT NULL"))[0][0].n === before);
+  const withFile = await ask({ attachment: att });
+  ok('the request keeps its document', withFile.status === 201 && withFile.d.has_attachment === true && withFile.d.attachment_name === 'Quotation 12.pdf' && !('attachment_path' in withFile.d), withFile.d);
+  const get = (token) => fetch(`${B}${R}/${withFile.d.id}/attachment`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const mineFile = await get(other.token);
+  ok('the requester, the approver and HR open it; a bystander does not', mineFile.status === 200 && (mineFile.headers.get('content-type') || '').includes('pdf') && Buffer.from(await mineFile.arrayBuffer()).subarray(0, 4).toString() === '%PDF'
+    && (await get(fin.token)).status === 200 && (await get(A)).status === 200 && (await get(emp.token)).status === 403 && (await get()).status === 401);
+  const [mailF] = await pool.query('SELECT body FROM mail_outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1', [fin.email]);
+  ok('the approval email names the document', mailF[0].body.includes('Attached: Quotation 12.pdf'), mailF[0]);
+  const tk = crypto.randomBytes(24).toString('hex'), tk2 = crypto.randomBytes(24).toString('hex');
+  const put = (t, who) => pool.query('INSERT INTO staff_request_tokens (token_hash, request_id, employee_id, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))', [crypto.createHash('sha256').update(t).digest('hex'), withFile.d.id, who]);
+  await put(tk, fin.id); await put(tk2, emp.id);
+  const pub = await fetch(`${B}${P}/${tk}/attachment`);
+  ok('the approver also opens it from the link of the email; a link of someone not on the chain does not', (await j(`${P}/${tk}`)).d.request.attachment_name === 'Quotation 12.pdf' && pub.status === 200 && (pub.headers.get('content-type') || '').includes('pdf') && (await fetch(`${B}${P}/${tk2}/attachment`)).status === 403);
+  await j(`${R}/settings`, { method: 'PUT', body: { attachments: false } }, A);
+  ok('switching attachments off keeps the documents already sent', (await get(A)).status === 200 && (await ask({})).status === 201);
+}
+
 // ---- a used type is switched off, not deleted; an unused one is deleted
 ok('a type that was used is only switched off', (await j(`${R}/types/${type.id}`, { method: 'DELETE' }, A)).d.deactivated === true && !(await j(`${R}/types`, {}, emp.token)).d.some((t) => t.id === type.id) && (await send(emp)).status === 400 && (await j(`${R}/${id}`, {}, A)).d.type === type.name);
 const scrap = (await j(`${R}/types`, { method: 'POST', body: { name: `Scrap ${stamp}` } }, A)).d.id;

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, downloadFile } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { useConfirm } from '../../components/Confirm.jsx'
 import Icon from '../../components/icons.jsx'
+import { readFile } from './common.jsx'
 
 // Requests: the things staff ask for day to day that are not leave (fuel, a
 // purchase, a trip, an advance, an item from the store). One page for everyone:
@@ -29,12 +30,12 @@ export default function Requests() {
   if (error && !me) return <div className="card muted-note">{error}</div>
   if (!me) return <div className="dim">{t('loading')}</div>
   const waiting = inbox.to_approve.length + inbox.to_issue.length
-  const TABS = [...(me.is_employee ? [['mine', t('rq_tab_mine')], ['inbox', t('rq_tab_inbox'), waiting]] : []), ...(me.hr ? [['all', t('rq_tab_all')], ['types', t('rq_tab_types')]] : [])]
+  const TABS = [...(me.is_employee ? [['mine', t('rq_tab_mine')], ['inbox', t('rq_tab_inbox'), waiting]] : []), ...(me.hr ? [['all', t('rq_tab_all')]] : [])]
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : TABS[0]?.[0]
   return (
     <>
       <div className="page-head">
-        <div><h1>{t('requests')}</h1><div className="small dim">{t('rq_intro')}</div></div>
+        <div><h1>{t('requests')}</h1><div className="small dim">{t('rq_intro')}{me.hr && <> <Link to="/settings?tab=requests">{t('settings')} → {t('set_requests')}</Link></>}</div></div>
         {me.is_employee && types.length > 0 && <button className="btn" onClick={() => setAsking(true)}><Icon name="plus" size={15} /> {t('rq_new')}</button>}
       </div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
@@ -60,8 +61,7 @@ export default function Requests() {
         </>
       )}
       {tab === 'all' && <AllRequests types={types} onChange={load} />}
-      {tab === 'types' && <Types onChange={load} />}
-      {asking && <NewRequest types={types} onClose={() => setAsking(false)} onDone={() => { setAsking(false); setParams({ tab: 'mine' }); load() }} />}
+      {asking && <NewRequest types={types} attachments={me.attachments} onClose={() => setAsking(false)} onDone={() => { setAsking(false); setParams({ tab: 'mine' }); load() }} />}
     </>
   )
 }
@@ -103,6 +103,7 @@ export function RequestRow({ r, showEmployee = false, open: startOpen = false, o
         <div className="rq-detail">
           {showEmployee && (r.job_title || r.department) && <div className="small dim" style={{ marginBottom: 8 }}>{[r.job_title, r.department].filter(Boolean).join(' · ')}</div>}
           {r.values.length > 0 && <div className="ld-kv rq-kv">{r.values.map((v, i) => <span key={i} style={{ display: 'contents' }}><span>{v.label}</span><strong style={{ fontWeight: 500, whiteSpace: 'pre-wrap' }}>{shown(v)}</strong></span>)}</div>}
+          {r.has_attachment && <div className="small" style={{ marginBottom: 10 }}><Icon name="file-text" size={14} /> <button type="button" className="pp-file-name" onClick={() => downloadFile(`/people/requests/${r.id}/attachment`, r.attachment_name).catch((e) => setError(e.message))}>{r.attachment_name}</button></div>}
           <div className="rq-chain">
             {r.chain.length === 0 && <span className="small dim">{t('rq_chain_hr')}</span>}
             {r.chain.map((c, i) => (
@@ -136,18 +137,23 @@ export function RequestRow({ r, showEmployee = false, open: startOpen = false, o
   )
 }
 
-function NewRequest({ types, onClose, onDone }) {
+function NewRequest({ types, attachments, onClose, onDone }) {
   const { t } = useI18n()
   const [typeId, setTypeId] = useState(String(types[0]?.id || ''))
   const [title, setTitle] = useState('')
   const [values, setValues] = useState({})
+  const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const type = types.find((x) => String(x.id) === typeId)
   const set = (k, v) => setValues((x) => ({ ...x, [k]: v }))
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError('')
-    try { await api.post('/people/requests', { type_id: Number(typeId), title, values }); onDone() } catch (err) { setError(err.message) } finally { setBusy(false) }
+    try {
+      const body = { type_id: Number(typeId), title, values }
+      if (attachments && file) body.attachment = { data: await readFile(file), name: file.name }
+      await api.post('/people/requests', body); onDone()
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
   const route = type ? (type.steps.length ? type.steps.map((s) => (s.kind === 'supervisor' ? t('rq_your_supervisor') : s.name)).join(' → ') : t('rq_hr')) : ''
   return (
@@ -166,6 +172,7 @@ function NewRequest({ types, onClose, onDone }) {
                 : <input type={f.type === 'date' ? 'date' : f.type === 'text' ? 'text' : 'number'} min={f.type === 'text' || f.type === 'date' ? undefined : 0} step="any" maxLength={190} required={f.required} value={values[f.key] || ''} onChange={(e) => set(f.key, e.target.value)} />}
           </div>
         ))}
+        {attachments && <div className="field"><label>{type?.needs_attachment ? `${t('rq_attach')} *` : `${t('rq_attach')} (${t('rq_optional')})`}</label><input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" required={!!type?.needs_attachment} onChange={(e) => setFile(e.target.files?.[0] || null)} /><div className="small dim" style={{ marginTop: 4 }}>{t('rq_attach_hint')}</div></div>}
         {type && <div className="small dim">{t('rq_goes_to')} {route}{type.fulfil ? ` · ${t('rq_then_issued')}` : ''}</div>}
         {error && <div className="error-text" style={{ marginTop: 10 }}>{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
@@ -213,7 +220,7 @@ function AllRequests({ types, onChange }) {
   )
 }
 
-function Types({ onChange }) {
+export function Types({ attachments = false, onChange = () => {} }) {
   const { t } = useI18n()
   const confirm = useConfirm()
   const [list, setList] = useState(null)
@@ -238,7 +245,7 @@ function Types({ onChange }) {
         <div className="lv-row" key={x.id}>
           <div className="lv-row-main">
             <div style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}</div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}{attachments && x.needs_attachment && <span className="badge amber">{t('rq_attach_req')}</span>}</div>
               <div className="small dim">{x.description}</div>
               <div className="small dim">{t('rq_fields_n').replace('{n}', x.fields.length)} · {t('rq_approved_by')} {route(x)}{x.fulfil ? ` · ${t('rq_issued_by_who')} ${x.fulfil_names.length ? x.fulfil_names.join(', ') : t('rq_hr')}` : ''}</div>
             </div>
@@ -249,13 +256,13 @@ function Types({ onChange }) {
           </div>
         </div>
       ))}
-      {editing && <TypeModal type={editing} people={people} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
+      {editing && <TypeModal type={editing} people={people} attachments={attachments} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
     </div>
   )
 }
 
 const FIELD_KINDS = ['text', 'longtext', 'number', 'amount', 'date', 'choice']
-function TypeModal({ type, people, onClose, onDone }) {
+function TypeModal({ type, people, attachments, onClose, onDone }) {
   const { t } = useI18n()
   const [f, setF] = useState({ ...type, fields: type.fields.map((x) => ({ ...x, options: (x.options || []).join(', ') })) })
   const [busy, setBusy] = useState(false)
@@ -328,6 +335,7 @@ function TypeModal({ type, people, onClose, onDone }) {
             <div className="small dim" style={{ marginTop: 4 }}>{t('rq_fulfil_none')}</div>
           </div>
         )}
+        {attachments && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={!!f.needs_attachment} onChange={(e) => setF({ ...f, needs_attachment: e.target.checked })} /> {t('rq_type_attach')}</label>}
         {type.id && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> {t('rq_type_active')}</label>}
         {error && <div className="error-text" style={{ marginTop: 10 }}>{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

@@ -68,6 +68,7 @@ export default function RequestDecide() {
               <span>{t('rq_d_type')}</span><strong>{r.type}</strong>
               <span>{t('rq_d_request')}</span><strong>{r.title}</strong>
               {r.values.map((v, i) => <span key={i} style={{ display: 'contents' }}><span>{v.label}</span><strong style={{ fontWeight: 500, whiteSpace: 'pre-wrap' }}>{show(v)}</strong></span>)}
+              {r.attachment_name && <><span>{t('rq_attach')}</span><strong style={{ fontWeight: 500 }}><a href={`${API}/${token}/attachment`}>{r.attachment_name}</a></strong></>}
               <span>{t('status')}</span><strong className={`ld-state ${STATE[r.status] || 'wait'}`}>{t(`rq_st_${r.status}`)}{r.status !== 'pending' && r.decided_by_name ? ` ${t('lv_by_x').replace('{name}', r.decided_by_name)}` : r.status === 'pending' ? ` (${who})` : ''}</strong>
               {r.status === 'declined' && r.decline_reason && <><span>{t('ld_reason_given')}</span><strong style={{ fontWeight: 500 }}>{r.decline_reason}</strong></>}
             </div>

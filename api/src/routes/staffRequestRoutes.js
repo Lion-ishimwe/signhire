@@ -7,7 +7,8 @@ import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { moduleEnabled, canManage, employeeOfUser, str, day } from '../people/core.js';
 import { employeesFor } from '../people/leave.js';
-import { fail, FIELD_TYPES, listTypes, cleanType, REQ, shape, requestById, createRequest, decide, cancel, fulfil } from '../people/requests.js';
+import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
+import { fail, FIELD_TYPES, getSettings, cleanValues, listTypes, cleanType, REQ, shape, requestById, createRequest, decide, cancel, fulfil } from '../people/requests.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -23,7 +24,15 @@ const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e)
 const viewerOf = (req) => ({ hr: req.hr, employeeId: req.me?.id || null });
 const STATUSES = ['pending', 'approved', 'declined', 'cancelled', 'issued'];
 
-router.get('/status', (req, res) => res.json({ hr: req.hr, is_employee: !!req.me, field_types: FIELD_TYPES }));
+router.get('/status', wrap(async (req, res) => res.json({ hr: req.hr, is_employee: !!req.me, field_types: FIELD_TYPES, ...(await getSettings(req.user.company_id)) })));
+// ---- settings (Settings, Requests)
+router.get('/settings', hr, wrap(async (req, res) => res.json(await getSettings(req.user.company_id))));
+router.put('/settings', hr, wrap(async (req, res) => {
+  if (typeof req.body?.attachments !== 'boolean') throw fail(400, 'Say whether attachments are allowed');
+  await pool.query('UPDATE companies SET request_attachments = ? WHERE id = ?', [req.body.attachments ? 1 : 0, req.user.company_id]);
+  audit(req.user, 'request_settings_saved', `Attachments on requests switched ${req.body.attachments ? 'on' : 'off'}`);
+  res.json(await getSettings(req.user.company_id));
+}));
 
 // ---- request types
 router.get('/types', wrap(async (req, res) => res.json(await listTypes(req.user.company_id, { all: req.hr && req.query.all === '1' }))));
@@ -31,8 +40,8 @@ router.get('/people', hr, wrap(async (req, res) => res.json((await employeesFor(
 router.post('/types', hr, wrap(async (req, res) => {
   const t = await cleanType(req.user.company_id, req.body);
   try {
-    const [r] = await pool.query('INSERT INTO request_types (company_id, name, description, fields, steps, fulfil, fulfil_ids, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [req.user.company_id, t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active]);
+    const [r] = await pool.query('INSERT INTO request_types (company_id, name, description, fields, steps, fulfil, fulfil_ids, active, needs_attachment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [req.user.company_id, t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment]);
     audit(req.user, 'request_type_saved', `Request type ${t.name} added`);
     res.status(201).json({ id: r.insertId });
   } catch (e) { if (e.code === 'ER_DUP_ENTRY') throw fail(409, 'There is already a request type with this name'); throw e; }
@@ -40,8 +49,8 @@ router.post('/types', hr, wrap(async (req, res) => {
 router.put('/types/:id', hr, wrap(async (req, res) => {
   const t = await cleanType(req.user.company_id, req.body);
   try {
-    const [r] = await pool.query('UPDATE request_types SET name = ?, description = ?, fields = ?, steps = ?, fulfil = ?, fulfil_ids = ?, active = ? WHERE id = ? AND company_id = ?',
-      [t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, req.params.id, req.user.company_id]);
+    const [r] = await pool.query('UPDATE request_types SET name = ?, description = ?, fields = ?, steps = ?, fulfil = ?, fulfil_ids = ?, active = ?, needs_attachment = ? WHERE id = ? AND company_id = ?',
+      [t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment, req.params.id, req.user.company_id]);
     if (!r.affectedRows) throw fail(404, 'Request type not found');
     audit(req.user, 'request_type_saved', `Request type ${t.name} changed`);
     res.json({ ok: true });
@@ -110,7 +119,20 @@ router.post('/', wrap(async (req, res) => {
   const type = (await listTypes(req.user.company_id)).find((t) => t.id === Number(req.body?.type_id));
   if (!type) throw fail(400, 'Choose what you are asking for');
   const [[employee]] = await pool.query('SELECT id, supervisor_id FROM employees WHERE id = ?', [req.me.id]);
-  const r = await createRequest({ companyId: req.user.company_id, employee, type, title: req.body?.title, values: req.body?.values, user: req.user });
+  if (!str(req.body?.title, 190)) throw fail(400, 'Say in a few words what you are asking for');
+  cleanValues(type, req.body?.values);
+  // one supporting file, when the organisation allows it; a type may insist on it
+  const { attachments } = await getSettings(req.user.company_id);
+  let attachment = null;
+  if (attachments && req.body?.attachment?.data) {
+    const buffer = decodeFile(req.body.attachment.data);
+    if (!buffer?.length || buffer.length > MAX_CV_BYTES) throw fail(400, 'The attachment must be under 5 MB');
+    const ext = sniffDoc(buffer, { images: true });
+    if (!ext) throw fail(400, 'Attach a PDF, Word, JPG or PNG file');
+    attachment = { buffer, ext, name: str(req.body.attachment.name, 190) || `attachment.${ext}` };
+  } else if (attachments && type.needs_attachment) throw fail(400, `${type.name} needs a supporting document`);
+  if (attachment) attachment.path = await saveUpload({ companyId: req.user.company_id, kind: 'request', buffer: attachment.buffer, ext: attachment.ext });
+  const r = await createRequest({ companyId: req.user.company_id, employee, type, title: req.body?.title, values: req.body?.values, user: req.user, attachment });
   res.status(201).json(shape(r, viewerOf(req)));
 }));
 async function load(req) {
@@ -128,6 +150,15 @@ const act = (fn) => wrap(async (req, res) => {
   res.json(shape(out, viewerOf(req)));
 });
 router.get('/:id', wrap(async (req, res) => res.json(shape(await load(req), viewerOf(req)))));
+// whoever may see the request may open its file
+router.get('/:id/attachment', wrap(async (req, res) => {
+  await load(req);
+  const [[a]] = await pool.query('SELECT attachment_path, attachment_name, attachment_ext FROM staff_requests WHERE id = ?', [req.params.id]);
+  if (!a?.attachment_path) throw fail(404, 'No attachment');
+  res.setHeader('Content-Type', MIME[a.attachment_ext] || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${String(a.attachment_name).replace(/[^\w.\- ]+/g, '_')}"`);
+  res.sendFile(uploadPath(a.attachment_path), (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'The file is missing on the server' }); });
+}));
 router.post('/:id/approve', act((x) => decide({ ...x, action: 'approve', reason: x.body.note })));
 router.post('/:id/decline', act((x) => decide({ ...x, action: 'decline', reason: x.body.reason })));
 router.post('/:id/cancel', act((x) => cancel(x)));

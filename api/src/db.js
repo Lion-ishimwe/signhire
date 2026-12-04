@@ -1502,6 +1502,12 @@ export async function initSchema() {
       FOREIGN KEY (request_id) REFERENCES staff_requests(id) ON DELETE CASCADE
     )`,
     'ALTER TABLE companies ADD COLUMN request_types_seeded TINYINT(1) NOT NULL DEFAULT 0',
+    // Requests may carry one supporting file (a quotation, a receipt), when the organisation switches that on
+    'ALTER TABLE companies ADD COLUMN request_attachments TINYINT(1) NOT NULL DEFAULT 0',
+    'ALTER TABLE request_types ADD COLUMN needs_attachment TINYINT(1) NOT NULL DEFAULT 0',
+    'ALTER TABLE staff_requests ADD COLUMN attachment_path VARCHAR(255) NULL',
+    'ALTER TABLE staff_requests ADD COLUMN attachment_name VARCHAR(190) NULL',
+    'ALTER TABLE staff_requests ADD COLUMN attachment_ext VARCHAR(8) NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

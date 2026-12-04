@@ -11,6 +11,7 @@ import AccessTab from './settings/AccessTab.jsx'
 import CareerTab from './settings/CareerTab.jsx'
 import NotificationsTab from './settings/NotificationsTab.jsx'
 import LeaveSettings from './people/LeaveSettings.jsx'
+import RequestSettings from './people/RequestSettings.jsx'
 import Icon from '../components/icons.jsx'
 
 // How the organisation recruits is decided by Signhire when the organisation is created
@@ -51,6 +52,7 @@ export default function Settings() {
     isAdmin && { key: 'access', icon: 'lock', title: t('access_tab'), text: t('set_access_d') },
     careers.can_view && { key: 'career', icon: 'briefcase', title: t('career_tab'), text: t('set_career_d') },
     people.can_manage && { key: 'leave', icon: 'calendar', title: t('set_leave'), text: t('set_leave_d') },
+    people.can_manage && { key: 'requests', icon: 'inbox', title: t('set_requests'), text: t('set_requests_d') },
   ].filter(Boolean)
   const asked = params.get('tab') === 'security' ? 'password' : params.get('tab')
   // Career appears once its status has loaded: keep the address while waiting
@@ -160,6 +162,7 @@ export default function Settings() {
 
       {tab === 'notifications' && <NotificationsTab />}
       {tab === 'leave' && people.can_manage && <LeaveSettings />}
+      {tab === 'requests' && people.can_manage && <RequestSettings />}
       {tab === 'users' && <UsersTab />}
       {tab === 'organization' && <HiringModeNote />}
       {tab === 'organization' && <CompanySettings embedded />}
