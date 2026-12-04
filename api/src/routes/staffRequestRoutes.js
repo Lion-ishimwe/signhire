@@ -28,9 +28,13 @@ router.get('/status', wrap(async (req, res) => res.json({ hr: req.hr, is_employe
 // ---- settings (Settings, Requests)
 router.get('/settings', hr, wrap(async (req, res) => res.json(await getSettings(req.user.company_id))));
 router.put('/settings', hr, wrap(async (req, res) => {
-  if (typeof req.body?.attachments !== 'boolean') throw fail(400, 'Say whether attachments are allowed');
-  await pool.query('UPDATE companies SET request_attachments = ? WHERE id = ?', [req.body.attachments ? 1 : 0, req.user.company_id]);
-  audit(req.user, 'request_settings_saved', `Attachments on requests switched ${req.body.attachments ? 'on' : 'off'}`);
+  const b = req.body || {};
+  const given = [['attachments', 'request_attachments', 'Attachments on requests'], ['amount_rules', 'request_amount_rules', 'Amount-based approval of requests']].filter(([k]) => k in b);
+  if (!given.length || given.some(([k]) => typeof b[k] !== 'boolean')) throw fail(400, 'Say whether the setting is on or off');
+  for (const [k, col, label] of given) {
+    await pool.query(`UPDATE companies SET ${col} = ? WHERE id = ?`, [b[k] ? 1 : 0, req.user.company_id]);
+    audit(req.user, 'request_settings_saved', `${label} switched ${b[k] ? 'on' : 'off'}`);
+  }
   res.json(await getSettings(req.user.company_id));
 }));
 

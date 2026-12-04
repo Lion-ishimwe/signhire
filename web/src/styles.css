@@ -2628,3 +2628,5 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 @media (max-width: 720px) { .rq-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rq-field { grid-template-columns: 1fr 1fr; } .rq-kv { grid-template-columns: 110px minmax(0, 1fr); } }
 .rq-modal input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 0; }
 .rq-modal label.row { justify-content: flex-start; }
+/* the amount from which an approver of a request type is asked */
+.rq-approver .rq-min { width: 150px; flex: none; padding: 6px 10px; }

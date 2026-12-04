@@ -48,14 +48,16 @@ function cleanFields(list) {
   return out;
 }
 // steps: [{ kind: 'supervisor' } | { kind: 'person', employee_id }], in the order they approve
+// min_amount: the step is asked only when the request's amount reaches it (amount rules, Settings)
+const minOf = (s) => { const n = Number(String(s?.min_amount ?? '').replace(/[\s,]/g, '')); return Number.isFinite(n) && n > 0 && n <= 1e12 ? { min_amount: Math.round(n * 100) / 100 } : {}; };
 async function cleanSteps(companyId, list) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const s of list.slice(0, MAX_STEPS)) {
-    if (s?.kind === 'supervisor') { if (!out.some((x) => x.kind === 'supervisor')) out.push({ kind: 'supervisor' }); continue; }
+    if (s?.kind === 'supervisor') { if (!out.some((x) => x.kind === 'supervisor')) out.push({ kind: 'supervisor', ...minOf(s) }); continue; }
     const id = Number(s?.employee_id);
     if (!id || out.some((x) => x.employee_id === id)) continue;
-    out.push({ kind: 'person', employee_id: id });
+    out.push({ kind: 'person', employee_id: id, ...minOf(s) });
   }
   const ids = out.filter((s) => s.kind === 'person').map((s) => s.employee_id);
   if (ids.length) {
@@ -93,8 +95,8 @@ async function seed(companyId) {
 }
 // What the organisation chose under Settings, Requests
 export async function getSettings(companyId) {
-  const [[c]] = await pool.query('SELECT request_attachments FROM companies WHERE id = ?', [companyId]);
-  return { attachments: !!c?.request_attachments };
+  const [[c]] = await pool.query('SELECT request_attachments, request_amount_rules FROM companies WHERE id = ?', [companyId]);
+  return { attachments: !!c?.request_attachments, amount_rules: !!c?.request_amount_rules };
 }
 export async function listTypes(companyId, { all = false } = {}) {
   await seed(companyId);
@@ -139,9 +141,11 @@ export function cleanValues(type, given) {
 
 // The people who must approve this employee's request, in order. A step whose person is missing,
 // has left, is the requester or was already asked is passed over. An empty chain means HR decides.
-export async function chainFor(companyId, type, employee) {
+// With amount rules on, a step that starts at an amount is asked only when the request reaches it.
+export async function chainFor(companyId, type, employee, { amount = null, amountRules = false } = {}) {
   const wanted = [];
   for (const s of type.steps) {
+    if (amountRules && s.min_amount && Number(amount || 0) < Number(s.min_amount)) continue;
     const id = s.kind === 'supervisor' ? employee.supervisor_id : s.employee_id;
     if (!id || id === employee.id || wanted.some((c) => c.id === id)) continue;
     wanted.push({ id, via: s.kind });
@@ -226,7 +230,7 @@ export async function createRequest({ companyId, employee, type, title, values, 
   const t = str(title, 190);
   if (!t) throw fail(400, 'Say in a few words what you are asking for');
   const { values: clean, amount } = cleanValues(type, values);
-  const chain = await chainFor(companyId, type, employee);
+  const chain = await chainFor(companyId, type, employee, { amount, amountRules: (await getSettings(companyId)).amount_rules });
   const [ins] = await pool.query(
     'INSERT INTO staff_requests (company_id, type_id, type_name, employee_id, title, field_values, amount, chain, current_step, needs_fulfil, fulfil_ids, attachment_path, attachment_name, attachment_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)',
     [companyId, type.id, type.name, employee.id, t, JSON.stringify(clean), amount, JSON.stringify(chain), type.fulfil ? 1 : 0, JSON.stringify(type.fulfil_ids || []), attachment?.path || null, attachment?.name || null, attachment?.ext || null]);

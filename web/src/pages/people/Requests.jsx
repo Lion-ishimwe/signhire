@@ -61,7 +61,7 @@ export default function Requests() {
         </>
       )}
       {tab === 'all' && <AllRequests types={types} onChange={load} />}
-      {asking && <NewRequest types={types} attachments={me.attachments} onClose={() => setAsking(false)} onDone={() => { setAsking(false); setParams({ tab: 'mine' }); load() }} />}
+      {asking && <NewRequest types={types} attachments={me.attachments} amountRules={me.amount_rules} onClose={() => setAsking(false)} onDone={() => { setAsking(false); setParams({ tab: 'mine' }); load() }} />}
     </>
   )
 }
@@ -137,7 +137,7 @@ export function RequestRow({ r, showEmployee = false, open: startOpen = false, o
   )
 }
 
-function NewRequest({ types, attachments, onClose, onDone }) {
+function NewRequest({ types, attachments, amountRules, onClose, onDone }) {
   const { t } = useI18n()
   const [typeId, setTypeId] = useState(String(types[0]?.id || ''))
   const [title, setTitle] = useState('')
@@ -155,7 +155,7 @@ function NewRequest({ types, attachments, onClose, onDone }) {
       await api.post('/people/requests', body); onDone()
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
-  const route = type ? (type.steps.length ? type.steps.map((s) => (s.kind === 'supervisor' ? t('rq_your_supervisor') : s.name)).join(' → ') : t('rq_hr')) : ''
+  const route = type ? (type.steps.length ? type.steps.map((s) => `${s.kind === 'supervisor' ? t('rq_your_supervisor') : s.name}${amountRules && s.min_amount ? ` (${t('rq_from_amount').replace('{n}', num(s.min_amount))})` : ''}`).join(' → ') : t('rq_hr')) : ''
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <form className="card modal rq-modal" style={{ width: 560 }} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
@@ -220,7 +220,7 @@ function AllRequests({ types, onChange }) {
   )
 }
 
-export function Types({ attachments = false, onChange = () => {} }) {
+export function Types({ attachments = false, amountRules = false, onChange = () => {} }) {
   const { t } = useI18n()
   const confirm = useConfirm()
   const [list, setList] = useState(null)
@@ -233,7 +233,7 @@ export function Types({ attachments = false, onChange = () => {} }) {
     if (!(await confirm(`${t('rq_type_remove_q').replace('{name}', x.name)} ${x.used ? t('rq_type_remove_used') : t('rq_type_remove_unused')}`, { confirmText: t('rq_remove'), danger: true }))) return
     try { await api.delete(`/people/requests/types/${x.id}`); load(); onChange() } catch (e) { setError(e.message) }
   }
-  const route = (x) => (x.steps.length ? x.steps.map((s) => (s.kind === 'supervisor' ? t('rq_supervisor') : s.name)).join(' → ') : t('rq_hr'))
+  const route = (x) => (x.steps.length ? x.steps.map((s) => `${s.kind === 'supervisor' ? t('rq_supervisor') : s.name}${amountRules && s.min_amount ? ` (${t('rq_from_amount').replace('{n}', num(s.min_amount))})` : ''}`).join(' → ') : t('rq_hr'))
   return (
     <div className="card">
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
@@ -256,13 +256,13 @@ export function Types({ attachments = false, onChange = () => {} }) {
           </div>
         </div>
       ))}
-      {editing && <TypeModal type={editing} people={people} attachments={attachments} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
+      {editing && <TypeModal type={editing} people={people} attachments={attachments} amountRules={amountRules} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
     </div>
   )
 }
 
 const FIELD_KINDS = ['text', 'longtext', 'number', 'amount', 'date', 'choice']
-function TypeModal({ type, people, attachments, onClose, onDone }) {
+function TypeModal({ type, people, attachments, amountRules, onClose, onDone }) {
   const { t } = useI18n()
   const [f, setF] = useState({ ...type, fields: type.fields.map((x) => ({ ...x, options: (x.options || []).join(', ') })) })
   const [busy, setBusy] = useState(false)
@@ -304,11 +304,12 @@ function TypeModal({ type, people, attachments, onClose, onDone }) {
         {f.fields.length < 12 && <button type="button" className="btn ghost sm" onClick={() => setF({ ...f, fields: [...f.fields, { label: '', type: 'text', required: true, options: '' }] })}><Icon name="plus" size={14} /> {t('rq_field_add')}</button>}
 
         <h3 className="rq-h">{t('rq_approvers')}</h3>
-        <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_approvers_hint')}</div>
+        <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_approvers_hint')}{amountRules ? ` ${t('rq_min_hint')}` : ''}</div>
         {f.steps.length === 0 && <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_chain_hr')}</div>}
         {f.steps.map((s, i) => (
           <div className="rq-approver" key={i}>
             <b>{i + 1}</b><span style={{ flex: 1 }}>{s.kind === 'supervisor' ? t('rq_supervisor_of') : s.name}</span>
+            {amountRules && <input type="number" min="0" step="any" className="rq-min" placeholder={t('rq_min_ph')} aria-label={t('rq_min_label')} title={t('rq_min_label')} value={s.min_amount || ''} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, min_amount: e.target.value } : y)) }))} />}
             <button type="button" className="btn ghost sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('rq_up')}>↑</button>
             <button type="button" className="btn ghost sm" disabled={i === f.steps.length - 1} onClick={() => move(i, 1)} aria-label={t('rq_down')}>↓</button>
             <button type="button" className="btn ghost sm" onClick={() => setF({ ...f, steps: f.steps.filter((_, n) => n !== i) })} aria-label={t('rq_remove')}>✕</button>

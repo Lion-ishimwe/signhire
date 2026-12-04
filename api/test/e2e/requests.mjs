@@ -162,6 +162,29 @@ ok('my requests lists what I sent', (await j(`${R}/mine`, {}, emp.token)).d.leng
   ok('switching attachments off keeps the documents already sent', (await get(A)).status === 200 && (await ask({})).status === 201);
 }
 
+// ---- amount-based approval: switched on under Settings, Requests; set per approver of a type
+{
+  const tiered = await j(`${R}/types`, { method: 'POST', body: { name: `Tiered purchase ${stamp}`, fields: [{ label: 'Cost', type: 'amount' }, { label: 'Delivery', type: 'amount', required: false }],
+    steps: [{ kind: 'supervisor' }, { kind: 'person', employee_id: fin.id, min_amount: '100,000' }, { kind: 'person', employee_id: dir.id, min_amount: 500000 }, { kind: 'person', employee_id: store.id, min_amount: -5 }] } }, A);
+  const tt = (await j(`${R}/types?all=1`, {}, A)).d.find((t) => t.id === tiered.d.id);
+  ok('an approver of a type keeps the amount from which they are asked; a bad amount means always', tiered.status === 201 && tt.steps[0].min_amount === undefined && tt.steps[1].min_amount === 100000 && tt.steps[2].min_amount === 500000 && tt.steps[3].min_amount === undefined, tt.steps);
+  const ask = (cost, delivery = '') => j(R, { method: 'POST', body: { type_id: tiered.d.id, title: `Buy for ${cost}`, values: { cost, delivery } } }, emp.token);
+  const names = (r) => r.d.chain.map((c) => c.name).join();
+  ok('while the setting is off, every approver is asked whatever the amount', (await j(`${R}/settings`, {}, A)).d.amount_rules === false && names(await ask(50)) === [boss.name, fin.name, dir.name, store.name].join());
+  const on = await j(`${R}/settings`, { method: 'PUT', body: { amount_rules: true } }, A);
+  ok('HR switches amount-based approval on without touching the other setting; employees cannot', on.d.amount_rules === true && on.d.attachments === false && (await j(`${R}/status`, {}, emp.token)).d.amount_rules === true && (await j(`${R}/settings`, { method: 'PUT', body: { amount_rules: false } }, emp.token)).status === 403
+    && (await j(`${R}/settings`, { method: 'PUT', body: {} }, A)).status === 400);
+  ok('a small request stops at the approvers who are always asked', names(await ask(50000)) === [boss.name, store.name].join());
+  ok('reaching an amount brings in its approver, in order', names(await ask(100000)) === [boss.name, fin.name, store.name].join() && names(await ask(750000)) === [boss.name, fin.name, dir.name, store.name].join());
+  ok('the amount is the total of the money fields', names(await ask(450000, 60000)) === [boss.name, fin.name, dir.name, store.name].join());
+  const small = await ask(1000);
+  await j(`${R}/${small.d.id}/approve`, { method: 'POST' }, boss.token);
+  const done = await j(`${R}/${small.d.id}/approve`, { method: 'POST' }, store.token);
+  ok('and the shorter chain approves the request', done.d.status === 'approved' && !done.d.chain.some((c) => c.name === dir.name), done.d);
+  await j(`${R}/settings`, { method: 'PUT', body: { amount_rules: false } }, A);
+  ok('switching it off asks everyone again, and the amounts are kept on the type', names(await ask(10)) === [boss.name, fin.name, dir.name, store.name].join() && (await j(`${R}/types?all=1`, {}, A)).d.find((t) => t.id === tiered.d.id).steps[2].min_amount === 500000);
+}
+
 // ---- a used type is switched off, not deleted; an unused one is deleted
 ok('a type that was used is only switched off', (await j(`${R}/types/${type.id}`, { method: 'DELETE' }, A)).d.deactivated === true && !(await j(`${R}/types`, {}, emp.token)).d.some((t) => t.id === type.id) && (await send(emp)).status === 400 && (await j(`${R}/${id}`, {}, A)).d.type === type.name);
 const scrap = (await j(`${R}/types`, { method: 'POST', body: { name: `Scrap ${stamp}` } }, A)).d.id;

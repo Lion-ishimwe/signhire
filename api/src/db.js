@@ -1508,6 +1508,8 @@ export async function initSchema() {
     'ALTER TABLE staff_requests ADD COLUMN attachment_path VARCHAR(255) NULL',
     'ALTER TABLE staff_requests ADD COLUMN attachment_name VARCHAR(190) NULL',
     'ALTER TABLE staff_requests ADD COLUMN attachment_ext VARCHAR(8) NULL',
+    // An approver may be asked only from a given amount ("the director signs from 500,000"), when the organisation switches that on
+    'ALTER TABLE companies ADD COLUMN request_amount_rules TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {
