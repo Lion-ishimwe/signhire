@@ -108,7 +108,7 @@ export function RequestRow({ r, showEmployee = false, open: startOpen = false, o
             {r.chain.length === 0 && <span className="small dim">{t('rq_chain_hr')}</span>}
             {r.chain.map((c, i) => (
               <span key={i} className={`rq-step ${c.status}`} title={c.comment || ''}>
-                <b>{c.order}</b> {c.name} · {t(`rq_step_${c.status}`)}{c.decided_at && c.status !== 'skipped' ? ` · ${when(c.decided_at)}` : ''}{c.comment && c.status === 'approved' ? ` · “${c.comment}”` : ''}
+                <b>{c.order}</b> {c.name} · {t(`rq_step_${c.status}`)}{c.status === 'away' && c.away_until ? ` ${t('rq_until').replace('{date}', when(`${c.away_until}T00:00:00`))}` : ''}{c.decided_at && c.status !== 'skipped' ? ` · ${when(c.decided_at)}` : ''}{c.comment && c.status === 'approved' ? ` · “${c.comment}”` : ''}
               </span>
             ))}
           </div>
@@ -220,7 +220,7 @@ function AllRequests({ types, onChange }) {
   )
 }
 
-export function Types({ attachments = false, amountRules = false, onChange = () => {} }) {
+export function Types({ attachments = false, amountRules = false, skipAway = false, onChange = () => {} }) {
   const { t } = useI18n()
   const confirm = useConfirm()
   const [list, setList] = useState(null)
@@ -256,13 +256,13 @@ export function Types({ attachments = false, amountRules = false, onChange = () 
           </div>
         </div>
       ))}
-      {editing && <TypeModal type={editing} people={people} attachments={attachments} amountRules={amountRules} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
+      {editing && <TypeModal type={editing} people={people} attachments={attachments} amountRules={amountRules} skipAway={skipAway} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
     </div>
   )
 }
 
 const FIELD_KINDS = ['text', 'longtext', 'number', 'amount', 'date', 'choice']
-function TypeModal({ type, people, attachments, amountRules, onClose, onDone }) {
+function TypeModal({ type, people, attachments, amountRules, skipAway, onClose, onDone }) {
   const { t } = useI18n()
   const [f, setF] = useState({ ...type, fields: type.fields.map((x) => ({ ...x, options: (x.options || []).join(', ') })) })
   const [busy, setBusy] = useState(false)
@@ -304,11 +304,12 @@ function TypeModal({ type, people, attachments, amountRules, onClose, onDone }) 
         {f.fields.length < 12 && <button type="button" className="btn ghost sm" onClick={() => setF({ ...f, fields: [...f.fields, { label: '', type: 'text', required: true, options: '' }] })}><Icon name="plus" size={14} /> {t('rq_field_add')}</button>}
 
         <h3 className="rq-h">{t('rq_approvers')}</h3>
-        <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_approvers_hint')}{amountRules ? ` ${t('rq_min_hint')}` : ''}</div>
+        <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_approvers_hint')}{amountRules ? ` ${t('rq_min_hint')}` : ''}{skipAway ? ` ${t('rq_always_hint')}` : ''}</div>
         {f.steps.length === 0 && <div className="small dim" style={{ marginBottom: 8 }}>{t('rq_chain_hr')}</div>}
         {f.steps.map((s, i) => (
           <div className="rq-approver" key={i}>
             <b>{i + 1}</b><span style={{ flex: 1 }}>{s.kind === 'supervisor' ? t('rq_supervisor_of') : s.name}</span>
+            {skipAway && <label className="row small" style={{ gap: 5, margin: 0, flex: 'none' }} title={t('rq_always_hint')}><input type="checkbox" checked={!!s.required} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, required: e.target.checked } : y)) }))} /> {t('rq_always')}</label>}
             {amountRules && <input type="number" min="0" step="any" className="rq-min" placeholder={t('rq_min_ph')} aria-label={t('rq_min_label')} title={t('rq_min_label')} value={s.min_amount || ''} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, min_amount: e.target.value } : y)) }))} />}
             <button type="button" className="btn ghost sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('rq_up')}>↑</button>
             <button type="button" className="btn ghost sm" disabled={i === f.steps.length - 1} onClick={() => move(i, 1)} aria-label={t('rq_down')}>↓</button>

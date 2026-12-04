@@ -36,6 +36,8 @@ import leaveActionRoutes from './routes/leaveActionRoutes.js';
 import staffRequestRoutes from './routes/staffRequestRoutes.js';
 import staffRequestActionRoutes from './routes/staffRequestActionRoutes.js';
 import { sendLeaveReminders, sendPlanReminders } from './people/leaveReminders.js';
+import { passOverLeave } from './people/leaveFlow.js';
+import { passOverRequests } from './people/requests.js';
 import leavePlanActionRoutes from './routes/leavePlanActionRoutes.js';
 import careersEmailTemplateRoutes from './routes/careersEmailTemplateRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
@@ -159,6 +161,8 @@ async function start() {
   setInterval(sweepInterviews, 60_000).unref();
   // reminders of upcoming leave (Settings -> Leave settings -> Custom settings)
   setInterval(() => sendLeaveReminders().catch((e) => console.error('leave reminders:', e.message)), 60 * 60_000).unref();
+  // approvers whose leave has started: what waits on them goes to their cover, or on
+  setInterval(() => Promise.all([passOverLeave(), passOverRequests()]).catch((e) => console.error('approvers on leave:', e.message)), 60 * 60_000).unref();
   // leave plans: ask the planner to request or cancel, shortly before the planned leave (once at start, then every hour)
   const askPlans = () => sendPlanReminders().catch((e) => console.error('leave plan reminders:', e.message));
   setTimeout(askPlans, 90_000).unref();

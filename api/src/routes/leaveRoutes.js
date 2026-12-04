@@ -6,6 +6,7 @@ import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { REQ, shape, notifyApprovers, decide } from '../people/leaveFlow.js';
+import { passOver } from '../people/away.js';
 import { sendLeaveReminders, sendPlanReminders } from '../people/leaveReminders.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
@@ -149,12 +150,14 @@ export async function createRequest(req, body, { imported = false } = {}) {
   // imported history and leave recorded by HR are approved as they stand
   const direct = imported || (req.hr && forOther && body.approved === true);
   const chain = direct ? [] : await chainFor(cid, employee);
+  // an approver who is on leave today: their cover is asked, or the step is passed over
+  const step = !direct && rules.skip_away && chain.length ? (await passOver({ companyId: cid, chain, step: 1, requesterId: employeeId })).step : 1;
   const [r] = await pool.query(
     `INSERT INTO leave_requests (company_id, employee_id, type_id, start_date, end_date, half_day, days, backup_id, reason, attachment_path, attachment_name, attachment_ext, status, chain, current_step,
                                  requested_by, requested_by_name, source, decided_by_name, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [cid, employeeId, type.id, start, end, half ? 1 : 0, days, backupId, str(body.reason, 1000) || null, att.path, att.name, att.ext, direct ? 'approved' : 'pending', JSON.stringify(chain), 1,
+    [cid, employeeId, type.id, start, end, half ? 1 : 0, days, backupId, str(body.reason, 1000) || null, att.path, att.name, att.ext, direct ? 'approved' : 'pending', JSON.stringify(chain), step,
       req.user.id, req.user.name || req.user.email, imported ? 'import' : forOther ? 'hr' : 'request', direct ? (req.user.name || req.user.email) : null, direct ? new Date() : null]);
-  if (!direct) await notifyApprovers({ id: r.insertId, company_id: cid, employee: employee.name, type: type.name, days, start_date: start, end_date: end, reason: str(body.reason, 1000), backup: null }, chain.filter((c) => c.order === 1));
+  if (!direct) await notifyApprovers({ id: r.insertId, company_id: cid, employee: employee.name, type: type.name, days, start_date: start, end_date: end, reason: str(body.reason, 1000), backup: null }, chain.filter((c) => c.order === step && c.status === 'waiting'));
   if (direct) await resetCarried(cid, employeeId, year); // leave recorded for a past year changes what was carried
   return r.insertId;
 }

@@ -8,7 +8,8 @@ import { audit } from '../audit.js';
 import { moduleEnabled, canManage, employeeOfUser, str, day } from '../people/core.js';
 import { employeesFor } from '../people/leave.js';
 import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from '../uploads.js';
-import { fail, FIELD_TYPES, getSettings, cleanValues, listTypes, cleanType, REQ, shape, requestById, createRequest, decide, cancel, fulfil } from '../people/requests.js';
+import { fail, FIELD_TYPES, getSettings, cleanValues, listTypes, cleanType, REQ, shape, requestById, createRequest, decide, cancel, fulfil, passOverRequests } from '../people/requests.js';
+import { passOverLeave } from '../people/leaveFlow.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -29,7 +30,7 @@ router.get('/status', wrap(async (req, res) => res.json({ hr: req.hr, is_employe
 router.get('/settings', hr, wrap(async (req, res) => res.json(await getSettings(req.user.company_id))));
 router.put('/settings', hr, wrap(async (req, res) => {
   const b = req.body || {};
-  const given = [['attachments', 'request_attachments', 'Attachments on requests'], ['amount_rules', 'request_amount_rules', 'Amount-based approval of requests']].filter(([k]) => k in b);
+  const given = [['attachments', 'request_attachments', 'Attachments on requests'], ['amount_rules', 'request_amount_rules', 'Amount-based approval of requests'], ['skip_away', 'request_skip_away', 'Passing over approvers who are on leave (requests)']].filter(([k]) => k in b);
   if (!given.length || given.some(([k]) => typeof b[k] !== 'boolean')) throw fail(400, 'Say whether the setting is on or off');
   for (const [k, col, label] of given) {
     await pool.query(`UPDATE companies SET ${col} = ? WHERE id = ?`, [b[k] ? 1 : 0, req.user.company_id]);
@@ -37,6 +38,9 @@ router.put('/settings', hr, wrap(async (req, res) => {
   }
   res.json(await getSettings(req.user.company_id));
 }));
+
+// the hourly check for approvers whose leave has started, run now (HR)
+router.post('/pass-over/run', hr, wrap(async (req, res) => res.json({ requests: await passOverRequests(req.user.company_id), leave: await passOverLeave(req.user.company_id) })));
 
 // ---- request types
 router.get('/types', wrap(async (req, res) => res.json(await listTypes(req.user.company_id, { all: req.hr && req.query.all === '1' }))));

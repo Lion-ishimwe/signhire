@@ -262,6 +262,7 @@ export default function LeaveSettings() {
             <button className="btn sm" onClick={() => saveRules({ min_service_months: rules.min_service_months })}>{t('save')}</button>
           </Rule>
           <Rule icon="edit" title={t('lvs_r_signed')} text={t('lvs_r_signed_txt')} on={rules.signature_on_report} onToggle={(v) => saveRules({ signature_on_report: v })} />
+          <Rule icon="users" title={t('lvs_r_away')} text={t('lvs_r_away_txt')} on={rules.skip_away} onToggle={(v) => saveRules({ skip_away: v })} />
         </div>
       )}
 

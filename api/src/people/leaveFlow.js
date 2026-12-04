@@ -7,7 +7,8 @@ import { pool } from '../db.js';
 import { audit } from '../audit.js';
 import { notifyUser } from '../notify.js';
 import { APP_URL, L, niceDate } from '../mailer.js';
-import { fail, today, parseChain, resetCarried } from './leave.js';
+import { fail, today, parseChain, resetCarried, getSettings } from './leave.js';
+import { passOver } from './away.js';
 
 export const REQ = `SELECT r.id, r.company_id, r.employee_id, r.type_id, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, r.half_day, r.days, r.backup_id, r.reason,
          r.attachment_name, r.status, r.chain, r.current_step, r.requested_by, r.requested_by_name, r.source, r.decided_by_name, r.decided_at, r.decline_reason, r.created_at,
@@ -101,6 +102,7 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
     for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
     chain.push({ employee_id: viewer.employeeId || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'approved', decided_at: stamp });
   }
+  if (!done && (await getSettings(r.company_id)).custom.skip_away) next = (await passOver({ companyId: r.company_id, chain, step: next, requesterId: r.employee_id })).step;
   const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, current_step = ?, status = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending' AND current_step = ?",
     [JSON.stringify(chain), next, done ? 'approved' : 'pending', done ? who : null, done ? new Date() : null, r.id, r.current_step]);
   if (!saved.affectedRows) throw fail(409, 'This request was decided or withdrawn a moment ago. Refresh to see where it stands.');
@@ -109,8 +111,29 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
     await tellRequester(r, L(`Your ${r.type} was approved`, `Votre demande de congé (${r.type}) a été approuvée`),
       L(`${Number(r.days)} day(s), from ${r.start_date} to ${r.end_date}. Approved by ${who}.`, `${Number(r.days)} jour(s), du ${r.start_date} au ${r.end_date}. Approuvée par ${who}.`));
   } else {
-    await notifyApprovers(r, chain.filter((x) => x.order === next), who);
+    await notifyApprovers(r, chain.filter((x) => x.order === next && x.status === 'waiting'), who);
   }
   if (user) audit(user, 'leave_approved', `${r.type} of ${r.employee} (${r.start_date} to ${r.end_date}) ${done ? 'approved' : `approved at step ${r.current_step}`}`);
   return shape(await requestById(r.id), viewer);
+}
+
+// Leave requests already waiting on someone whose own leave has started: run every hour (index.js), and from Settings by HR.
+export async function passOverLeave(companyId = null) {
+  const [cos] = await pool.query(`SELECT id FROM companies WHERE people_enabled = 1${companyId ? ' AND id = ?' : ''}`, companyId ? [companyId] : []);
+  let moved = 0;
+  for (const co of cos) {
+    if (!(await getSettings(co.id)).custom.skip_away) continue;
+    const [rows] = await pool.query(`${REQ} WHERE r.company_id = ? AND r.status = 'pending'`, [co.id]);
+    for (const r of rows) {
+      const chain = parseChain(r.chain);
+      if (!chain.length) continue;
+      const po = await passOver({ companyId: co.id, chain, step: r.current_step, requesterId: r.employee_id });
+      if (!po.changed) continue;
+      const [saved] = await pool.query("UPDATE leave_requests SET chain = ?, current_step = ? WHERE id = ? AND status = 'pending' AND current_step = ?", [JSON.stringify(chain), po.step, r.id, r.current_step]);
+      if (!saved.affectedRows) continue;
+      moved++;
+      await notifyApprovers(r, po.fresh);
+    }
+  }
+  return moved;
 }

@@ -34,6 +34,7 @@ export const DEFAULT_CUSTOM = {
   loyalty: { enabled: false, every_years: 3, extra_days: 1, max_extra: 5 }, // extra annual leave for years of service
   reminders: { enabled: false, days_before: 2 },                            // tell the employee and their backup before leave starts
   signature_on_report: false,           // the approver's signature on the leave report
+  skip_away: false,                     // an approver who is on leave: ask their cover, or pass the step over (people/away.js)
   // leave plans (intended leave, no approval): on or off, and who sees the plans of others. HR always does.
   // remind_days: how long before the planned leave the planner is emailed to request it or cancel it (0 = never)
   plans: { enabled: true, everyone: false, supervisors: true, people: [], remind_days: 7 },
@@ -51,7 +52,7 @@ function cleanCustom(given, cur) {
   const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
   const pl = { ...DEFAULT_CUSTOM.plans, ...(cur.plans || {}), ...(g.plans && typeof g.plans === 'object' ? g.plans : {}) };
   return {
-    past_requests: bool('past_requests'), negative: bool('negative'), signature_on_report: bool('signature_on_report'),
+    past_requests: bool('past_requests'), negative: bool('negative'), signature_on_report: bool('signature_on_report'), skip_away: bool('skip_away') === true,
     borrow_days: g.borrow_days === undefined ? cur.borrow_days : int(g.borrow_days, 0, 366, 0),
     min_service_months: g.min_service_months === undefined ? cur.min_service_months : int(g.min_service_months, 0, 60, 0),
     loyalty: { enabled: lo.enabled === true, every_years: int(lo.every_years, 1, 40, 3), extra_days: int(lo.extra_days, 1, 30, 1), max_extra: int(lo.max_extra, 1, 60, 5) },

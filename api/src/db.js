@@ -1510,6 +1510,8 @@ export async function initSchema() {
     'ALTER TABLE staff_requests ADD COLUMN attachment_ext VARCHAR(8) NULL',
     // An approver may be asked only from a given amount ("the director signs from 500,000"), when the organisation switches that on
     'ALTER TABLE companies ADD COLUMN request_amount_rules TINYINT(1) NOT NULL DEFAULT 0',
+    // Requests: hand a step to the cover of an approver who is on leave, or pass it over (see people/away.js)
+    'ALTER TABLE companies ADD COLUMN request_skip_away TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

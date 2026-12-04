@@ -11,6 +11,7 @@ import { notifyUser } from '../notify.js';
 import { APP_URL, L } from '../mailer.js';
 import { str, day, json } from './core.js';
 import { employeesFor } from './leave.js';
+import { passOver } from './away.js';
 
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 export const FIELD_TYPES = ['text', 'longtext', 'number', 'amount', 'date', 'choice'];
@@ -50,14 +51,16 @@ function cleanFields(list) {
 // steps: [{ kind: 'supervisor' } | { kind: 'person', employee_id }], in the order they approve
 // min_amount: the step is asked only when the request's amount reaches it (amount rules, Settings)
 const minOf = (s) => { const n = Number(String(s?.min_amount ?? '').replace(/[\s,]/g, '')); return Number.isFinite(n) && n > 0 && n <= 1e12 ? { min_amount: Math.round(n * 100) / 100 } : {}; };
+// required: this approver is waited for even while on leave (approvers on leave, Settings)
+const mustOf = (s) => (s?.required === true ? { required: true } : {});
 async function cleanSteps(companyId, list) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const s of list.slice(0, MAX_STEPS)) {
-    if (s?.kind === 'supervisor') { if (!out.some((x) => x.kind === 'supervisor')) out.push({ kind: 'supervisor', ...minOf(s) }); continue; }
+    if (s?.kind === 'supervisor') { if (!out.some((x) => x.kind === 'supervisor')) out.push({ kind: 'supervisor', ...minOf(s), ...mustOf(s) }); continue; }
     const id = Number(s?.employee_id);
     if (!id || out.some((x) => x.employee_id === id)) continue;
-    out.push({ kind: 'person', employee_id: id, ...minOf(s) });
+    out.push({ kind: 'person', employee_id: id, ...minOf(s), ...mustOf(s) });
   }
   const ids = out.filter((s) => s.kind === 'person').map((s) => s.employee_id);
   if (ids.length) {
@@ -95,8 +98,8 @@ async function seed(companyId) {
 }
 // What the organisation chose under Settings, Requests
 export async function getSettings(companyId) {
-  const [[c]] = await pool.query('SELECT request_attachments, request_amount_rules FROM companies WHERE id = ?', [companyId]);
-  return { attachments: !!c?.request_attachments, amount_rules: !!c?.request_amount_rules };
+  const [[c]] = await pool.query('SELECT request_attachments, request_amount_rules, request_skip_away FROM companies WHERE id = ?', [companyId]);
+  return { attachments: !!c?.request_attachments, amount_rules: !!c?.request_amount_rules, skip_away: !!c?.request_skip_away };
 }
 export async function listTypes(companyId, { all = false } = {}) {
   await seed(companyId);
@@ -148,12 +151,12 @@ export async function chainFor(companyId, type, employee, { amount = null, amoun
     if (amountRules && s.min_amount && Number(amount || 0) < Number(s.min_amount)) continue;
     const id = s.kind === 'supervisor' ? employee.supervisor_id : s.employee_id;
     if (!id || id === employee.id || wanted.some((c) => c.id === id)) continue;
-    wanted.push({ id, via: s.kind });
+    wanted.push({ id, via: s.kind, required: s.required === true });
   }
   if (!wanted.length) return [];
   const people = await employeesFor(companyId, wanted.map((c) => c.id));
   return wanted.map((c) => ({ ...c, p: people.find((x) => x.id === c.id) })).filter((c) => c.p)
-    .map((c, i) => ({ employee_id: c.p.id, name: c.p.name, user_id: c.p.user_id, order: i + 1, via: c.via, status: 'waiting' }));
+    .map((c, i) => ({ employee_id: c.p.id, name: c.p.name, user_id: c.p.user_id, order: i + 1, via: c.via, status: 'waiting', ...(c.required ? { required: true } : {}) }));
 }
 
 export const REQ = `SELECT r.id, r.company_id, r.type_id, r.type_name AS type, r.employee_id, r.title, r.field_values, r.amount, r.status, r.chain, r.current_step, r.needs_fulfil, r.fulfil_ids,
@@ -230,12 +233,15 @@ export async function createRequest({ companyId, employee, type, title, values, 
   const t = str(title, 190);
   if (!t) throw fail(400, 'Say in a few words what you are asking for');
   const { values: clean, amount } = cleanValues(type, values);
-  const chain = await chainFor(companyId, type, employee, { amount, amountRules: (await getSettings(companyId)).amount_rules });
+  const settings = await getSettings(companyId);
+  const chain = await chainFor(companyId, type, employee, { amount, amountRules: settings.amount_rules });
+  // an approver who is on leave today: their cover is asked, or the step is passed over
+  const step = settings.skip_away && chain.length ? (await passOver({ companyId, chain, step: 1, requesterId: employee.id })).step : 1;
   const [ins] = await pool.query(
-    'INSERT INTO staff_requests (company_id, type_id, type_name, employee_id, title, field_values, amount, chain, current_step, needs_fulfil, fulfil_ids, attachment_path, attachment_name, attachment_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)',
-    [companyId, type.id, type.name, employee.id, t, JSON.stringify(clean), amount, JSON.stringify(chain), type.fulfil ? 1 : 0, JSON.stringify(type.fulfil_ids || []), attachment?.path || null, attachment?.name || null, attachment?.ext || null]);
+    'INSERT INTO staff_requests (company_id, type_id, type_name, employee_id, title, field_values, amount, chain, current_step, needs_fulfil, fulfil_ids, attachment_path, attachment_name, attachment_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [companyId, type.id, type.name, employee.id, t, JSON.stringify(clean), amount, JSON.stringify(chain), step, type.fulfil ? 1 : 0, JSON.stringify(type.fulfil_ids || []), attachment?.path || null, attachment?.name || null, attachment?.ext || null]);
   const r = await requestById(ins.insertId);
-  await notifyApprovers(r, chain.filter((c) => c.order === 1));
+  await notifyApprovers(r, chain.filter((c) => c.order === step && c.status === 'waiting'));
   if (user) audit(user, 'request_created', `${type.name} request of ${r.employee}: ${t}`);
   return r;
 }
@@ -270,13 +276,14 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
     for (const c of chain) if (c.status === 'waiting') c.status = 'skipped';
     chain.push({ employee_id: viewer.employeeId || null, name: `${who} (HR)`, order: r.current_step, via: 'hr', status: 'approved', decided_at: stamp, comment: note });
   }
+  if (!done && (await getSettings(r.company_id)).skip_away) next = (await passOver({ companyId: r.company_id, chain, step: next, requesterId: r.employee_id })).step;
   const [saved] = await pool.query("UPDATE staff_requests SET chain = ?, current_step = ?, status = ?, decided_by_name = ?, decided_at = ? WHERE id = ? AND status = 'pending' AND current_step = ?",
     [JSON.stringify(chain), next, done ? 'approved' : 'pending', done ? who : null, done ? new Date() : null, r.id, r.current_step]);
   if (!saved.affectedRows) throw fail(409, GONE);
   if (done) {
     await tell(r.employee_user_id, r, L(`Your request was approved: ${r.type}`, `Votre demande a été approuvée : ${r.type}`), L(`${r.title}. Approved by ${who}.`, `${r.title}. Approuvée par ${who}.`));
     await tellFulfillers(r, who);
-  } else await notifyApprovers(r, chain.filter((x) => x.order === next), who);
+  } else await notifyApprovers(r, chain.filter((x) => x.order === next && x.status === 'waiting'), who);
   if (user) audit(user, 'request_approved', `${r.type} request of ${r.employee} ${done ? 'approved' : `approved at step ${r.current_step}`}: ${r.title}`);
   return requestById(r.id);
 }
@@ -300,4 +307,21 @@ export async function fulfil({ r, note = '', viewer, who, user }) {
   if (viewer.employeeId !== r.employee_id) await tell(r.employee_user_id, r, L(`Your request was issued: ${r.type}`, `Votre demande a été remise : ${r.type}`), L(`${r.title}. Confirmed by ${who}.`, `${r.title}. Confirmée par ${who}.`));
   if (user) audit(user, 'request_issued', `${r.type} request of ${r.employee} marked as issued: ${r.title}`);
   return requestById(r.id);
+}
+
+// Requests already waiting on someone whose leave has started: run every hour (index.js), and from Settings by HR.
+export async function passOverRequests(companyId = null) {
+  const [rows] = await pool.query(`${REQ} JOIN companies co ON co.id = r.company_id WHERE r.status = 'pending' AND co.request_skip_away = 1 AND co.people_enabled = 1${companyId ? ' AND r.company_id = ?' : ''}`, companyId ? [companyId] : []);
+  let moved = 0;
+  for (const r of rows) {
+    const chain = arr(r.chain);
+    if (!chain.length) continue;
+    const po = await passOver({ companyId: r.company_id, chain, step: r.current_step, requesterId: r.employee_id });
+    if (!po.changed) continue;
+    const [saved] = await pool.query("UPDATE staff_requests SET chain = ?, current_step = ? WHERE id = ? AND status = 'pending' AND current_step = ?", [JSON.stringify(chain), po.step, r.id, r.current_step]);
+    if (!saved.affectedRows) continue;
+    moved++;
+    await notifyApprovers(r, po.fresh);
+  }
+  return moved;
 }

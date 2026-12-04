@@ -2630,3 +2630,6 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .rq-modal label.row { justify-content: flex-start; }
 /* the amount from which an approver of a request type is asked */
 .rq-approver .rq-min { width: 150px; flex: none; padding: 6px 10px; }
+/* an approver passed over because they are on leave */
+.lv-step.away { color: var(--text-dim); }
+.rq-step.away { opacity: .75; border-style: dashed; }

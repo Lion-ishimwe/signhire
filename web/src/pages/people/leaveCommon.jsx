@@ -135,7 +135,7 @@ export function RequestDetail({ r, setError }) {
       {r.reason && <div><span>{t('lv_note')}</span>{r.reason}</div>}
       {r.backup && <div><span>{t('lv_cover')}</span>{r.backup}</div>}
       <div><span>{t('lv_filed')}</span>{when(r.created_at)}{r.requested_by_name ? ` ${t('lv_by_x').replace('{name}', r.requested_by_name)}` : ''}</div>
-      {r.chain.length > 0 && <div><span>{t('lv_approval')}</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {t(c.status === 'waiting' ? 'lv_step_waiting' : c.status === 'skipped' ? 'lv_step_skipped' : c.status === 'approved' ? 'lv_step_approved' : 'lv_step_declined')}</span>)}</div>}
+      {r.chain.length > 0 && <div><span>{t('lv_approval')}</span>{r.chain.map((c, i) => <span key={i} className={`lv-step ${c.status}`}>{c.order}. {c.name} · {t(c.status === 'waiting' ? 'lv_step_waiting' : c.status === 'skipped' ? 'lv_step_skipped' : c.status === 'away' ? 'lv_step_away' : c.status === 'approved' ? 'lv_step_approved' : 'lv_step_declined')}</span>)}</div>}
       {r.decided_by_name && r.status !== 'pending' && <div><span>{statusLabel(r.status, t)}</span>{t('lv_by_x').replace('{name}', r.decided_by_name)}{r.decided_at ? ` ${t('lv_on_x').replace('{date}', when(r.decided_at))}` : ''}</div>}
       {r.status === 'declined' && r.decline_reason && <div><span>{t('lv_reason')}</span>{r.decline_reason}</div>}
       {r.has_attachment && <div><span>{t('lv_proof')}</span><button type="button" className="pp-file-name" onClick={() => downloadFile(`/people/leave/requests/${r.id}/attachment`, r.attachment_name).catch((e) => setError(e.message))}>{r.attachment_name}</button></div>}

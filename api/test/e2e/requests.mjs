@@ -26,7 +26,7 @@ await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: t
 
 async function employee(first, extra = {}) {
   const email = `${first.toLowerCase()}-rq-${stamp}@test.invalid`;
-  const e = (await j('/people/employees', { method: 'POST', body: { first_name: first, last_name: 'Request', email, ...extra } }, A)).d;
+  const e = (await j('/people/employees', { method: 'POST', body: { first_name: first, last_name: 'Request', email, joining_date: '2024-03-01', ...extra } }, A)).d;
   const inv = (await j(`/people/employees/${e.id}/invite`, { method: 'POST' }, A)).d;
   const t0 = await login(email, inv.temp_password);
   await j('/auth/change-password', { method: 'POST', body: { current_password: inv.temp_password, new_password: `Req-${stamp}-Pass1` } }, t0);
@@ -183,6 +183,73 @@ ok('my requests lists what I sent', (await j(`${R}/mine`, {}, emp.token)).d.leng
   ok('and the shorter chain approves the request', done.d.status === 'approved' && !done.d.chain.some((c) => c.name === dir.name), done.d);
   await j(`${R}/settings`, { method: 'PUT', body: { amount_rules: false } }, A);
   ok('switching it off asks everyone again, and the amounts are kept on the type', names(await ask(10)) === [boss.name, fin.name, dir.name, store.name].join() && (await j(`${R}/types?all=1`, {}, A)).d.find((t) => t.id === tiered.d.id).steps[2].min_amount === 500000);
+}
+
+// ---- approvers on leave: their cover is asked, or the step is passed over; switched on under Settings
+{
+  const [[{ d0, d1, f0, f1 }]] = await pool.query("SELECT DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '%Y-%m-%d') AS d0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 6 DAY), '%Y-%m-%d') AS d1, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 20 DAY), '%Y-%m-%d') AS f0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 26 DAY), '%Y-%m-%d') AS f1");
+  const LV = '/people/leave';
+  const annual = (await j(`${LV}/settings`, {}, A)).d.types.find((t) => t.name === 'Annual leave').id;
+  const away = (who, cover) => j(`${LV}/requests`, { method: 'POST', body: { employee_id: who.id, type_id: annual, start_date: d0, end_date: d1, approved: true, backup_id: cover?.id } }, A);
+  const run = async () => (await j(`${R}/pass-over/run`, { method: 'POST' }, A)).d;
+  const get = async (id) => (await j(`${R}/${id}`, {}, A)).d;
+  const covering = (c, a) => `${c.name} (covering for ${a.name})`;
+  const step = (r, who) => r.chain.find((c) => c.name === who.name);
+  const ct = (await j(`${R}/types`, { method: 'POST', body: { name: `Cover test ${stamp}`, steps: [{ kind: 'supervisor' }, { kind: 'person', employee_id: fin.id }, { kind: 'person', employee_id: dir.id, required: true }] } }, A)).d.id;
+  const ctSteps = (await j(`${R}/types?all=1`, {}, A)).d.find((t) => t.id === ct).steps;
+  ok('an approver of a type can be marked always required', ctSteps[2].required === true && ctSteps[1].required === undefined, ctSteps);
+  const sendC = (who, title, type = ct) => j(R, { method: 'POST', body: { type_id: type, title } }, who.token);
+  const lv1 = await away(boss, store);
+  const w1 = (await sendC(emp, 'Waits for the boss')).d;
+  ok('while the setting is off the request waits for the approver on leave, and the check moves nothing', lv1.status === 201 && (await j(`${R}/settings`, {}, A)).d.skip_away === false && w1.waiting_on.join() === boss.name && (await run()).requests === 0 && (await get(w1.id)).waiting_on.join() === boss.name, { lv1: lv1.d, w1 });
+  const storeMails = await mailsBefore(store.email);
+  const on = await j(`${R}/settings`, { method: 'PUT', body: { skip_away: true } }, A);
+  ok('HR switches it on; employees cannot', on.d.skip_away === true && on.d.amount_rules === false && (await j(`${R}/settings`, { method: 'PUT', body: { skip_away: false } }, emp.token)).status === 403 && (await j(`${R}/pass-over/run`, { method: 'POST' }, emp.token)).status === 403);
+  const swept = await run();
+  const g1 = await get(w1.id);
+  ok('a request already waiting goes to the person covering, who is told; the trail says who is on leave and until when', swept.requests >= 1 && g1.status === 'pending' && g1.waiting_on.join() === covering(store, boss) && step(g1, boss).status === 'away' && step(g1, boss).away_until === d1
+    && (await mailsBefore(store.email)) > storeMails && (await run()).requests === 0, g1);
+  ok('the approver on leave no longer decides it; the cover does, and it goes on to the next approver', (await j(`${R}/${w1.id}/approve`, { method: 'POST' }, boss.token)).status === 403 && (await j(`${R}/inbox`, {}, store.token)).d.to_approve.some((x) => x.id === w1.id)
+    && (await j(`${R}/${w1.id}/approve`, { method: 'POST' }, store.token)).d.waiting_on.join() === fin.name);
+  const w2 = (await sendC(emp, 'Straight to the cover')).d;
+  ok('a new request goes straight to the cover', w2.waiting_on.join() === covering(store, boss) && w2.chain[0].status === 'away', w2);
+  await away(fin);
+  const a2 = (await j(`${R}/${w2.id}/approve`, { method: 'POST' }, store.token)).d;
+  ok('an approver on leave with nobody covering is passed over when their turn comes', a2.status === 'pending' && a2.waiting_on.join() === dir.name && step(a2, fin).status === 'away', a2);
+  ok('and what already waits on them moves on at the next check', (await run()).requests >= 1 && (await get(w1.id)).waiting_on.join() === dir.name);
+  await away(dir, other);
+  ok('an approver marked always required is waited for, even on leave', (await run()).requests >= 0 && (await get(w2.id)).waiting_on.join() === dir.name && step(await get(w2.id), dir).status === 'waiting');
+  const solo = (await j(`${R}/types`, { method: 'POST', body: { name: `Solo ${stamp}`, steps: [{ kind: 'person', employee_id: fin.id }] } }, A)).d.id;
+  const w3 = (await sendC(other, 'Nobody is in', solo)).d;
+  ok('when nobody is left on the chain the request goes to HR: it is never approved by itself', w3.status === 'pending' && w3.waiting_on.join() === 'HR' && w3.chain[0].status === 'away' && (await j(`${R}/${w3.id}/approve`, { method: 'POST' }, A)).d.status === 'approved', w3);
+  const own = (await j(`${R}/types`, { method: 'POST', body: { name: `Own cover ${stamp}`, steps: [{ kind: 'person', employee_id: boss.id }, { kind: 'person', employee_id: emp.id }] } }, A)).d.id;
+  const w4 = (await sendC(store, 'I cover my approver', own)).d;
+  ok('someone covering for their approver is not asked to approve their own request', w4.chain.length === 2 && w4.chain[0].status === 'away' && w4.waiting_on.join() === emp.name, w4);
+
+  // the same rule for leave, with its own switch under Leave settings
+  const [rulesWas] = await pool.query('SELECT kind, approver_id, scope, scope_ids, step FROM leave_approvers WHERE company_id = ?', [co.id]);
+  await pool.query('DELETE FROM leave_approvers WHERE company_id = ?', [co.id]);
+  await pool.query("INSERT INTO leave_approvers (company_id, kind, approver_id, scope, scope_ids, step) VALUES (?, 'supervisor', NULL, 'company', '[]', 1), (?, 'person', ?, 'company', '[]', 2)", [co.id, co.id, dir.id]);
+  const askLeave = (from, to) => j(`${LV}/requests`, { method: 'POST', body: { type_id: annual, start_date: from, end_date: to, reason: 'Rest' } }, emp.token);
+  const l1 = await askLeave(f0, f1);
+  const getL = async (id) => (await j(`${LV}/requests?status=pending`, {}, A)).d;
+  const leaveOf = async (id) => { const [[row]] = await pool.query('SELECT status, chain, current_step FROM leave_requests WHERE id = ?', [id]); return { ...row, chain: typeof row.chain === 'string' ? JSON.parse(row.chain) : row.chain }; };
+  const waitingL = (x) => x.chain.filter((c) => c.order === x.current_step && c.status === 'waiting').map((c) => c.name).join();
+  ok('leave: off by default, so a leave request waits for the approver who is on leave', l1.status === 201 && l1.d.waiting_on.join() === boss.name && (await run()).leave === 0, l1.d);
+  const lset = await j(`${LV}/settings`, { method: 'PUT', body: { custom: { skip_away: true } } }, A);
+  const sweptL = await run();
+  const x1 = await leaveOf(l1.d.id);
+  ok('leave: once on, the request goes to the cover of the approver on leave', lset.d.custom.skip_away === true && sweptL.leave === 1 && sweptL.requests === 0 && waitingL(x1) === covering(store, boss) && x1.chain.find((c) => c.name === boss.name).status === 'away', { sweptL, x1 });
+  const ap1 = await j(`${LV}/requests/${l1.d.id}/approve`, { method: 'POST' }, store.token);
+  const x2 = await leaveOf(l1.d.id);
+  ok('leave: the cover approves, and the next approver being away too, their cover is asked', ap1.status === 200 && x2.status === 'pending' && waitingL(x2) === covering(other, dir), { ap1: ap1.d, x2 });
+  const ap2 = await j(`${LV}/requests/${l1.d.id}/approve`, { method: 'POST' }, other.token);
+  ok('leave: and the second cover gives the final approval', ap2.status === 200 && (await leaveOf(l1.d.id)).status === 'approved', ap2.d);
+  void getL;
+  await j(`${LV}/settings`, { method: 'PUT', body: { custom: { skip_away: false } } }, A);
+  await pool.query('DELETE FROM leave_approvers WHERE company_id = ?', [co.id]);
+  for (const r of rulesWas) await pool.query('INSERT INTO leave_approvers (company_id, kind, approver_id, scope, scope_ids, step) VALUES (?, ?, ?, ?, ?, ?)', [co.id, r.kind, r.approver_id, r.scope, typeof r.scope_ids === 'string' ? r.scope_ids : JSON.stringify(r.scope_ids || []), r.step]);
+  await j(`${R}/settings`, { method: 'PUT', body: { skip_away: false } }, A);
 }
 
 // ---- a used type is switched off, not deleted; an unused one is deleted
