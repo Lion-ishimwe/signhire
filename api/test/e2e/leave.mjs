@@ -278,8 +278,9 @@ ok('the bonus is capped', bal(await mine(emp, NOW_Y + 3), 'Annual leave').loyalt
 await setRules({ loyalty: { enabled: false } });
 
 // a heads-up before leave starts
-const soon = new Date(Date.now() + 86400000); if (soon.getUTCDay() === 0) soon.setUTCDate(soon.getUTCDate() + 1);
-const soonDay = iso(soon);
+// tomorrow as the database counts days (the reminder compares with its own date), never a Sunday:
+// taken from the clock of this machine, it was today's date for two hours around midnight
+const [[{ soonDay }]] = await pool.query("SELECT DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL IF(DAYOFWEEK(DATE_ADD(CURDATE(), INTERVAL 1 DAY)) = 1, 2, 1) DAY), '%Y-%m-%d') AS soonDay");
 const upcoming = await j(`${L}/requests`, { method: 'POST', body: { employee_id: boss.id, type_id: type('Short-term sick leave').id, start_date: soonDay, end_date: soonDay, approved: true } }, A);
 ok('reminders are off until switched on', upcoming.status === 201 && (await j(`${L}/reminders/run`, { method: 'POST' }, A)).d.sent === 0, upcoming.d);
 await setRules({ reminders: { enabled: true, days_before: 5 } });
