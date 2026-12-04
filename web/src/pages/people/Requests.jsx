@@ -310,7 +310,7 @@ function TypeModal({ type, people, attachments, amountRules, skipAway, onClose, 
           <div className="rq-approver" key={i}>
             <b>{i + 1}</b><span style={{ flex: 1 }}>{s.kind === 'supervisor' ? t('rq_supervisor_of') : s.name}</span>
             {skipAway && <label className="row small" style={{ gap: 5, margin: 0, flex: 'none' }} title={t('rq_always_hint')}><input type="checkbox" checked={!!s.required} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, required: e.target.checked } : y)) }))} /> {t('rq_always')}</label>}
-            {amountRules && <input type="number" min="0" step="any" className="rq-min" placeholder={t('rq_min_ph')} aria-label={t('rq_min_label')} title={t('rq_min_label')} value={s.min_amount || ''} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, min_amount: e.target.value } : y)) }))} />}
+            {amountRules && <label className="rq-minwrap" title={t('rq_min_label')}><span>{t('rq_min_short')}</span><input type="number" min="0" step="any" className="rq-min" placeholder={t('rq_min_ph')} value={s.min_amount || ''} onChange={(e) => setF((x) => ({ ...x, steps: x.steps.map((y, n) => (n === i ? { ...y, min_amount: e.target.value } : y)) }))} /></label>}
             <button type="button" className="btn ghost sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('rq_up')}>↑</button>
             <button type="button" className="btn ghost sm" disabled={i === f.steps.length - 1} onClick={() => move(i, 1)} aria-label={t('rq_down')}>↓</button>
             <button type="button" className="btn ghost sm" onClick={() => setF({ ...f, steps: f.steps.filter((_, n) => n !== i) })} aria-label={t('rq_remove')}>✕</button>

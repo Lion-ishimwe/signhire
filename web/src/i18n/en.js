@@ -767,6 +767,8 @@ export default {
     rq_always_hint: "Tick \"Always required\" for an approver who must sign even when on leave: the request waits for their return.",
     rq_step_away: "on leave",
     rq_until: "until {date}",
+    rq_min_short: "Approves from amount",
+    rq_set_amount_where: "To set the amounts: under Request types below, click Edit on a type and fill in \"Approves from amount\" next to each approver. Leave it empty for an approver who approves every request.",
     doc_only_pdf: "Only PDF, Word and Excel files can be sent for signature.",
     doc_too_big: "The file is larger than 5 MB.",
     doc_all: "All",

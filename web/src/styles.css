@@ -2633,3 +2633,7 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 /* an approver passed over because they are on leave */
 .lv-step.away { color: var(--text-dim); }
 .rq-step.away { opacity: .75; border-style: dashed; }
+/* the labelled amount box beside an approver, and where to find it */
+.rq-minwrap { display: flex; flex-direction: column; gap: 2px; margin: 0; flex: none; }
+.rq-minwrap span { font-size: 11px; color: var(--text-dim); line-height: 1.2; }
+.rq-where { margin-top: 6px; max-width: 620px; color: var(--primary, #0055ff); font-weight: 600; }

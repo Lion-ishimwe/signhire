@@ -24,7 +24,7 @@ export default function RequestSettings() {
           <label className="switch"><input type="checkbox" checked={s.attachments} aria-label={t('rq_set_attach')} onChange={(e) => save({ attachments: e.target.checked })} /><span className="slider" /></label>
         </div>
         <div className="row" style={{ justifyContent: 'space-between', gap: 16, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
-          <div><strong>{t('rq_set_amount')}</strong><div className="small dim" style={{ maxWidth: 620 }}>{t('rq_set_amount_d')}</div></div>
+          <div><strong>{t('rq_set_amount')}</strong><div className="small dim" style={{ maxWidth: 620 }}>{t('rq_set_amount_d')}</div>{s.amount_rules && <div className="small rq-where">{t('rq_set_amount_where')}</div>}</div>
           <label className="switch"><input type="checkbox" checked={s.amount_rules} aria-label={t('rq_set_amount')} onChange={(e) => save({ amount_rules: e.target.checked })} /><span className="slider" /></label>
         </div>
         <div className="row" style={{ justifyContent: 'space-between', gap: 16, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>

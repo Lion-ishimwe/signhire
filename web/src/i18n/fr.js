@@ -767,6 +767,8 @@ export default {
     rq_always_hint: "Cochez « Toujours requis » pour un approbateur qui doit signer même en congé : la demande attend son retour.",
     rq_step_away: "en congé",
     rq_until: "jusqu’au {date}",
+    rq_min_short: "Approuve à partir de",
+    rq_set_amount_where: "Pour fixer les montants : sous Types de demande ci-dessous, cliquez sur Modifier pour un type et remplissez « Approuve à partir de » à côté de chaque approbateur. Laissez vide pour un approbateur qui approuve chaque demande.",
     doc_only_pdf: "Seuls les fichiers PDF, Word et Excel peuvent être envoyés à signer.",
     doc_too_big: "Le fichier dépasse 5 Mo.",
     doc_all: "Tous",
