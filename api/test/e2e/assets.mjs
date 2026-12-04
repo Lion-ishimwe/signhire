@@ -104,6 +104,42 @@ await j('/people/me/signature', { method: 'PUT', body: { signature: PNG } }, oth
 const saved = await j(`${R}/${pend.id}/accept`, { method: 'POST', body: { use_saved: true } }, other.token);
 ok('the signature saved on the profile can be used instead', (await j(`${R}/status`, {}, other.token)).d.has_saved_signature === true && saved.d.status === 'accepted' && saved.d.signed === true && (await j(`${R}/${pend.id}`, {}, A)).d.signature === PNG, saved.d);
 
+// ---- the buttons of the email: a private link, no sign-in
+{
+  const { default: crypto } = await import('node:crypto');
+  const P = '/public/asset';
+  const link = async (assetId) => { const t = crypto.randomBytes(24).toString('hex'); await pool.query('INSERT INTO asset_tokens (token_hash, asset_id, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))', [crypto.createHash('sha256').update(t).digest('hex'), assetId]); return t; };
+  const tokensBefore = (await pool.query('SELECT COUNT(*) AS n FROM asset_tokens'))[0][0].n;
+  await j(`${R}/settings`, { method: 'PUT', body: { signature: false } }, A);
+  const e1 = (await j(R, { method: 'POST', body: { employee_id: emp.id, name: 'Mouse', category: 'other', serial: 'M-1' } }, A)).d;
+  const [mail] = await pool.query('SELECT body FROM mail_outbox WHERE to_email = ? ORDER BY id DESC LIMIT 1', [emp.email]);
+  ok('assigning an item makes its private link, and the email describes the item', (await pool.query('SELECT COUNT(*) AS n FROM asset_tokens'))[0][0].n === tokensBefore + 1 && mail[0].body.includes('Mouse') && mail[0].body.includes('M-1'), mail[0]);
+  const t1 = await link(e1.id);
+  const seen = await j(`${P}/${t1}`);
+  ok('the link shows the item without signing in, and reading it confirms nothing', seen.status === 200 && seen.d.can_answer === true && seen.d.item.name === 'Mouse' && seen.d.employee === emp.name && seen.d.signature === false && (await j(`${R}/${e1.id}`, {}, A)).d.status === 'pending'
+    && (await j(`${P}/nope`)).status === 404 && (await j(`${P}/${t1}`, { method: 'POST', body: {} })).status === 400, seen.d);
+  const one = await j(`${P}/${t1}`, { method: 'POST', body: { action: 'accept' } });
+  const after = (await j(`${R}/${e1.id}`, {}, A)).d;
+  ok('one click from the email confirms the item, in the name of the employee', one.status === 200 && one.d.item.status === 'accepted' && one.d.can_answer === false && after.status === 'accepted' && after.ack_name === emp.name && after.acknowledged.serial === 'M-1'
+    && (await j(`${P}/${t1}`, { method: 'POST', body: { action: 'accept' } })).status === 409, { one: one.d, after });
+  const e2 = (await j(R, { method: 'POST', body: { employee_id: emp.id, name: 'Headset' } }, A)).d;
+  const t2 = await link(e2.id);
+  ok('saying "not received" from the email needs the reason too', (await j(`${P}/${t2}`, { method: 'POST', body: { action: 'dispute' } })).status === 400 && (await j(`${P}/${t2}`, { method: 'POST', body: { action: 'dispute', reason: 'Never handed to me' } })).d.item.status === 'disputed'
+    && (await j(`${R}/${e2.id}`, {}, A)).d.dispute_reason === 'Never handed to me');
+  await j(`${R}/settings`, { method: 'PUT', body: { signature: true } }, A);
+  const e3 = (await j(R, { method: 'POST', body: { employee_id: emp.id, name: 'Monitor' } }, A)).d;
+  const t3 = await link(e3.id);
+  const noSig = await j(`${P}/${t3}`, { method: 'POST', body: { action: 'accept' } });
+  const withSig = await j(`${P}/${t3}`, { method: 'POST', body: { action: 'accept', signature: PNG } });
+  ok('when a signature is asked, the link asks for it too and keeps it', (await j(`${P}/${t3}`)).d.item.status === 'accepted' && noSig.status === 400 && withSig.status === 200 && (await j(`${R}/${e3.id}`, {}, A)).d.signature === PNG, { noSig: noSig.d });
+  const e4 = (await j(R, { method: 'POST', body: { employee_id: emp.id, name: 'Old link item' } }, A)).d;
+  const t4 = await link(e4.id);
+  await pool.query('UPDATE asset_tokens SET expires_at = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE asset_id = ?', [e4.id]);
+  ok('an expired link shows the item but confirms nothing', (await j(`${P}/${t4}`)).d.can_answer === false && (await j(`${P}/${t4}`, { method: 'POST', body: { action: 'accept', signature: PNG } })).status === 410 && (await j(`${R}/${e4.id}`, {}, A)).d.status === 'pending');
+  for (const x of [e1, e2, e3, e4]) await pool.query('DELETE FROM employee_assets WHERE id = ?', [x.id]);
+  ok('a removed item takes its link with it', (await j(`${P}/${t1}`)).status === 404);
+}
+
 // ---- lists
 const all = await j(`${R}/all`, {}, A);
 ok('the list has every item with counts per status', all.d.items.length === 3 && all.d.counts.accepted === 2 && all.d.counts.returned === 1 && all.d.counts.pending === 0 && all.d.held_by_leavers === 0, all.d.counts);

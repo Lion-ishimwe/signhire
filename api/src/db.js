@@ -1527,6 +1527,13 @@ export async function initSchema() {
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )`,
     'ALTER TABLE companies ADD COLUMN asset_settings JSON NULL',
+    // The "I received this" button of the email: one private link per assigned item, for the employee it was assigned to
+    `CREATE TABLE IF NOT EXISTS asset_tokens (
+      id INT AUTO_INCREMENT PRIMARY KEY, token_hash CHAR(64) NOT NULL, asset_id INT NOT NULL,
+      expires_at DATETIME NOT NULL, used_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_asset_token (token_hash), INDEX idx_asset_token_asset (asset_id),
+      FOREIGN KEY (asset_id) REFERENCES employee_assets(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

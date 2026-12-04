@@ -7,7 +7,9 @@
 //   accepted  the employee confirmed they received it (with a signature when the organisation asks for one)
 //   disputed  the employee says they did not receive it, with a reason
 //   returned  it came back, in a stated condition
+import crypto from 'node:crypto';
 import { Router } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import ExcelJS from 'exceljs';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
@@ -87,11 +89,27 @@ const describe = (a) => `${a.name}${a.serial ? ` (${a.serial})` : ''}`;
 const tell = (userId, key, a, subject, body, button) => (userId
   ? notifyUser(userId, key, { subject, body, link: '/my/assets', companyId: a.company_id, buttons: [{ label: button, url: `${APP_URL}/my/assets`, kind: 'primary' }] }).catch((e) => console.error('asset notification failed:', e.message))
   : null);
-const askEmployee = (a) => tell(a.employee_user_id, 'asset_assigned', a,
-  L(`An item was assigned to you: ${describe(a)}`, `Un article vous a été attribué : ${describe(a)}`),
-  L(`${a.assigned_by_name} recorded that you received ${describe(a)} on ${a.given_on}. Open My items to confirm that you received it, or to say that you did not.`,
-    `${a.assigned_by_name} a enregistré que vous avez reçu ${describe(a)} le ${a.given_on}. Ouvrez Mes articles pour confirmer la réception, ou pour signaler que vous ne l’avez pas reçu.`),
-  L('Open My items', 'Ouvrir Mes articles'));
+// ---- the buttons of the email: a private link per item, for the employee it was assigned to
+const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const LINK_DAYS = 30;
+async function answerLink(assetId) {
+  const token = crypto.randomBytes(24).toString('hex');
+  await pool.query('INSERT INTO asset_tokens (token_hash, asset_id, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? DAY))', [hash(token), assetId, LINK_DAYS]);
+  return `${APP_URL}/approve/asset/${token}`;
+}
+async function askEmployee(a) {
+  if (!a.employee_user_id) return;
+  const link = await answerLink(a.id);
+  await notifyUser(a.employee_user_id, 'asset_assigned', {
+    subject: L(`An item was assigned to you: ${describe(a)}`, `Un article vous a été attribué : ${describe(a)}`),
+    body: L(`${a.assigned_by_name} recorded that you received ${describe(a)} on ${a.given_on}. Open My items to confirm that you received it, or to say that you did not.`,
+      `${a.assigned_by_name} a enregistré que vous avez reçu ${describe(a)} le ${a.given_on}. Ouvrez Mes articles pour confirmer la réception, ou pour signaler que vous ne l’avez pas reçu.`),
+    emailBody: L(`Hello ${a.employee},\n\n${a.assigned_by_name} recorded that you received this item on ${a.given_on}:\n\n${a.name}${a.serial ? `\nSerial or tag number: ${a.serial}` : ''}\nCondition: ${a.condition_out}${a.note ? `\nNote: ${a.note}` : ''}\n\nPlease confirm that you received it, with the button below. If you did not receive it, say so and the person who assigned it will check.`,
+      `Bonjour ${a.employee},\n\n${a.assigned_by_name} a enregistré que vous avez reçu cet article le ${a.given_on} :\n\n${a.name}${a.serial ? `\nNuméro de série ou d’inventaire : ${a.serial}` : ''}${a.note ? `\nNote : ${a.note}` : ''}\n\nVeuillez confirmer la réception avec le bouton ci-dessous. Si vous ne l’avez pas reçu, indiquez-le et la personne qui l’a attribué vérifiera.`),
+    link: '/my/assets', companyId: a.company_id,
+    buttons: [{ label: L('I received this', 'J’ai reçu ceci'), url: `${link}?do=accept`, kind: 'approve' }, { label: L('I did not receive this', 'Je n’ai pas reçu ceci'), url: `${link}?do=dispute`, kind: 'decline' }, { label: L('View details', 'Voir le détail'), url: `${link}?do=view`, kind: 'plain' }],
+  }).catch((e) => console.error('asset notification failed:', e.message));
+}
 
 router.get('/status', wrap(async (req, res) => {
   let saved = false;
@@ -192,32 +210,44 @@ router.delete('/:id', assigner, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ---- the employee's answer
+// ---- the employee's answer: the same from the signed-in page and from the link of the email
+async function byId(id) {
+  const [[a]] = await pool.query(`${SEL} WHERE a.id = ?`, [id]);
+  return a || null;
+}
+// who: the name written on the confirmation; user: for the audit log
+async function acceptAsset(a, { settings, signature = null, useSaved = false, who, user }) {
+  if (a.status !== 'pending') throw fail(409, a.status === 'accepted' ? 'You already confirmed this item' : 'This item is not waiting for your confirmation');
+  let sig = null;
+  if (settings.signature) {
+    if (useSaved === true) { const [[e]] = await pool.query('SELECT signature FROM employees WHERE id = ?', [a.employee_id]); sig = e?.signature || null; } else sig = signature || null;
+    if (!isImage(sig, 600_000)) throw fail(400, 'Sign to confirm that you received the item');
+  }
+  const snapshot = { name: a.name, category: a.category, serial: a.serial, condition_out: a.condition_out, value: a.value == null ? null : Number(a.value), given_on: a.given_on, note: a.note, assigned_by_name: a.assigned_by_name };
+  const [saved] = await pool.query("UPDATE employee_assets SET status = 'accepted', ack_at = NOW(), ack_name = ?, ack_signature = ?, snapshot = ? WHERE id = ? AND status = 'pending'", [who, sig, JSON.stringify(snapshot), a.id]);
+  if (!saved.affectedRows) throw fail(409, 'This item changed a moment ago. Refresh to see where it stands.');
+  await tell(a.assigned_by_user, 'asset_answered', a, L(`${a.employee} confirmed receiving ${describe(a)}`, `${a.employee} a confirmé la réception de ${describe(a)}`), L('The confirmation is kept on the item.', 'La confirmation est conservée sur l’article.'), L('Open Assets', 'Ouvrir Actifs'));
+  audit(user, 'asset_accepted', `${a.employee} confirmed receiving ${describe(a)}${sig ? ' (signed)' : ''}`);
+}
+async function disputeAsset(a, { reason, user }) {
+  if (a.status !== 'pending') throw fail(409, 'This item is not waiting for your confirmation');
+  const why = str(reason, 500);
+  if (!why) throw fail(400, 'Say why, so the person who assigned it can check');
+  const [saved] = await pool.query("UPDATE employee_assets SET status = 'disputed', dispute_reason = ? WHERE id = ? AND status = 'pending'", [why, a.id]);
+  if (!saved.affectedRows) throw fail(409, 'This item changed a moment ago. Refresh to see where it stands.');
+  await tell(a.assigned_by_user, 'asset_answered', a, L(`${a.employee} says they did not receive ${describe(a)}`, `${a.employee} indique ne pas avoir reçu ${describe(a)}`), L(`Their reason: ${why}`, `Son motif : ${why}`), L('Open Assets', 'Ouvrir Actifs'));
+  audit(user, 'asset_disputed', `${a.employee} says they did not receive ${describe(a)}: ${why}`);
+}
 router.post('/:id/accept', wrap(async (req, res) => {
   const a = await load(req);
   if (a.employee_id !== req.me?.id) throw fail(403, 'Only the person the item was assigned to can confirm it');
-  if (a.status !== 'pending') throw fail(409, a.status === 'accepted' ? 'You already confirmed this item' : 'This item is not waiting for your confirmation');
-  let signature = null;
-  if (req.settings.signature) {
-    if (req.body?.use_saved === true) { const [[e]] = await pool.query('SELECT signature FROM employees WHERE id = ?', [req.me.id]); signature = e?.signature || null; } else signature = req.body?.signature || null;
-    if (!isImage(signature, 600_000)) throw fail(400, 'Sign to confirm that you received the item');
-  }
-  const snapshot = { name: a.name, category: a.category, serial: a.serial, condition_out: a.condition_out, value: a.value == null ? null : Number(a.value), given_on: a.given_on, note: a.note, assigned_by_name: a.assigned_by_name };
-  const [saved] = await pool.query("UPDATE employee_assets SET status = 'accepted', ack_at = NOW(), ack_name = ?, ack_signature = ?, snapshot = ? WHERE id = ? AND status = 'pending'", [req.user.name || a.employee, signature, JSON.stringify(snapshot), a.id]);
-  if (!saved.affectedRows) throw fail(409, 'This item changed a moment ago. Refresh to see where it stands.');
-  await tell(a.assigned_by_user, 'asset_answered', a, L(`${a.employee} confirmed receiving ${describe(a)}`, `${a.employee} a confirmé la réception de ${describe(a)}`), L('The confirmation is kept on the item.', 'La confirmation est conservée sur l’article.'), L('Open Assets', 'Ouvrir Actifs'));
-  audit(req.user, 'asset_accepted', `${a.employee} confirmed receiving ${describe(a)}${signature ? ' (signed)' : ''}`);
+  await acceptAsset(a, { settings: req.settings, signature: req.body?.signature, useSaved: req.body?.use_saved, who: req.user.name || a.employee, user: req.user });
   res.json(shape(await load(req), viewerOf(req)));
 }));
 router.post('/:id/dispute', wrap(async (req, res) => {
   const a = await load(req);
   if (a.employee_id !== req.me?.id) throw fail(403, 'Only the person the item was assigned to can answer');
-  if (a.status !== 'pending') throw fail(409, 'This item is not waiting for your confirmation');
-  const why = str(req.body?.reason, 500);
-  if (!why) throw fail(400, 'Say why, so the person who assigned it can check');
-  await pool.query("UPDATE employee_assets SET status = 'disputed', dispute_reason = ? WHERE id = ? AND status = 'pending'", [why, a.id]);
-  await tell(a.assigned_by_user, 'asset_answered', a, L(`${a.employee} says they did not receive ${describe(a)}`, `${a.employee} indique ne pas avoir reçu ${describe(a)}`), L(`Their reason: ${why}`, `Son motif : ${why}`), L('Open Assets', 'Ouvrir Actifs'));
-  audit(req.user, 'asset_disputed', `${a.employee} says they did not receive ${describe(a)}: ${why}`);
+  await disputeAsset(a, { reason: req.body?.reason, user: req.user });
   res.json(shape(await load(req), viewerOf(req)));
 }));
 
@@ -242,5 +272,45 @@ router.get('/:id', wrap(async (req, res) => {
   const [[s]] = await pool.query('SELECT ack_signature FROM employee_assets WHERE id = ?', [a.id]);
   res.json({ ...shape(a, viewerOf(req)), signature: s?.ack_signature || null });
 }));
+
+// ---- the link of the email (no sign-in: the link is the proof of who they are). Reading it changes nothing; an answer is a POST from the page.
+export const assetPublicRoutes = Router();
+const limiter = rateLimit({
+  windowMs: 10 * 60 * 1000, limit: 60, keyGenerator: (req) => ipKeyGenerator(req.ip), standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many attempts. Please wait a few minutes and try again.' },
+});
+async function fromLink(req, res) {
+  const token = String(req.params.token || '');
+  const [[t]] = /^[a-f0-9]{48}$/.test(token) ? await pool.query('SELECT id, asset_id, expires_at FROM asset_tokens WHERE token_hash = ?', [hash(token)]) : [[]];
+  if (!t) { res.status(404).json({ error: 'This link is not valid. Open Signhire and look under Assets.' }); return null; }
+  const a = await byId(t.asset_id);
+  const [[org]] = a ? await pool.query('SELECT name, people_enabled FROM companies WHERE id = ?', [a.company_id]) : [[]];
+  if (!a || !org?.people_enabled) { res.status(404).json({ error: 'This item no longer exists.' }); return null; }
+  return { t, a, expired: new Date(t.expires_at) < new Date(), organization: org.name || 'Signhire', settings: await assetSettings(a.company_id) };
+}
+const summary = ({ a, expired, organization, settings }) => ({
+  organization, employee: a.employee, signature: settings.signature,
+  item: { name: a.name, category: a.category, serial: a.serial, condition_out: a.condition_out, value: a.value == null ? null : Number(a.value), given_on: a.given_on, note: a.note, assigned_by_name: a.assigned_by_name,
+    status: a.status, ack_at: a.ack_at, dispute_reason: a.dispute_reason, returned_on: a.returned_on },
+  can_answer: a.status === 'pending' && !expired, expired,
+});
+assetPublicRoutes.get('/:token', limiter, async (req, res) => { const x = await fromLink(req, res); if (x) res.json(summary(x)); });
+assetPublicRoutes.post('/:token', limiter, async (req, res) => {
+  const x = await fromLink(req, res);
+  if (!x) return;
+  const action = ['accept', 'dispute'].includes(req.body?.action) ? req.body.action : null;
+  if (!action) return res.status(400).json({ error: 'Choose to confirm, or to say you did not receive it' });
+  if (x.expired) return res.status(410).json({ error: 'This link has expired. Open Signhire and look under Assets.' });
+  const user = { id: x.a.employee_user_id, company_id: x.a.company_id, role: 'candidate', name: `${x.a.employee} (from the email)` };
+  try {
+    if (action === 'accept') await acceptAsset(x.a, { settings: x.settings, signature: req.body?.signature, who: x.a.employee, user });
+    else await disputeAsset(x.a, { reason: req.body?.reason, user });
+    await pool.query('UPDATE asset_tokens SET used_at = NOW() WHERE id = ?', [x.t.id]);
+    res.json(summary(await fromLink(req, res)));
+  } catch (e) {
+    if (!e.status) throw e;
+    res.status(e.status).json({ error: e.message });
+  }
+});
 
 export default router;

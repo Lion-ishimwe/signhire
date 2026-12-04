@@ -61,6 +61,7 @@ const MyDocuments = lazy(() => import('./pages/documents/MyDocuments.jsx'))
 const SignPage = lazy(() => import('./pages/public/SignPage.jsx'))
 const LeaveDecide = lazy(() => import('./pages/public/LeaveDecide.jsx'))
 const RequestDecide = lazy(() => import('./pages/public/RequestDecide.jsx'))
+const AssetConfirm = lazy(() => import('./pages/public/AssetConfirm.jsx'))
 const Requests = lazy(() => import('./pages/people/Requests.jsx'))
 const Assets = lazy(() => import('./pages/people/Assets.jsx'))
 const PsychApprove = lazy(() => import('./pages/public/PsychApprove.jsx'))
@@ -126,6 +127,7 @@ export default function App() {
         <Route path="/sign/:token" element={<SignPage />} />
         <Route path="/leave/decide/:token" element={<LeaveDecide />} />
         <Route path="/approve/request/:token" element={<RequestDecide />} />
+        <Route path="/approve/asset/:token" element={<AssetConfirm />} />
         <Route path="/leave/plan/:token" element={<PlanDecide />} />
         <Route path="/approve/psychometric/:token" element={<PsychApprove />} />
         <Route path="/reset/:token" element={<ResetPassword />} />
