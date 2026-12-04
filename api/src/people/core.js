@@ -129,7 +129,7 @@ export async function listEmployees(companyId, q = {}) {
   for (const k of ['department_id', 'branch_id', 'client_id']) if (Number(q[k]) > 0) { where.push(`e.${k} = ?`); params.push(Number(q[k])); }
   const text = str(q.q, 100);
   if (text) { where.push("(CONCAT(e.first_name, ' ', e.last_name) LIKE ? OR e.email LIKE ? OR e.job_title LIKE ? OR e.employee_no LIKE ?)"); params.push(...Array(4).fill(`%${text}%`)); }
-  const [rows] = await pool.query(`SELECT ${COLS}, (e.photo IS NOT NULL) AS has_photo ${JOINS} WHERE ${where.join(' AND ')} ORDER BY e.first_name, e.last_name LIMIT 2000`, params);
+  const [rows] = await pool.query(`SELECT ${COLS}, (e.photo IS NOT NULL) AS has_photo, (SELECT u.twofa_enabled FROM users u WHERE u.id = e.user_id) AS twofa_enabled ${JOINS} WHERE ${where.join(' AND ')} ORDER BY e.first_name, e.last_name LIMIT 2000`, params);
   const [counts] = await pool.query('SELECT status, COUNT(*) AS n FROM employees WHERE company_id = ? AND deleted_at IS NULL GROUP BY status', [companyId]);
   return { employees: rows, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) };
 }

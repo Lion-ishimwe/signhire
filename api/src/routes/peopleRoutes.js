@@ -284,6 +284,44 @@ router.delete('/employees/:id', hr, async (req, res) => {
 });
 
 // Invite: the employee gets a sign-in account (or their existing one is linked) and an email
+// ---- the account of an employee, from the Employees page: a new temporary password, and switching two-step sign-in off
+// Someone who manages People without being an admin may do this for ordinary employee accounts only, never for staff accounts.
+async function accountOf(req, res, e) {
+  if (!e.user_id) { res.status(409).json({ error: `${e.first_name} has no account yet: send the invitation first` }); return null; }
+  const [[u]] = await pool.query('SELECT id, name, email, role, company_id, twofa_enabled FROM users WHERE id = ? AND company_id = ? AND deleted_at IS NULL', [e.user_id, req.user.company_id]);
+  if (!u) { res.status(404).json({ error: 'The account of this employee was not found' }); return null; }
+  if (u.role !== 'candidate' && req.user.role !== 'admin') { res.status(403).json({ error: 'Only an admin can do this for a staff account' }); return null; }
+  if (u.id === req.user.id) { res.status(400).json({ error: 'Use Settings to change your own password or two-step sign-in' }); return null; }
+  return u;
+}
+router.post('/employees/:id/reset-password', hr, async (req, res) => {
+  const e = await load(req, res);
+  if (!e) return;
+  if (NO_ACCESS.has(e.status)) return res.status(409).json({ error: `${e.first_name} is ${e.status}: set them back to Active first` });
+  const u = await accountOf(req, res, e);
+  if (!u) return;
+  const password = crypto.randomBytes(9).toString('base64url');
+  await pool.query('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', [await bcrypt.hash(password, 10), u.id]);
+  await sendMail({
+    companyId: u.company_id, to: u.email,
+    subject: L('Signhire — password reset by administrator', 'Signhire : mot de passe réinitialisé par un administrateur'),
+    body: L(`Hello ${u.name || ''},\n\nYour password was reset by an administrator.\nTemporary password: ${password}\n\nYou will be asked to change it on next login.`,
+      `Bonjour ${u.name || ''},\n\nVotre mot de passe a été réinitialisé par un administrateur.\nMot de passe temporaire : ${password}\n\nVous devrez le changer lors de votre prochaine connexion.`),
+  }).catch((err) => console.error('reset password mail failed:', err.message));
+  audit(req.user, 'password_reset', `Reset password for ${u.email} (from Employees)`);
+  res.json({ ok: true, email: u.email });
+});
+router.post('/employees/:id/reset-2fa', hr, async (req, res) => {
+  const e = await load(req, res);
+  if (!e) return;
+  const u = await accountOf(req, res, e);
+  if (!u) return;
+  if (!u.twofa_enabled) return res.status(409).json({ error: `${e.first_name} does not use two-step sign-in` });
+  await pool.query('UPDATE users SET twofa_enabled = 0, totp_secret = NULL WHERE id = ?', [u.id]);
+  audit(req.user, '2fa_reset', `Reset 2FA for ${u.email} (from Employees)`);
+  res.json({ ok: true });
+});
+
 router.post('/employees/:id/invite', hr, async (req, res) => {
   const e = await load(req, res);
   if (!e) return;

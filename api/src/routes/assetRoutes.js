@@ -135,7 +135,7 @@ router.put('/settings', hr, wrap(async (req, res) => {
   audit(req.user, 'asset_settings_saved', `Asset settings changed: signature ${cur.signature ? 'asked' : 'not asked'}, ${cur.assigners.length} extra assigner(s)`);
   res.json({ signature: cur.signature, assigners: cur.assigners });
 }));
-router.get('/people', assigner, wrap(async (req, res) => res.json((await employeesFor(req.user.company_id)).map((e) => ({ id: e.id, name: e.name, job_title: e.job_title || null, employee_no: e.employee_no || null })))));
+router.get('/people', assigner, wrap(async (req, res) => res.json((await employeesFor(req.user.company_id)).map((e) => ({ id: e.id, name: e.name, job_title: e.job_title || null, employee_no: e.employee_no || null, department: e.department || null })))));
 
 // ---- lists
 router.get('/mine', wrap(async (req, res) => {

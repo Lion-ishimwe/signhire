@@ -159,6 +159,26 @@ ok('until they are returned', (await j(`${R}/all`, {}, A)).d.held_by_leavers ===
 await j(`${R}/settings`, { method: 'PUT', body: { assigners: [] } }, A);
 ok('someone removed from the assigners can no longer assign or see every item', (await j(`${R}/status`, {}, it.token)).d.can_assign === false && (await j(`${R}/all`, {}, it.token)).status === 403);
 
+// ---- the account actions of the Employees page
+{
+  const E = `/people/employees/${emp.id}`;
+  const bare = (await j('/people/employees', { method: 'POST', body: { first_name: 'Nora', last_name: 'Noaccount', email: `nora-as-${stamp}@test.invalid` } }, A)).d;
+  ok('an employee with no account has no password or 2FA to reset', (await j(`/people/employees/${bare.id}/reset-password`, { method: 'POST' }, A)).status === 409 && (await j(`/people/employees/${bare.id}/reset-2fa`, { method: 'POST' }, A)).status === 409);
+  ok('only HR does this', (await j(`${E}/reset-password`, { method: 'POST' }, it.token)).status === 403 && (await j(`${E}/reset-2fa`, { method: 'POST' }, it.token)).status === 403);
+  const m0 = await mails(emp.email);
+  const rp = await j(`${E}/reset-password`, { method: 'POST' }, A);
+  const [[u1]] = await pool.query('SELECT must_change_password FROM users WHERE id = ?', [emp.userId]);
+  ok('resetting the password emails a temporary one, which must be changed at sign-in; the old one stops working', rp.status === 200 && rp.d.email === emp.email && !('temp_password' in rp.d) && (await mails(emp.email)) === m0 + 1 && u1.must_change_password === 1
+    && !(await login(emp.email, `Ast-${stamp}-Pass1`)), rp.d);
+  ok('with no two-step sign-in there is nothing to reset', (await j(`${E}/reset-2fa`, { method: 'POST' }, A)).status === 409);
+  await pool.query("UPDATE users SET twofa_enabled = 1, totp_secret = 'JBSWY3DPEHPK3PXP' WHERE id = ?", [emp.userId]);
+  const listed = (await j('/people/employees', {}, A)).d.employees.find((x) => x.id === emp.id);
+  const r2 = await j(`${E}/reset-2fa`, { method: 'POST' }, A);
+  const [[u2]] = await pool.query('SELECT twofa_enabled, totp_secret FROM users WHERE id = ?', [emp.userId]);
+  ok('the list says who uses two-step sign-in, and resetting it switches it off', !!listed.twofa_enabled && r2.status === 200 && u2.twofa_enabled === 0 && u2.totp_secret === null, { listed: listed.twofa_enabled, u2 });
+  ok('someone who has left gets no new password', (await j(`/people/employees/${other.id}/reset-password`, { method: 'POST' }, A)).status === 409);
+}
+
 await pool.query('UPDATE companies SET asset_settings = ? WHERE id = ?', [co.asset_settings ? JSON.stringify(co.asset_settings) : null, co.id]);
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: !!co.people_enabled } }, S);
 console.log(out.join('\n'));

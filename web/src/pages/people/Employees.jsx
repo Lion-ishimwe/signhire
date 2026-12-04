@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadFile } from '../../api.js'
 import Icon from '../../components/icons.jsx'
+import { useConfirm } from '../../components/Confirm.jsx'
 import { STATUS, SECTION_NAMES, Avatar, StatusBadge, SectionFields, fullName, readFile, when } from './common.jsx'
 
 // People -> Employees: the directory. Filter by status, department, branch
@@ -52,7 +53,8 @@ export default function Employees() {
       ) : (
         <div className="pp-grid">
           {data.employees.map((e) => (
-            <Link className="pp-card" key={e.id} to={`/people/employees/${e.id}`}>
+            <div className="pp-card-wrap" key={e.id}>
+            <Link className="pp-card" to={`/people/employees/${e.id}`}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}><Avatar e={e} px={48} /><StatusBadge status={e.status} /></div>
               <strong className="pp-card-name">{fullName(e)}</strong>
               <div className="small dim">{e.job_title || 'No job title'}</div>
@@ -64,6 +66,8 @@ export default function Employees() {
               </div>
               <div className="small dim pp-card-foot">{e.employee_no}{e.user_id ? '' : ' · not invited yet'}</div>
             </Link>
+            <EmployeeMenu e={e} onDone={load} say={(m) => { setError(''); setInfo(m) }} fail={(m) => { setInfo(''); setError(m) }} />
+            </div>
           ))}
         </div>
       )}
@@ -167,6 +171,58 @@ function ImportEmployees({ opts, agency, onClose, onDone }) {
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+// The actions of one employee behind a kebab (⋮): their account and their status. It closes on any click outside.
+const NO_ACCESS = ['suspended', 'terminated', 'retired', 'deceased']
+function EmployeeMenu({ e, onDone, say, fail }) {
+  const confirm = useConfirm()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [statuses, setStatuses] = useState(false)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = () => { setOpen(false); setStatuses(false) }
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [open])
+  const name = fullName(e)
+  const run = async (question, confirmText, danger, call, done) => {
+    setOpen(false); setStatuses(false)
+    if (question && !(await confirm(question, { confirmText, danger }))) return
+    try { const r = await call(); say(typeof done === 'function' ? done(r) : done); onDone() } catch (err) { fail(err.message) }
+  }
+  const away = NO_ACCESS.includes(e.status)
+  return (
+    <div className="kebab-wrap" onClick={(ev) => ev.stopPropagation()}>
+      <button className="kebab" aria-label={`Actions for ${name}`} title="Actions" onClick={() => { setOpen((o) => !o); setStatuses(false) }}>⋮</button>
+      {open && !statuses && (
+        <div className="kebab-menu" style={{ minWidth: 210 }}>
+          <button onClick={() => navigate(`/people/employees/${e.id}`)}><Icon name="users" size={14} /> Open profile</button>
+          {!away && <button onClick={() => run(e.user_id ? `Send the invitation to ${name} again?\nThey receive an email at ${e.email} with how to sign in.` : `Invite ${name}?\nAn account is created and they receive an email at ${e.email} with how to sign in.`, e.user_id ? 'Invite again' : 'Send invite', false,
+            () => api.post(`/people/employees/${e.id}/invite`), `Invitation sent to ${e.email}.`)}><Icon name="mail" size={14} /> {e.user_id ? 'Invite again' : 'Send invite'}</button>}
+          {e.user_id && !away && <button onClick={() => run(`Reset the password of ${name}?\nThey receive a temporary password at ${e.email} and must choose a new one when they sign in.`, 'Reset password', true,
+            () => api.post(`/people/employees/${e.id}/reset-password`), `A temporary password was sent to ${e.email}.`)}><Icon name="key" size={14} /> Reset password</button>}
+          {e.user_id && !!e.twofa_enabled && <button onClick={() => run(`Switch off two-step sign-in for ${name}?\nThey will sign in with their password only, until they set it up again.`, 'Reset 2FA', true,
+            () => api.post(`/people/employees/${e.id}/reset-2fa`), `Two-step sign-in is off for ${name}.`)}><Icon name="lock" size={14} /> Reset 2FA</button>}
+          <div className="sep" />
+          <button onClick={() => setStatuses(true)}><Icon name="edit" size={14} /> Change status…</button>
+        </div>
+      )}
+      {open && statuses && (
+        <div className="kebab-menu" style={{ minWidth: 210 }}>
+          <button onClick={() => setStatuses(false)}>← Back</button>
+          <div className="sep" />
+          {Object.entries(STATUS).map(([k, s]) => (
+            <button key={k} disabled={k === e.status} className={NO_ACCESS.includes(k) && k !== e.status ? 'danger' : ''} title={s[2]}
+              onClick={() => run(NO_ACCESS.includes(k) ? `Set ${name} to ${s[1]}?\n${s[2]}` : '', s[1], true, () => api.post(`/people/employees/${e.id}/status`, { status: k }), `${name} is now ${s[1]}.`)}>
+              <span className={`badge ${s[0]}`} style={{ marginRight: 4 }}>{s[1]}</span>{k === e.status ? ' current' : ''}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
