@@ -18,7 +18,50 @@ export default function PayrollSettings() {
       <h2 className="cp-h" style={{ margin: '22px 0 4px' }}>{t('pys_components')}</h2>
       <div className="small dim" style={{ marginBottom: 10, maxWidth: 760 }}>{t('pys_components_d')}</div>
       <Components />
+      <h2 className="cp-h" style={{ margin: '22px 0 4px' }}>{t('pys_approvers')}</h2>
+      <div className="small dim" style={{ marginBottom: 10, maxWidth: 760 }}>{t('pys_approvers_d')}</div>
+      <Approvers />
     </>
+  )
+}
+
+// Who approves a month of pay before it is locked, in order. Chosen among the
+// people who can open Payroll; only an administrator changes the list.
+function Approvers() {
+  const { t } = useI18n()
+  const [d, setD] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { api('/people/payroll/approvers').then(setD).catch((e) => setError(e.message)) }, [])
+  if (error && !d) return <div className="card muted-note">{error}</div>
+  if (!d) return <div className="dim">{t('loading')}</div>
+  const save = async (approvers) => { setError(''); try { setD(await api.put('/people/payroll/approvers', { approvers })) } catch (e) { setError(e.message) } }
+  const chosen = d.approvers.map((id) => d.people.find((p) => p.id === id)).filter(Boolean)
+  const free = d.people.filter((p) => !d.approvers.includes(p.id))
+  const move = (i, by) => { const next = [...d.approvers]; [next[i], next[i + by]] = [next[i + by], next[i]]; save(next) }
+  return (
+    <div className="card">
+      {chosen.length === 0 && <div className="small dim" style={{ marginBottom: 10 }}>{t('pys_approvers_none')}</div>}
+      {chosen.map((p, i) => (
+        <div className="ct-row" key={p.id}>
+          <div><strong>{i + 1}. {p.name}</strong><div className="small dim">{p.email}</div></div>
+          {d.can_edit && (
+            <div className="row" style={{ gap: 6 }}>
+              {i > 0 && <button className="btn ghost sm" onClick={() => move(i, -1)}>{t('pys_earlier')}</button>}
+              {i < chosen.length - 1 && <button className="btn ghost sm" onClick={() => move(i, 1)}>{t('pys_later')}</button>}
+              <button className="btn ghost sm" onClick={() => save(d.approvers.filter((x) => x !== p.id))}>{t('remove')}</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {d.can_edit && free.length > 0 && chosen.length < 5 && (
+        <select value="" aria-label={t('pys_approver_add')} style={{ marginTop: 12, maxWidth: 360 }} onChange={(e) => e.target.value && save([...d.approvers, Number(e.target.value)])}>
+          <option value="">{t('pys_approver_add')}</option>
+          {free.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}
+        </select>
+      )}
+      {!d.can_edit && <div className="small dim" style={{ marginTop: 10 }}>{t('pys_approvers_admin')}</div>}
+      {error && <div className="error-text" style={{ marginTop: 8 }}>{error}</div>}
+    </div>
   )
 }
 

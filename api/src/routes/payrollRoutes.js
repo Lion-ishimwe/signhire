@@ -11,6 +11,7 @@ import { audit } from '../audit.js';
 import { moduleEnabled, day } from '../people/core.js';
 import { cleanRules, DEFAULT_RULES, BASES, CONTRIBUTIONS, KINDS, compute } from '../payroll/engine.js';
 import { canPayroll, ruleSets, setOn, components, cleanComponent, payRows, payOn, cleanPay, calc, overview, today } from '../payroll/store.js';
+import { approverSettings, saveApprovers } from './payrollRunRoutes.js';
 
 const router = Router();
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -50,6 +51,14 @@ router.delete('/rules/:from', wrap(async (req, res) => {
   audit(req.user, 'payroll_rules_removed', `Payroll rules applying from ${from} removed`);
   const sets = await ruleSets(req.user.company_id);
   res.json({ sets, in_force: setOn(sets, today()).effective_from });
+}));
+
+// ---- who approves a payroll before it is locked. Only an administrator changes it:
+// otherwise the person who prepares a payroll could remove the people who check it.
+router.get('/approvers', wrap(async (req, res) => res.json({ ...(await approverSettings(req.user.company_id)), can_edit: req.user.role === 'admin' })));
+router.put('/approvers', wrap(async (req, res) => {
+  if (req.user.role !== 'admin') throw fail(403, 'Only an administrator chooses who approves payroll');
+  res.json({ ...(await saveApprovers(req)), can_edit: true });
 }));
 
 // ---- pay components

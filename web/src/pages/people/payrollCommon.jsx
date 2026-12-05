@@ -11,6 +11,16 @@ export function useDay() {
   const { lang } = useI18n()
   return (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 }
+// "2026-11" as "November 2026"
+export function useMonth() {
+  const { lang } = useI18n()
+  return (p) => (p ? new Date(`${p}-01T00:00:00`).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { month: 'long', year: 'numeric' }) : '—')
+}
+// where a month of pay stands
+export function RunStatus({ run }) {
+  const { t } = useI18n()
+  return <span className={`badge ${run.status === 'approved' ? 'green' : run.status === 'pending' ? 'amber' : ''}`}>{t(`pr_s_${run.status}`)}</span>
+}
 const rate = (n) => `${String(n).replace('.', ',')}`
 export const pctText = (n, lang) => `${lang === 'fr' ? rate(n) + ' %' : n + '%'}`
 

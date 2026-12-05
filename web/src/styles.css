@@ -2682,6 +2682,15 @@ input.sign-field.text:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in 
 .py-stat small { font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .py-table th.num, .py-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .py-table td { vertical-align: top; }
+.pr-meta { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 24px; margin-bottom: 14px; }
+.pr-meta input[type="date"] { margin-top: 6px; max-width: 200px; }
+.pr-chain { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pr-step { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border: 1px solid var(--border); border-radius: 999px; font-size: 13.5px; }
+.pr-step i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); font-style: normal; font-size: 12px; font-weight: 700; }
+.pr-step.now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; font-weight: 600; }
+.pr-step.done i { background: var(--success, #1a7f37); color: #fff; }
+.pr-line-modal { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
+@media (max-width: 760px) { .pr-meta, .pr-line-modal .py-form { grid-template-columns: minmax(0, 1fr); } }
 .py-sets { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 8px; }
 .py-set { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
 .py-set.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; font-weight: 600; }

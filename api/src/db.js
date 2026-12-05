@@ -1559,6 +1559,31 @@ export async function initSchema() {
       FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
       FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )`,
+    // ---- Payroll, step 2: a month of pay. One run per organisation and month. The rules it was worked out
+    // under are copied into it, so a later change of the rules never alters a month that was already paid.
+    // status: draft (being prepared) -> pending (with the approvers) -> approved (locked for good)
+    `CREATE TABLE IF NOT EXISTS payroll_runs (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, period CHAR(7) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'draft',
+      pay_date DATE NULL, rules_from DATE NOT NULL, rules JSON NOT NULL, approvers JSON NULL, step INT NOT NULL DEFAULT 0, totals JSON NULL,
+      created_by INT NULL, created_by_name VARCHAR(190) NULL, submitted_by INT NULL, submitted_by_name VARCHAR(190) NULL, submitted_at DATETIME NULL,
+      approved_at DATETIME NULL, declined_by_name VARCHAR(190) NULL, declined_reason VARCHAR(500) NULL, declined_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NULL,
+      UNIQUE KEY uq_payroll_run (company_id, period),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    // one line per employee in a run: who they were that month (name, job, bank details as they stood), what
+    // they were paid, and the result. A payslip is printed from this row alone, so it never changes afterwards.
+    // No foreign key to employees: a payslip outlives the employee's record.
+    `CREATE TABLE IF NOT EXISTS payroll_run_lines (
+      id INT AUTO_INCREMENT PRIMARY KEY, run_id INT NOT NULL, company_id INT NOT NULL, employee_id INT NOT NULL,
+      employee_no VARCHAR(30) NULL, name VARCHAR(190) NOT NULL, job_title VARCHAR(120) NULL, department VARCHAR(190) NULL, info JSON NULL,
+      base_salary DECIMAL(14,2) NOT NULL DEFAULT 0, items JSON NULL, calc JSON NULL, net_pay DECIMAL(14,2) NOT NULL DEFAULT 0,
+      included TINYINT(1) NOT NULL DEFAULT 1, adjusted TINYINT(1) NOT NULL DEFAULT 0, note VARCHAR(300) NULL,
+      UNIQUE KEY uq_payroll_line (run_id, employee_id), INDEX idx_payroll_line_employee (employee_id),
+      FOREIGN KEY (run_id) REFERENCES payroll_runs(id) ON DELETE CASCADE
+    )`,
+    // who approves a payroll before it is locked, in order (user ids)
+    'ALTER TABLE companies ADD COLUMN payroll_approvers JSON NULL',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

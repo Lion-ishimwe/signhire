@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { api } from '../../api.js'
 import { useI18n } from '../../i18n.jsx'
 import { useMoney, useDay } from './payrollCommon.jsx'
+import PayrollRuns from './PayrollRuns.jsx'
 
-// Payroll: everyone at a glance, with the pay in force today and what it comes
-// to under the rules in force. Setting a pay happens on the employee's Pay tab.
-// Running a month, approving it and the payslips are the next step.
+// Payroll: the months of pay, then everyone at a glance with the pay in force
+// today and what it comes to under the rules in force. Setting a pay happens on
+// the employee's Pay tab; a month is prepared and approved on its own page.
 const PAYABLE = ['active', 'inactive']
 export default function Payroll() {
   const { t } = useI18n()
@@ -29,6 +30,8 @@ export default function Payroll() {
       <div className="page-head">
         <div><h1>{t('payroll')}</h1><div className="small dim">{t('py_intro')} <Link to="/settings?tab=payroll">{t('settings')} → {t('set_payroll')}</Link></div></div>
       </div>
+      <PayrollRuns />
+      <h2 className="cp-h" style={{ margin: '0 0 10px' }}>{t('pr_on_record')}</h2>
       <div className="py-stats">
         <div className="card"><div className="stat-label">{t('py_st_people')}</div><div className="py-stat">{T.people}</div></div>
         <div className="card"><div className="stat-label">{t('py_gross')}</div><div className="py-stat">{money(T.gross)} <small>RWF</small></div></div>

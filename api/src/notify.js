@@ -32,8 +32,11 @@ export const EVENTS = [
   { key: 'request_decided', group: 'requests', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
   { key: 'asset_assigned', group: 'assets', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
   { key: 'asset_answered', group: 'assets', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
+  { key: 'payroll_to_approve', group: 'payroll', roles: STAFF, module: 'people', app: true, email: true },
+  { key: 'payroll_decided', group: 'payroll', roles: STAFF, module: 'people', app: true, email: true },
+  { key: 'payslip_ready', group: 'payroll', roles: ['admin', 'assessor', 'candidate'], module: 'people', app: true, email: true },
 ];
-export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'requests', 'assets', 'users'];
+export const GROUPS = ['documents', 'exams', 'appeals', 'interviews', 'careers', 'leave', 'requests', 'assets', 'payroll', 'users'];
 const BY_KEY = new Map(EVENTS.map((e) => [e.key, e]));
 // roles whose emails cannot be switched off
 const EMAIL_LOCKED = new Set(['candidate', 'guest']);
