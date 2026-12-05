@@ -6,7 +6,7 @@
 // hand. A month of pay takes its share when it is prepared; what a month took is
 // kept per run, so the balance always reads from what payroll really did.
 import { pool } from '../db.js';
-import { str, json } from '../people/core.js';
+import { str, json, payrollEnabled } from '../people/core.js';
 import { money } from './engine.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -64,7 +64,7 @@ export async function createDue(companyId, employeeId, d, { requestId = null, by
 // type has that last step), a reimbursement as soon as it is approved.
 export async function onRequestSettled(r) {
   try {
-    if (!r?.type_id || !(Number(r.amount) > 0)) return;
+    if (!r?.type_id || !(Number(r.amount) > 0) || !(await payrollEnabled(r.company_id))) return;
     const [[t]] = await pool.query('SELECT payroll_kind, fulfil FROM request_types WHERE id = ?', [r.type_id]);
     if (!t || !DUE_KINDS.includes(t.payroll_kind)) return;
     if (t.payroll_kind === 'advance' && r.status === 'approved' && r.needs_fulfil) return; // not given yet

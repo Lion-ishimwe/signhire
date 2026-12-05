@@ -187,7 +187,8 @@ ok('my requests lists what I sent', (await j(`${R}/mine`, {}, emp.token)).d.leng
 
 // ---- approvers on leave: their cover is asked, or the step is passed over; switched on under Settings
 {
-  const [[{ d0, d1, f0, f1 }]] = await pool.query("SELECT DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '%Y-%m-%d') AS d0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 6 DAY), '%Y-%m-%d') AS d1, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 20 DAY), '%Y-%m-%d') AS f0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 26 DAY), '%Y-%m-%d') AS f1");
+  // the later leave must not run across a new year (a leave request stays within one year): in December it starts later
+  const [[{ d0, d1, f0, f1 }]] = await pool.query("SELECT DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 DAY), '%Y-%m-%d') AS d0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL 6 DAY), '%Y-%m-%d') AS d1, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL IF(YEAR(DATE_ADD(CURDATE(), INTERVAL 20 DAY)) = YEAR(DATE_ADD(CURDATE(), INTERVAL 26 DAY)), 20, 40) DAY), '%Y-%m-%d') AS f0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL IF(YEAR(DATE_ADD(CURDATE(), INTERVAL 20 DAY)) = YEAR(DATE_ADD(CURDATE(), INTERVAL 26 DAY)), 26, 46) DAY), '%Y-%m-%d') AS f1");
   const LV = '/people/leave';
   const annual = (await j(`${LV}/settings`, {}, A)).d.types.find((t) => t.name === 'Annual leave').id;
   const away = (who, cover) => j(`${LV}/requests`, { method: 'POST', body: { employee_id: who.id, type_id: annual, start_date: d0, end_date: d1, approved: true, backup_id: cover?.id } }, A);

@@ -11,7 +11,7 @@ import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { L } from '../mailer.js';
 import { notifyUser } from '../notify.js';
-import { moduleEnabled, day, str, employeeOfUser } from '../people/core.js';
+import { moduleEnabled, payrollEnabled, day, str, employeeOfUser } from '../people/core.js';
 import { canPayroll, cleanPay, components } from '../payroll/store.js';
 import { periodOf, firstDay, approvers, payrollUsers, listRuns, loadRun, linesOf, lineOf, createRun, refreshRun, recordedPay, plannedDues, saveLine, missingFor } from '../payroll/runs.js';
 import { cleanLineDues, closeSettled, plannedFor } from '../payroll/dues.js';
@@ -45,6 +45,7 @@ export const runs = Router();
 runs.use(requireAuth);
 runs.use(async (req, res, next) => {
   if (!req.user.company_id || !(await moduleEnabled(req.user.company_id))) return res.status(403).json({ error: 'The People module is not enabled for your organisation' });
+  if (!(await payrollEnabled(req.user.company_id))) return res.status(403).json({ error: 'Payroll is not enabled for your organisation' });
   if (!(await canPayroll(req.user))) return res.status(403).json({ error: 'You do not have access to Payroll' });
   next();
 });
@@ -273,6 +274,7 @@ export const payslips = Router();
 payslips.use(requireAuth);
 payslips.use(async (req, res, next) => {
   if (!req.user.company_id || !(await moduleEnabled(req.user.company_id))) return res.status(403).json({ error: 'The People module is not enabled for your organisation' });
+  if (!(await payrollEnabled(req.user.company_id))) return res.status(403).json({ error: 'Payroll is not enabled for your organisation' });
   const e = await employeeOfUser(req.user.id);
   if (!e || e.company_id !== req.user.company_id) return res.status(403).json({ error: 'Payslips are for employees' });
   req.employee = e;

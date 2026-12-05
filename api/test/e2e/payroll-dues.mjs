@@ -22,8 +22,9 @@ const stamp = `${Date.now()}`.slice(-7);
 
 const S = await login('super@signhire.local', 'super123');
 const A = await login('admin@exam.local', 'admin123');
-const [[co]] = await pool.query("SELECT id, people_enabled, payroll_approvers FROM companies WHERE name = 'Acme Assessments Ltd'");
+const [[co]] = await pool.query("SELECT id, people_enabled, payroll_enabled, payroll_approvers FROM companies WHERE name = 'Acme Assessments Ltd'");
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: true } }, S);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: true } }, S);
 await pool.query('DELETE FROM payroll_runs WHERE company_id = ?', [co.id]);
 await pool.query('DELETE FROM payroll_dues WHERE company_id = ?', [co.id]);
 await pool.query('DELETE FROM payroll_rules WHERE company_id = ?', [co.id]);
@@ -151,6 +152,7 @@ await pool.query('DELETE FROM payroll_dues WHERE company_id = ?', [co.id]);
 for (const e of [emp, other]) { await pool.query('DELETE FROM employee_pay WHERE employee_id = ?', [e.id]); await j(`/people/employees/${e.id}`, { method: 'DELETE' }, A); }
 await pool.query('DELETE FROM request_types WHERE company_id = ? AND name LIKE ?', [co.id, `% ${stamp}`]);
 await pool.query('UPDATE companies SET payroll_approvers = ? WHERE id = ?', [co.payroll_approvers == null ? null : (typeof co.payroll_approvers === 'string' ? co.payroll_approvers : JSON.stringify(co.payroll_approvers)), co.id]);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: !!co.payroll_enabled } }, S);
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: !!co.people_enabled } }, S);
 console.log(out.join('\n'));
 await pool.end();

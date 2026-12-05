@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
-import { moduleEnabled, day } from '../people/core.js';
+import { moduleEnabled, payrollEnabled, day } from '../people/core.js';
 import { cleanRules, DEFAULT_RULES, BASES, CONTRIBUTIONS, KINDS, compute, money } from '../payroll/engine.js';
 import { canPayroll, ruleSets, setOn, components, cleanComponent, payRows, payOn, cleanPay, calc, overview, today } from '../payroll/store.js';
 import { approverSettings, saveApprovers } from './payrollRunRoutes.js';
@@ -22,6 +22,7 @@ const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e)
 router.use(requireAuth);
 router.use(async (req, res, next) => {
   if (!req.user.company_id || !(await moduleEnabled(req.user.company_id))) return res.status(403).json({ error: 'The People module is not enabled for your organisation' });
+  if (!(await payrollEnabled(req.user.company_id))) return res.status(403).json({ error: 'Payroll is not enabled for your organisation' });
   if (!(await canPayroll(req.user))) return res.status(403).json({ error: 'You do not have access to Payroll' });
   next();
 });

@@ -225,10 +225,11 @@ export function Types({ attachments = false, amountRules = false, skipAway = fal
   const confirm = useConfirm()
   const [list, setList] = useState(null)
   const [people, setPeople] = useState([])
+  const [payroll, setPayroll] = useState(false) // payroll is its own switch: without it a type has nothing to link to
   const [editing, setEditing] = useState(null)
   const [error, setError] = useState('')
   const load = () => api('/people/requests/types?all=1').then(setList).catch((e) => setError(e.message))
-  useEffect(() => { load(); api('/people/requests/people').then(setPeople).catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); api('/people/requests/people').then(setPeople).catch(() => {}); api('/people/status').then((s) => setPayroll(!!s?.payroll)).catch(() => {}) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const remove = async (x) => {
     if (!(await confirm(`${t('rq_type_remove_q').replace('{name}', x.name)} ${x.used ? t('rq_type_remove_used') : t('rq_type_remove_unused')}`, { confirmText: t('rq_remove'), danger: true }))) return
     try { await api.delete(`/people/requests/types/${x.id}`); load(); onChange() } catch (e) { setError(e.message) }
@@ -245,7 +246,7 @@ export function Types({ attachments = false, amountRules = false, skipAway = fal
         <div className="lv-row" key={x.id}>
           <div className="lv-row-main">
             <div style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}{attachments && x.needs_attachment && <span className="badge amber">{t('rq_attach_req')}</span>}{x.payroll_kind && x.payroll_kind !== 'none' && <span className="badge green">{t(`rq_payroll_badge_${x.payroll_kind}`)}</span>}</div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}{attachments && x.needs_attachment && <span className="badge amber">{t('rq_attach_req')}</span>}{payroll && x.payroll_kind && x.payroll_kind !== 'none' && <span className="badge green">{t(`rq_payroll_badge_${x.payroll_kind}`)}</span>}</div>
               <div className="small dim">{x.description}</div>
               <div className="small dim">{t('rq_fields_n').replace('{n}', x.fields.length)} · {t('rq_approved_by')} {route(x)}{x.fulfil ? ` · ${t('rq_issued_by_who')} ${x.fulfil_names.length ? x.fulfil_names.join(', ') : t('rq_hr')}` : ''}</div>
             </div>
@@ -256,13 +257,13 @@ export function Types({ attachments = false, amountRules = false, skipAway = fal
           </div>
         </div>
       ))}
-      {editing && <TypeModal type={editing} people={people} attachments={attachments} amountRules={amountRules} skipAway={skipAway} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
+      {editing && <TypeModal type={editing} people={people} payroll={payroll} attachments={attachments} amountRules={amountRules} skipAway={skipAway} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); onChange() }} />}
     </div>
   )
 }
 
 const FIELD_KINDS = ['text', 'longtext', 'number', 'amount', 'date', 'choice']
-function TypeModal({ type, people, attachments, amountRules, skipAway, onClose, onDone }) {
+function TypeModal({ type, people, payroll, attachments, amountRules, skipAway, onClose, onDone }) {
   const { t } = useI18n()
   const [f, setF] = useState({ ...type, fields: type.fields.map((x) => ({ ...x, options: (x.options || []).join(', ') })) })
   const [busy, setBusy] = useState(false)
@@ -338,13 +339,13 @@ function TypeModal({ type, people, attachments, amountRules, skipAway, onClose, 
           </div>
         )}
         {attachments && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={!!f.needs_attachment} onChange={(e) => setF({ ...f, needs_attachment: e.target.checked })} /> {t('rq_type_attach')}</label>}
-        <h3 className="rq-h">{t('rq_payroll')}</h3>
+        {payroll && <><h3 className="rq-h">{t('rq_payroll')}</h3>
         <div className="field" style={{ marginBottom: 4 }}>
           <select value={f.payroll_kind || 'none'} aria-label={t('rq_payroll')} onChange={(e) => setF({ ...f, payroll_kind: e.target.value })} style={{ maxWidth: 420 }}>
             {['none', 'advance', 'reimbursement'].map((k) => <option key={k} value={k}>{t(`rq_payroll_${k}`)}</option>)}
           </select>
           {(f.payroll_kind || 'none') !== 'none' && <div className="small dim" style={{ marginTop: 6 }}>{t(`rq_payroll_${f.payroll_kind}_d`)}{!f.fields.some((x) => x.type === 'amount') ? ` ${t('rq_payroll_needs_amount')}` : ''}</div>}
-        </div>
+        </div></>}
         {type.id && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> {t('rq_type_active')}</label>}
         {error && <div className="error-text" style={{ marginTop: 10 }}>{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

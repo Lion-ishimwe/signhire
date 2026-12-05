@@ -87,7 +87,7 @@ export default function Layout() {
       ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'card' }] : []),
       // approvers who are not HR still need the page where requests wait for them
       ...(people.enabled && (people.is_employee || people.can_manage) ? [{ to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }] : []),
-      ...(people.is_employee ? [{ to: '/my/payslips', label: t('my_payslips'), icon: 'wallet' }] : []),
+      ...(people.is_employee && people.payroll ? [{ to: '/my/payslips', label: t('my_payslips'), icon: 'wallet' }] : []),
     ] },
     // Documents to sign: its own group, with what was sent and what is addressed to me
     { id: 'documents', title: t('documents'), items: [
@@ -126,7 +126,7 @@ export default function Layout() {
     assessor: staffNav,
     candidate: [
       { to: '/my', label: t('dashboard'), icon: 'dashboard', end: true },
-      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'users' }, { to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }, { to: '/my/payslips', label: t('my_payslips'), icon: 'wallet' }] : []),
+      ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'users' }, { to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }, ...(people.payroll ? [{ to: '/my/payslips', label: t('my_payslips'), icon: 'wallet' }] : [])] : []),
       { to: '/my/exams', label: t('my_exams'), icon: 'exams' },
       { to: '/my/appeals', label: t('my_appeals'), icon: 'submissions' },
       ...(psych ? [{ to: '/my/assessments', label: t('assessments'), icon: 'psych' }] : []),

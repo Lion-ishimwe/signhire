@@ -36,7 +36,7 @@ ok('robots.txt keeps crawlers out of the signed-in areas and private links', ['/
 const home = await get('/');
 const homeData = structured(home.text).flatMap((d) => d['@graph'] || [d]);
 ok('the start page has a real title, description and its own address', home.status === 200 && /text\/html/.test(home.type) && /<title>Signhire \| [^<]{10,}<\/title>/.test(home.text) && /<meta name="description" content="[^"]{80,300}"/.test(home.text) && /<link rel="canonical" href="http[^"]+\/"/.test(home.text) && /<meta name="robots" content="index, follow/.test(home.text) && (home.text.match(/<title>/g) || []).length === 1 && (home.text.match(/<meta name="description"/g) || []).length === 1, home.text.slice(0, 600));
-ok('the start page carries its text in the page itself', /<h1>[^<]*Signhire[^<]*<\/h1>/.test(home.text) && ['Proctored online exams', 'Recorded and live interviews', 'Careers pages and hiring pipeline', 'People and leave management', 'What is Signhire?', 'English and French'].every((x) => home.text.includes(x)) && home.text.includes('<div id="root"><main'));
+ok('the start page carries its text in the page itself', /<h1>[^<]*Signhire[^<]*<\/h1>/.test(home.text) && ['Proctored online exams', 'Recorded and live interviews', 'Careers pages and hiring pipeline', 'People, leave, requests and assets', 'What is Signhire?', 'English and French'].every((x) => home.text.includes(x)) && home.text.includes('<div id="root"><main'));
 ok('the start page describes the organisation, the software and common questions as structured data', ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'].every((t) => homeData.some((d) => d['@type'] === t)) && homeData.find((d) => d['@type'] === 'FAQPage').mainEntity.length >= 5 && homeData.find((d) => d['@type'] === 'SoftwareApplication').featureList.length >= 6);
 ok('the contact shown is the email address, and no phone number', home.text.includes('mailto:signhirecompany@gmail.com') && homeData.find((d) => d['@type'] === 'Organization').contactPoint.email === 'signhirecompany@gmail.com' && !/\+250|telephone/.test(home.text) && (await get('/llms.txt')).text.includes('- Email: signhirecompany@gmail.com') && !/\+250|Phone:/.test((await get('/llms.txt')).text));
 ok('pages are shared with link previews', /<meta property="og:title" content="[^"]+"/.test(home.text) && /<meta property="og:image" content="http[^"]+"/.test(home.text) && /<meta name="twitter:card"/.test(home.text));
@@ -83,13 +83,10 @@ ok('the AI summary explains the platform in plain text and links the public page
 const homeText = (await get('/')).text;
 ok('the readable text does not flash in a browser: it is hidden while the app loads, and still in the page for crawlers', homeText.includes('<main data-prerender') && homeText.includes('.app-loading [data-prerender]{visibility:hidden}') && homeText.includes("classList.add('app-loading')") && homeText.includes('<h1>') && homeText.indexOf('app-loading') < homeText.indexOf('<main data-prerender'));
 
-// ---- the price list
-const price = await get('/pricing');
-const product = structured(price.text).find((d) => d['@type'] === 'Product');
-ok('the price list has its own page with the three plans and their monthly prices', price.status === 200 && price.text.includes('<title>Pricing | Signhire</title>') && price.text.includes('Basic: RWF 179,000 per month') && price.text.includes('Premium: RWF 279,000 per month') && price.text.includes('Gold: RWF 449,000 per month') && price.text.includes('/pricing" />'));
-ok('the prices are described as offers in Rwandan francs per month', product?.offers?.length === 3 && product.offers.map((o) => o.price).join() === '179000,279000,449000' && product.offers.every((o) => o.priceCurrency === 'RWF' && o.priceSpecification?.billingDuration === 'P1M'), product);
+// ---- no public price list: the prices are in the contracts
 const sum = (await get('/llms.txt')).text;
-ok('the price list is in the sitemap, open to crawlers, in the AI summary and linked from the start page', (await get('/sitemap.xml')).text.includes('/pricing</loc>') && (await get('/robots.txt')).text.includes('Allow: /pricing') && sum.includes('## Pricing') && sum.includes('Premium: RWF 279,000 per month') && (await get('/')).text.includes('/pricing">Pricing</a>'));
+const homeNow = (await get('/')).text;
+ok('there is no public price list: no page for crawlers, no link, no figures', !(await get('/pricing')).text.includes('<title>Pricing') && !(await get('/sitemap.xml')).text.includes('/pricing') && !(await get('/robots.txt')).text.includes('/pricing') && !homeNow.includes('/pricing') && !/RWF \d/.test(homeNow) && !/RWF \d/.test(sum) && sum.includes('## Plans'));
 
 // ---- closing a position removes it everywhere
 const shut = await j(`/careers/jobs/${open.id}`, { method: 'PUT', body: { status: 'closed', closes_at: '2099-12-31' } }, A);

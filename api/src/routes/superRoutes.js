@@ -115,7 +115,7 @@ router.get('/dashboard', async (_req, res) => {
 router.get('/companies', async (_req, res) => {
   const [rows] = await pool.query(
     `SELECT c.id, c.name, c.contact_email, c.is_active, c.suspend_reason, c.created_at, c.plan, c.documents_scope,
-            c.ai_enabled, c.psychometric_enabled, c.surveys_enabled, c.interviews_enabled, c.documents_enabled, c.careers_enabled, c.people_enabled,
+            c.ai_enabled, c.psychometric_enabled, c.surveys_enabled, c.interviews_enabled, c.documents_enabled, c.careers_enabled, c.people_enabled, c.payroll_enabled,
             (c.logo IS NOT NULL) AS has_logo,
             (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id AND u.deleted_at IS NULL) AS user_count,
             (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id AND u.deleted_at IS NULL AND u.role = 'candidate') AS candidate_count,
@@ -156,7 +156,7 @@ router.post('/companies', async (req, res) => {
 
 // Company detail
 router.get('/companies/:id', async (req, res) => {
-  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, people_enabled, hiring_mode, slug, psych_own_tests, plan, documents_scope FROM companies WHERE id = ?', [req.params.id]);
+  const [[company]] = await pool.query('SELECT id, name, contact_email, logo, is_active, suspend_reason, created_at, ai_enabled, psychometric_enabled, surveys_enabled, interviews_enabled, documents_enabled, careers_enabled, people_enabled, payroll_enabled, hiring_mode, slug, psych_own_tests, plan, documents_scope FROM companies WHERE id = ?', [req.params.id]);
   if (!company) return res.status(404).json({ error: 'Company not found' });
   company.plan = planOf(company);
   const [byRole] = await pool.query(
@@ -272,6 +272,17 @@ router.post('/companies/:id/people', async (req, res) => {
   const [r] = await pool.query('UPDATE companies SET people_enabled = ? WHERE id = ?', [enabled, req.params.id]);
   if (!r.affectedRows) return res.status(404).json({ error: 'Company not found' });
   audit(req.user, 'company_updated', `People (employees) ${enabled ? 'enabled' : 'disabled'} for company #${req.params.id}`);
+  res.json({ ok: true });
+});
+
+// Payroll: in development, a Gold feature. Its own switch, and only where People is on.
+router.post('/companies/:id/payroll', async (req, res) => {
+  const enabled = req.body?.enabled ? 1 : 0;
+  const [[c]] = await pool.query('SELECT people_enabled FROM companies WHERE id = ?', [req.params.id]);
+  if (!c) return res.status(404).json({ error: 'Company not found' });
+  if (enabled && !c.people_enabled) return res.status(400).json({ error: 'Payroll is part of People: turn People on first (Gold plan)' });
+  await pool.query('UPDATE companies SET payroll_enabled = ? WHERE id = ?', [enabled, req.params.id]);
+  audit(req.user, 'company_updated', `Payroll ${enabled ? 'enabled' : 'disabled'} for company #${req.params.id}`);
   res.json({ ok: true });
 });
 

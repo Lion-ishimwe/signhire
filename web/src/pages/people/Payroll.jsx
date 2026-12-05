@@ -33,7 +33,7 @@ export default function Payroll() {
   return (
     <>
       <div className="page-head">
-        <div><h1>{t('payroll')}</h1><div className="small dim">{t('py_intro')} <Link to="/settings?tab=payroll">{t('settings')} → {t('set_payroll')}</Link></div></div>
+        <div><h1>{t('payroll')} <span className="badge amber" title={t('py_dev_d')} style={{ verticalAlign: 'middle', fontSize: 12 }}>{t('py_dev')}</span></h1><div className="small dim">{t('py_intro')} <Link to="/settings?tab=payroll">{t('settings')} → {t('set_payroll')}</Link></div></div>
       </div>
       <div className="tabs" style={{ marginBottom: 16 }}>
         {TABS.map((k) => <button key={k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setParams(k === 'months' ? {} : { tab: k })}>{{ months: t('pr_months'), record: t('pr_on_record'), dues: t('pd_title'), reports: t('rp_title') }[k]}</button>)}

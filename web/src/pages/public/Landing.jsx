@@ -130,7 +130,6 @@ export default function Landing() {
             <a href="#features" onClick={go('features')}>{t('land_nav_features')}</a>
             <a href="#how" onClick={go('how')}>{t('land_nav_how')}</a>
             <a href="#trust" onClick={go('trust')}>{t('land_nav_trust')}</a>
-            <Link to="/pricing">{t('land_nav_pricing')}</Link>
             <a href="#contact" onClick={go('contact')}>{t('land_nav_contact')}</a>
           </nav>
           <div className="lp-nav-right">
@@ -248,7 +247,6 @@ export default function Landing() {
           <Logo />
           <span>{t('login_rights').replace('{y}', new Date().getFullYear())}</span>
           <a href={EMAIL_HREF}>{EMAIL}</a>
-          <Link to="/pricing">{t('land_nav_pricing')}</Link>
           <Link to="/login">{t('sign_in')}</Link>
         </div>
       </footer>

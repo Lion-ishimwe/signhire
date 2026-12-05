@@ -1605,6 +1605,8 @@ export async function initSchema() {
     'ALTER TABLE payroll_run_lines ADD COLUMN dues JSON NULL',
     // a request type can feed payroll: none, advance (taken back from the salary) or reimbursement (paid with it)
     "ALTER TABLE request_types ADD COLUMN payroll_kind VARCHAR(14) NOT NULL DEFAULT 'none'",
+    // Payroll is in development: its own switch per organisation, off until the superadmin turns it on (needs People)
+    'ALTER TABLE companies ADD COLUMN payroll_enabled TINYINT(1) NOT NULL DEFAULT 0',
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

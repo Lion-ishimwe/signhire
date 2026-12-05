@@ -251,6 +251,21 @@ export default function Companies({ flash, setError }) {
               </label>
             </div>
             <div className="toggle-row">
+              <span className="small">Payroll <span className="badge amber">In development</span> <span className="dim">· Gold feature, needs People · pay, monthly payroll, payslips, advances and reports</span></span>
+              <label className="switch">
+                <input type="checkbox" checked={!!detail.company.people_enabled && !!detail.company.payroll_enabled} disabled={!detail.company.people_enabled}
+                  onChange={async (e) => {
+                    const enabled = e.target.checked
+                    try {
+                      await api.post(`/super/companies/${detail.company.id}/payroll`, { enabled })
+                      setDetail((d) => ({ ...d, company: { ...d.company, payroll_enabled: enabled ? 1 : 0 } }))
+                      flash(`Payroll ${enabled ? 'enabled' : 'disabled'} for ${detail.company.name}.`)
+                    } catch (err) { setError(err.message) }
+                  }} />
+                <span className="slider" />
+              </label>
+            </div>
+            <div className="toggle-row">
               <span className="small">Careers (public jobs page and talent pool, applicants with CVs)</span>
               <label className="switch">
                 <input type="checkbox" checked={!!detail.company.careers_enabled}

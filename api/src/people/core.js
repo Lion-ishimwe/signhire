@@ -15,6 +15,12 @@ export async function moduleEnabled(companyId) {
   const [[c]] = await pool.query('SELECT people_enabled FROM companies WHERE id = ?', [companyId]);
   return !!c?.people_enabled;
 }
+// Payroll is in development: a switch of its own on top of People, set by the superadmin
+export async function payrollEnabled(companyId) {
+  if (!companyId) return false;
+  const [[c]] = await pool.query('SELECT people_enabled, payroll_enabled FROM companies WHERE id = ?', [companyId]);
+  return !!c?.people_enabled && !!c?.payroll_enabled;
+}
 // Who manages employees: admins always, assessors with the granted permission
 export async function canManage(user) {
   if (!user?.company_id || !(await moduleEnabled(user.company_id))) return false;

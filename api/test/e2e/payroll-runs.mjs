@@ -25,8 +25,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const S = await login('super@signhire.local', 'super123');
 const A = await login('admin@exam.local', 'admin123');
 const AS = await login('assessor@exam.local', 'assess123');
-const [[co]] = await pool.query("SELECT id, people_enabled, payroll_approvers FROM companies WHERE name = 'Acme Assessments Ltd'");
+const [[co]] = await pool.query("SELECT id, people_enabled, payroll_enabled, payroll_approvers FROM companies WHERE name = 'Acme Assessments Ltd'");
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: true } }, S);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: true } }, S);
 await pool.query('DELETE FROM payroll_runs WHERE company_id = ?', [co.id]);
 await pool.query('DELETE FROM payroll_rules WHERE company_id = ?', [co.id]);
 await pool.query('UPDATE companies SET payroll_approvers = NULL WHERE id = ?', [co.id]);
@@ -177,6 +178,7 @@ for (const e of [emp, other, nopay, left]) { await pool.query('DELETE FROM emplo
 await pool.query('DELETE FROM payroll_rules WHERE company_id = ?', [co.id]);
 await pool.query('UPDATE companies SET payroll_approvers = ? WHERE id = ?', [co.payroll_approvers == null ? null : (typeof co.payroll_approvers === 'string' ? co.payroll_approvers : JSON.stringify(co.payroll_approvers)), co.id]);
 if (asr) await pool.query('UPDATE users SET permissions = ? WHERE id = ?', [asr.permissions == null ? null : (typeof asr.permissions === 'string' ? asr.permissions : JSON.stringify(asr.permissions)), asr.id]);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: !!co.payroll_enabled } }, S);
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: !!co.people_enabled } }, S);
 console.log(out.join('\n'));
 await pool.end();

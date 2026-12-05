@@ -55,10 +55,17 @@ ok('a rule set is refused when its brackets or rates make no sense', bad({ paye:
 const S = await login('super@signhire.local', 'super123');
 const A = await login('admin@exam.local', 'admin123');
 const AS = await login('assessor@exam.local', 'assess123');
-const [[co]] = await pool.query("SELECT id, people_enabled, pay_components_seeded FROM companies WHERE name = 'Acme Assessments Ltd'");
+const [[co]] = await pool.query("SELECT id, people_enabled, payroll_enabled, pay_components_seeded FROM companies WHERE name = 'Acme Assessments Ltd'");
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: false } }, S);
 ok('payroll is part of People: off without it', (await j(`${R}/overview`, {}, A)).status === 403 && (await j('/people/status', {}, A)).d.can_payroll === false);
+ok('payroll cannot be switched on without People', (await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: true } }, S)).status === 400);
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: true } }, S);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: false } }, S);
+const offStatus = (await j('/people/status', {}, A)).d;
+ok('payroll is its own switch: off with People on', (await j(`${R}/overview`, {}, A)).status === 403 && (await j('/people/payroll/runs', {}, A)).status === 403 && (await j('/people/payslips', {}, A)).status === 403 && offStatus.enabled === true && offStatus.payroll === false && offStatus.can_payroll === false, offStatus);
+ok('only the superadmin switches payroll', (await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: true } }, A)).status === 403);
+const turnedOn = await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: true } }, S);
+ok('the superadmin switches payroll on', turnedOn.status === 200 && (await j('/people/status', {}, A)).d.payroll === true && (await j(`/super/companies/${co.id}`, {}, S)).d.company.payroll_enabled === 1);
 await pool.query('DELETE FROM payroll_rules WHERE company_id = ?', [co.id]);
 
 async function employee(first) {
@@ -154,6 +161,7 @@ ok('the amounts stay out of the audit log', (await pool.query("SELECT COUNT(*) A
 for (const id of [emp.id, other.id]) { await pool.query('DELETE FROM employee_pay WHERE employee_id = ?', [id]); await j(`/people/employees/${id}`, { method: 'DELETE' }, A); }
 if (odd) await pool.query('DELETE FROM pay_components WHERE id = ?', [odd.id]);
 await pool.query('DELETE FROM payroll_rules WHERE company_id = ?', [co.id]);
+await j(`/super/companies/${co.id}/payroll`, { method: 'POST', body: { enabled: !!co.payroll_enabled } }, S);
 await j(`/super/companies/${co.id}/people`, { method: 'POST', body: { enabled: !!co.people_enabled } }, S);
 console.log(out.join('\n'));
 await pool.end();

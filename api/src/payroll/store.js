@@ -3,7 +3,7 @@
 // earlier rows are the history of their pay).
 import { pool, localDay } from '../db.js';
 import { permsFor } from '../auth.js';
-import { moduleEnabled, str, day, json } from '../people/core.js';
+import { payrollEnabled, str, day, json } from '../people/core.js';
 import { cleanRules, compute, money, DEFAULT_RULES, DEFAULT_EFFECTIVE, KINDS } from './engine.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -12,7 +12,7 @@ export const today = () => localDay();
 // Pay is more private than the rest of People: administrators, and the assessors
 // who were given "Manage payroll". Managing employees does not open it.
 export async function canPayroll(user) {
-  if (!user?.company_id || !(await moduleEnabled(user.company_id))) return false;
+  if (!user?.company_id || !(await payrollEnabled(user.company_id))) return false;
   if (user.role === 'admin') return true;
   if (user.role !== 'assessor') return false;
   const [[u]] = await pool.query('SELECT permissions FROM users WHERE id = ?', [user.id]);
