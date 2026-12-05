@@ -6,13 +6,13 @@ import Icon from '../../components/icons.jsx'
 import { Link } from 'react-router-dom'
 
 // People settings, kept apart from the organisation's general Settings.
-// Today: the organisation structure. Leave and Payroll settings join it as
-// those parts are built.
+// Today: the organisation structure. Leave and Payroll have their own settings
+// under the general Settings.
 const KINDS = [
   ['departments', 'Departments', 'Finance, Operations, Programmes…', 'Used to filter employees and, later, to route leave approvals.'],
   ['branches', 'Branches', 'Kigali, Musanze, Head office…', 'The places your employees work from.'],
 ]
-const SOON = [['Payroll', 'PAYE, RSSB, RAMA, MMI and CBHI rules, approval levels, banks and pay components.']]
+const SOON = []
 
 export default function PeopleSettings() {
   const navigate = useNavigate()
@@ -29,7 +29,7 @@ export default function PeopleSettings() {
   return (
     <>
       <div className="page-head"><div><button className="btn ghost sm" onClick={() => navigate('/people')}>← Employees</button><h1 style={{ marginTop: 6 }}>People settings</h1><div className="small dim">How your organisation is structured. These settings are separate from the general Settings.</div></div></div>
-      <div className="muted-note" style={{ marginBottom: 12 }}>Leave policies, carry-over, the approval flow and your leave rules are in <Link to="/settings?tab=leave">Settings → Leave settings</Link>.</div>
+      <div className="muted-note" style={{ marginBottom: 12 }}>Leave policies, carry-over, the approval flow and your leave rules are in <Link to="/settings?tab=leave">Settings → Leave settings</Link>. PAYE, the RSSB contributions and your pay components are in <Link to="/settings?tab=payroll">Settings → Payroll settings</Link>.</div>
       {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
       <div className="ct-grid">
         {KINDS.map(([kind, title, ph, help]) => (

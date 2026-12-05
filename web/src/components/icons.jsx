@@ -12,7 +12,7 @@ import {
   Star, TrendingDown, Trophy, Pause, Play, NotebookPen, Phone, LifeBuoy, Hand, ExternalLink, RotateCcw, Undo2, Send,
   Briefcase, MapPin, Calendar, Plus, GripVertical, Globe, Search,
   ArrowLeft, ArrowRight, ArrowUp, ArrowDown, ChevronDown, MessageSquare, FileSpreadsheet, ScanFace, WandSparkles, Award,
-  Scale, Megaphone, FileCheck, BookOpen,
+  Scale, Megaphone, FileCheck, BookOpen, Wallet,
 } from 'lucide-react'
 
 const MAP = {
@@ -34,7 +34,7 @@ const MAP = {
   send: Send, 'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, 'arrow-up': ArrowUp, 'arrow-down': ArrowDown,
   'chevron-down': ChevronDown, message: MessageSquare, 'bar-chart': BarChart3, spreadsheet: FileSpreadsheet,
   face: ScanFace, wand: WandSparkles, award: Award, 'list-checks': ListChecks, scale: Scale, megaphone: Megaphone,
-  'file-check': FileCheck, pencil: Pencil, help: LifeBuoy, book: BookOpen,
+  'file-check': FileCheck, pencil: Pencil, help: LifeBuoy, book: BookOpen, wallet: Wallet,
 }
 
 export const ICON_NAMES = Object.keys(MAP)

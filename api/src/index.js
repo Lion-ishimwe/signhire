@@ -36,6 +36,7 @@ import leaveActionRoutes from './routes/leaveActionRoutes.js';
 import staffRequestRoutes from './routes/staffRequestRoutes.js';
 import assetRoutes, { assetPublicRoutes } from './routes/assetRoutes.js';
 import staffRequestActionRoutes from './routes/staffRequestActionRoutes.js';
+import payrollRoutes from './routes/payrollRoutes.js';
 import { sendLeaveReminders, sendPlanReminders } from './people/leaveReminders.js';
 import { passOverLeave } from './people/leaveFlow.js';
 import { passOverRequests } from './people/requests.js';
@@ -97,6 +98,7 @@ app.use('/api/public/staff-request', staffRequestActionRoutes); // the buttons o
 app.use('/api/people/requests', staffRequestRoutes);
 app.use('/api/public/asset', assetPublicRoutes); // the buttons of the "an item was assigned to you" email
 app.use('/api/people/assets', assetRoutes);
+app.use('/api/people/payroll', payrollRoutes);
 app.use('/api/people/leave', leaveRoutes);
 app.use('/api/people', peopleRoutes);
 app.use('/api/careers', careersEmailTemplateRoutes);

@@ -80,7 +80,10 @@ export default function Layout() {
     ] },
     // People (HRIS): the employees, their settings, and my own employee profile if I have one
     { id: 'people', title: t('nav_people'), items: [
-      ...(people.can_manage ? [{ to: '/people', label: t('employees'), icon: 'users', end: pathname.startsWith('/people/settings') || pathname.startsWith('/people/leave') }, { to: '/people/leave', label: t('leave'), icon: 'calendar' }, { to: '/people/settings', label: t('people_settings'), icon: 'settings' }] : []),
+      ...(people.can_manage ? [{ to: '/people', label: t('employees'), icon: 'users', end: pathname.startsWith('/people/settings') || pathname.startsWith('/people/leave') || pathname.startsWith('/people/payroll') }, { to: '/people/leave', label: t('leave'), icon: 'calendar' }] : []),
+      // pay is more private than the rest of People: its own permission
+      ...(people.can_payroll ? [{ to: '/people/payroll', label: t('payroll'), icon: 'wallet' }] : []),
+      ...(people.can_manage ? [{ to: '/people/settings', label: t('people_settings'), icon: 'settings' }] : []),
       ...(people.is_employee ? [{ to: '/my/profile', label: t('my_profile'), icon: 'card' }] : []),
       // approvers who are not HR still need the page where requests wait for them
       ...(people.enabled && (people.is_employee || people.can_manage) ? [{ to: '/my/leave', label: t('my_leave'), icon: 'calendar' }, { to: '/my/requests', label: t('requests'), icon: 'inbox' }, { to: '/my/assets', label: t('assets'), icon: 'monitor' }] : []),

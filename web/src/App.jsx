@@ -74,6 +74,7 @@ const EmployeeProfile = lazy(() => import('./pages/people/EmployeeProfile.jsx'))
 const PeopleSettings = lazy(() => import('./pages/people/PeopleSettings.jsx'))
 const MyProfile = lazy(() => import('./pages/people/MyProfile.jsx'))
 const Leave = lazy(() => import('./pages/people/Leave.jsx'))
+const Payroll = lazy(() => import('./pages/people/Payroll.jsx'))
 const MyLeave = lazy(() => import('./pages/people/MyLeave.jsx'))
 const CareersJobs = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersJobs })))
 const CareersTalent = lazy(() => import('./pages/public/CareersPublic.jsx').then((m) => ({ default: m.CareersTalent })))
@@ -173,6 +174,7 @@ export default function App() {
           <Route path="/people" element={<Employees />} />
           <Route path="/people/settings" element={<PeopleSettings />} />
           <Route path="/people/leave" element={<Leave />} />
+          <Route path="/people/payroll" element={<Payroll />} />
           <Route path="/people/employees/:id" element={<EmployeeProfile />} />
         </Route>
         {/* Interviews: staff, plus guests who sit on an interview panel */}

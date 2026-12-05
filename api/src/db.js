@@ -1534,6 +1534,31 @@ export async function initSchema() {
       UNIQUE KEY uq_asset_token (token_hash), INDEX idx_asset_token_asset (asset_id),
       FOREIGN KEY (asset_id) REFERENCES employee_assets(id) ON DELETE CASCADE
     )`,
+    // ---- Payroll (People): the statutory rules of an organisation, dated, because the law changes the rates over time
+    `CREATE TABLE IF NOT EXISTS payroll_rules (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, effective_from DATE NOT NULL, rules JSON NOT NULL,
+      saved_by_name VARCHAR(190) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NULL,
+      UNIQUE KEY uq_payroll_rules (company_id, effective_from),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    // what an organisation pays or withholds besides the basic salary: allowances, other deductions, reimbursements
+    `CREATE TABLE IF NOT EXISTS pay_components (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, name VARCHAR(80) NOT NULL, kind VARCHAR(14) NOT NULL DEFAULT 'allowance',
+      transport TINYINT(1) NOT NULL DEFAULT 0, active TINYINT(1) NOT NULL DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_pay_component (company_id, name),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE companies ADD COLUMN pay_components_seeded TINYINT(1) NOT NULL DEFAULT 0',
+    // the pay of an employee from a date on; earlier rows are the history of their pay. items keeps the name of each
+    // component as it was, so an old row still reads right after a component is renamed or removed
+    `CREATE TABLE IF NOT EXISTS employee_pay (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, employee_id INT NOT NULL, effective_from DATE NOT NULL,
+      base_salary DECIMAL(14,2) NOT NULL DEFAULT 0, items JSON NULL, note VARCHAR(300) NULL,
+      saved_by INT NULL, saved_by_name VARCHAR(190) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NULL,
+      UNIQUE KEY uq_employee_pay (employee_id, effective_from), INDEX idx_employee_pay_company (company_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+      FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )`,
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

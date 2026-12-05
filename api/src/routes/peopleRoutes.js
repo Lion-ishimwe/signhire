@@ -16,6 +16,7 @@ import {
   nextEmployeeNo, ensureFolders, listEmployees, loadEmployee, employeeOfUser, topLevel, applyAccess,
 } from '../people/core.js';
 import { convertApplicant } from '../people/convert.js';
+import { canPayroll } from '../payroll/store.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -26,7 +27,7 @@ const isPng = (v, max) => typeof v === 'string' && /^data:image\/(png|jpeg);base
 router.get('/status', async (req, res) => {
   const enabled = await moduleEnabled(req.user.company_id);
   const mine = enabled ? await employeeOfUser(req.user.id) : null;
-  res.json({ enabled, can_manage: enabled && await canManage(req.user), is_employee: !!mine, employee_id: mine?.id || null });
+  res.json({ enabled, can_manage: enabled && await canManage(req.user), can_payroll: enabled && await canPayroll(req.user), is_employee: !!mine, employee_id: mine?.id || null });
 });
 
 // ================= the employee's own view =================

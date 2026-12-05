@@ -8,6 +8,7 @@ import { STATUS, SECTION_NAMES, Avatar, StatusBadge, SectionFields, SectionView,
 import { BalanceCards, RequestModal } from './leaveCommon.jsx'
 import LeaveHistory from './LeaveHistory.jsx'
 import { EmployeeAssets } from './Assets.jsx'
+import EmployeePay from './EmployeePay.jsx'
 
 // One employee: the header card (contact, supervisor, joining date, signature),
 // and the tabs Profile, Team and Documents. More tabs arrive with Leave and Payroll.
@@ -37,6 +38,9 @@ export default function EmployeeProfile() {
   const loadDocs = () => api(`${base}/documents`).then(setDocs).catch((e) => setError(e.message))
   useEffect(() => { setD(null); setDocs(null); setLeave(null); load(); loadDocs(); loadLeave() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api('/people/options').then(setOpts).catch(() => {}) }, [])
+  // the Pay tab is for those who may see pay (its own permission)
+  const [canPay, setCanPay] = useState(false)
+  useEffect(() => { api('/people/status').then((s) => setCanPay(!!s?.can_payroll)).catch(() => {}) }, [])
 
   if (error && !d) return <div className="error-text">{error}</div>
   if (!d || !opts) return <div className="dim">Loading…</div>
@@ -103,6 +107,7 @@ export default function EmployeeProfile() {
         <button className={`tab${tab === 'leave' ? ' active' : ''}`} onClick={() => setParams({ tab: 'leave' })}>Leave</button>
         <button className={`tab${tab === 'documents' ? ' active' : ''}`} onClick={() => setParams({ tab: 'documents' })}>Documents{docs?.files.length ? ` (${docs.files.length})` : ''}</button>
         <button className={`tab${tab === 'assets' ? ' active' : ''}`} onClick={() => setParams({ tab: 'assets' })}>Assets</button>
+        {canPay && <button className={`tab${tab === 'pay' ? ' active' : ''}`} onClick={() => setParams({ tab: 'pay' })}>Pay</button>}
       </div>
 
       {tab === 'profile' && (
@@ -165,6 +170,7 @@ export default function EmployeeProfile() {
       {asking && leave && <RequestModal balances={leave.balances} type={asking} forEmployee={{ id: e.id, name: fullName(e) }} onClose={() => setAsking(null)} onDone={loadLeave} />}
       {tab === 'documents' && (docs ? <Documents base={base} data={docs} reload={loadDocs} setError={setError} /> : <div className="dim">Loading…</div>)}
       {tab === 'assets' && <EmployeeAssets employee={{ id: e.id, name: fullName(e), status: e.status }} />}
+      {tab === 'pay' && canPay && <EmployeePay employee={{ id: e.id, name: fullName(e) }} />}
       {signing && <SignaturePad title={`Signature of ${fullName(e)}`} name={fullName(e)} onCancel={() => setSigning(false)} onDone={(png) => { setSigning(false); put({ signature: png }) }} />}
     </div>
   )
