@@ -245,7 +245,7 @@ export function Types({ attachments = false, amountRules = false, skipAway = fal
         <div className="lv-row" key={x.id}>
           <div className="lv-row-main">
             <div style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}{attachments && x.needs_attachment && <span className="badge amber">{t('rq_attach_req')}</span>}</div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{x.name}</strong>{!x.active && <span className="badge gray">{t('rq_off')}</span>}{x.fulfil && <span className="badge blue">{t('rq_has_issue')}</span>}{attachments && x.needs_attachment && <span className="badge amber">{t('rq_attach_req')}</span>}{x.payroll_kind && x.payroll_kind !== 'none' && <span className="badge green">{t(`rq_payroll_badge_${x.payroll_kind}`)}</span>}</div>
               <div className="small dim">{x.description}</div>
               <div className="small dim">{t('rq_fields_n').replace('{n}', x.fields.length)} · {t('rq_approved_by')} {route(x)}{x.fulfil ? ` · ${t('rq_issued_by_who')} ${x.fulfil_names.length ? x.fulfil_names.join(', ') : t('rq_hr')}` : ''}</div>
             </div>
@@ -338,6 +338,13 @@ function TypeModal({ type, people, attachments, amountRules, skipAway, onClose, 
           </div>
         )}
         {attachments && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={!!f.needs_attachment} onChange={(e) => setF({ ...f, needs_attachment: e.target.checked })} /> {t('rq_type_attach')}</label>}
+        <h3 className="rq-h">{t('rq_payroll')}</h3>
+        <div className="field" style={{ marginBottom: 4 }}>
+          <select value={f.payroll_kind || 'none'} aria-label={t('rq_payroll')} onChange={(e) => setF({ ...f, payroll_kind: e.target.value })} style={{ maxWidth: 420 }}>
+            {['none', 'advance', 'reimbursement'].map((k) => <option key={k} value={k}>{t(`rq_payroll_${k}`)}</option>)}
+          </select>
+          {(f.payroll_kind || 'none') !== 'none' && <div className="small dim" style={{ marginTop: 6 }}>{t(`rq_payroll_${f.payroll_kind}_d`)}{!f.fields.some((x) => x.type === 'amount') ? ` ${t('rq_payroll_needs_amount')}` : ''}</div>}
+        </div>
         {type.id && <label className="row" style={{ gap: 8, marginTop: 12 }}><input type="checkbox" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> {t('rq_type_active')}</label>}
         {error && <div className="error-text" style={{ marginTop: 10 }}>{error}</div>}
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

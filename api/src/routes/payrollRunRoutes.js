@@ -13,7 +13,9 @@ import { L } from '../mailer.js';
 import { notifyUser } from '../notify.js';
 import { moduleEnabled, day, str, employeeOfUser } from '../people/core.js';
 import { canPayroll, cleanPay, components } from '../payroll/store.js';
-import { periodOf, firstDay, approvers, payrollUsers, listRuns, loadRun, linesOf, lineOf, createRun, refreshRun, recordedPay, saveLine, missingFor } from '../payroll/runs.js';
+import { periodOf, firstDay, approvers, payrollUsers, listRuns, loadRun, linesOf, lineOf, createRun, refreshRun, recordedPay, plannedDues, saveLine, missingFor } from '../payroll/runs.js';
+import { cleanLineDues, closeSettled, plannedFor } from '../payroll/dues.js';
+import { bankWorkbook } from '../payroll/reports.js';
 import { payslipBuffer, payslipFile, runWorkbook, monthName, safeName } from '../payroll/payslip.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -110,17 +112,20 @@ runs.put('/:id/lines/:lineId', wrap(async (req, res) => {
   if (!line) throw fail(404, 'That person is not in this payroll');
   const b = req.body || {};
   const included = b.included === undefined ? line.included : b.included === true;
-  let pay = null, adjusted = line.adjusted, note = b.note === undefined ? line.note : str(b.note, 300) || null;
+  let pay = null, dues = null, adjusted = line.adjusted, note = b.note === undefined ? line.note : str(b.note, 300) || null;
   if (b.reset === true) {
     pay = await recordedPay(run, line.employee_id);
     if (!pay) throw fail(409, `${line.name} has no pay on record for this month any more`);
+    dues = await plannedDues(run, line.employee_id);
     adjusted = false; note = null;
-  } else if (b.base_salary !== undefined || b.items !== undefined) {
+  } else if (b.base_salary !== undefined || b.items !== undefined || b.dues !== undefined) {
     const p = await cleanPay(run.company_id, { effective_from: firstDay(run.period), base_salary: b.base_salary ?? line.base_salary, items: b.items ?? line.items });
     pay = { base_salary: p.base_salary, items: p.items };
+    // this month's share of an advance or a refund: less, more (within what is left), or nothing
+    if (b.dues !== undefined) dues = cleanLineDues(line.dues, b.dues);
     adjusted = true;
   }
-  await saveLine(run, line, { pay, adjusted, included, note });
+  await saveLine(run, line, { pay, dues, adjusted, included, note });
   // the amounts stay out of the audit log
   audit(req.user, 'payroll_line_changed', `Payroll of ${run.period}: ${line.name} ${b.reset === true ? 'put back to the pay on record' : pay ? 'adjusted for this month' : included ? 'included' : 'left out'}`);
   res.json(await view(req, await runOf(req)));
@@ -141,6 +146,7 @@ async function lock(req, run, chain) {
   const [r] = await pool.query("UPDATE payroll_runs SET status = 'approved', approvers = ?, step = ?, approved_at = NOW(), updated_at = NOW() WHERE id = ? AND status <> 'approved'", [JSON.stringify(chain), chain.length, run.id]);
   if (!r.affectedRows) throw fail(409, 'This payroll was already approved');
   audit(req.user, 'payroll_run_approved', `Payroll of ${run.period} approved and locked`);
+  await closeSettled(run.company_id); // advances fully paid back, reimbursements paid
   const m = month(run), by = run.submitted_by || req.user.id;
   if (by !== req.user.id) await notifyUser(by, 'payroll_decided', { subject: L(`Payroll of ${m.en} approved`, `Paie de ${m.fr} approuvée`),
     body: L(`The payroll of ${m.en} is approved and locked. The payslips are available to the employees.`, `La paie de ${m.fr} est approuvée et verrouillée. Les bulletins sont à la disposition des employés.`), link: `/people/payroll/runs/${run.id}`, companyId: run.company_id }).catch(() => {});
@@ -156,6 +162,10 @@ runs.post('/:id/submit', wrap(async (req, res) => {
   if (!lines.length) throw fail(400, 'Nobody is included in this payroll');
   const bad = lines.filter((l) => l.calc.negative);
   if (bad.length) throw fail(400, `${bad.map((l) => l.name).slice(0, 5).join(', ')}: the deductions are more than the net salary. Correct ${bad.length === 1 ? 'this line' : 'these lines'} first.`);
+  // an advance or a refund that was closed, cancelled or changed since the draft was prepared must not go through as it was
+  const plan = await plannedFor(run.company_id, run.id, run.period);
+  const stale = lines.some((l) => l.dues.some((d) => { const now = (plan.get(l.employee_id) || []).find((x) => x.due_id === d.due_id); return d.amount > 0 && (!now || d.amount > now.left); }));
+  if (stale) throw fail(409, 'An advance or a reimbursement changed since this draft was prepared. Use "Work out again", then send it.');
   const chain = (await approvers(run.company_id)).map((u) => ({ user_id: u.id, name: u.name, decision: null, at: null }));
   await pool.query('UPDATE payroll_runs SET submitted_by = ?, submitted_by_name = ?, submitted_at = NOW(), declined_by_name = NULL, declined_reason = NULL, declined_at = NULL WHERE id = ?', [req.user.id, who(req), run.id]);
   if (!chain.length) await lock(req, { ...run, submitted_by: req.user.id }, chain);
@@ -216,6 +226,15 @@ runs.get('/:id/export', wrap(async (req, res) => {
   audit(req.user, 'payroll_run_exported', `Payroll of ${run.period} exported`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="payroll-${run.period}.xlsx"`);
+  res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+}));
+// who is paid how much and where: the list for the bank or the mobile money operator
+runs.get('/:id/payments', wrap(async (req, res) => {
+  const run = await runOf(req);
+  const wb = bankWorkbook(await companyOf(run.company_id), run, await linesOf(run.id));
+  audit(req.user, 'payroll_payments_exported', `Payment list of ${run.period} exported`);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="payments-${run.period}.xlsx"`);
   res.send(Buffer.from(await wb.xlsx.writeBuffer()));
 }));
 // a payslip of any line; before approval it is marked as a draft

@@ -48,8 +48,8 @@ router.get('/people', hr, wrap(async (req, res) => res.json((await employeesFor(
 router.post('/types', hr, wrap(async (req, res) => {
   const t = await cleanType(req.user.company_id, req.body);
   try {
-    const [r] = await pool.query('INSERT INTO request_types (company_id, name, description, fields, steps, fulfil, fulfil_ids, active, needs_attachment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [req.user.company_id, t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment]);
+    const [r] = await pool.query('INSERT INTO request_types (company_id, name, description, fields, steps, fulfil, fulfil_ids, active, needs_attachment, payroll_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [req.user.company_id, t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment, t.payroll_kind]);
     audit(req.user, 'request_type_saved', `Request type ${t.name} added`);
     res.status(201).json({ id: r.insertId });
   } catch (e) { if (e.code === 'ER_DUP_ENTRY') throw fail(409, 'There is already a request type with this name'); throw e; }
@@ -57,8 +57,8 @@ router.post('/types', hr, wrap(async (req, res) => {
 router.put('/types/:id', hr, wrap(async (req, res) => {
   const t = await cleanType(req.user.company_id, req.body);
   try {
-    const [r] = await pool.query('UPDATE request_types SET name = ?, description = ?, fields = ?, steps = ?, fulfil = ?, fulfil_ids = ?, active = ?, needs_attachment = ? WHERE id = ? AND company_id = ?',
-      [t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment, req.params.id, req.user.company_id]);
+    const [r] = await pool.query('UPDATE request_types SET name = ?, description = ?, fields = ?, steps = ?, fulfil = ?, fulfil_ids = ?, active = ?, needs_attachment = ?, payroll_kind = ? WHERE id = ? AND company_id = ?',
+      [t.name, t.description, JSON.stringify(t.fields), JSON.stringify(t.steps), t.fulfil, JSON.stringify(t.fulfil_ids), t.active, t.needs_attachment, t.payroll_kind, req.params.id, req.user.company_id]);
     if (!r.affectedRows) throw fail(404, 'Request type not found');
     audit(req.user, 'request_type_saved', `Request type ${t.name} changed`);
     res.json({ ok: true });

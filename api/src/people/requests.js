@@ -12,6 +12,7 @@ import { APP_URL, L } from '../mailer.js';
 import { str, day, json } from './core.js';
 import { employeesFor } from './leave.js';
 import { passOver } from './away.js';
+import { PAYROLL_KINDS, onRequestSettled, onRequestCancelled } from '../payroll/dues.js';
 
 export const fail = (status, message) => Object.assign(new Error(message), { status });
 export const FIELD_TYPES = ['text', 'longtext', 'number', 'amount', 'date', 'choice'];
@@ -85,6 +86,8 @@ export async function cleanType(companyId, body) {
     name, description: str(body?.description, 300) || null, fields: cleanFields(body?.fields), steps: await cleanSteps(companyId, body?.steps),
     fulfil, fulfil_ids: fulfil ? await cleanPeople(companyId, body?.fulfil_ids) : [], active: body?.active === false || body?.active === 0 ? 0 : 1,
     needs_attachment: body?.needs_attachment ? 1 : 0,
+    // none, advance (taken back from the salary) or reimbursement (paid with the salary)
+    payroll_kind: PAYROLL_KINDS.includes(body?.payroll_kind) ? body.payroll_kind : 'none',
   };
 }
 
@@ -104,7 +107,7 @@ export async function getSettings(companyId) {
 export async function listTypes(companyId, { all = false } = {}) {
   await seed(companyId);
   const [rows] = await pool.query(
-    `SELECT t.id, t.name, t.description, t.fields, t.steps, t.fulfil, t.fulfil_ids, t.active, t.needs_attachment, (SELECT COUNT(*) FROM staff_requests r WHERE r.type_id = t.id) AS used
+    `SELECT t.id, t.name, t.description, t.fields, t.steps, t.fulfil, t.fulfil_ids, t.active, t.needs_attachment, t.payroll_kind, (SELECT COUNT(*) FROM staff_requests r WHERE r.type_id = t.id) AS used
      FROM request_types t WHERE t.company_id = ?${all ? '' : ' AND t.active = 1'} ORDER BY t.name`, [companyId]);
   const ids = [...new Set(rows.flatMap((r) => [...arr(r.steps).map((s) => s.employee_id), ...arr(r.fulfil_ids)]).filter(Boolean))];
   const names = new Map((ids.length ? await employeesFor(companyId, ids) : []).map((e) => [e.id, e.name]));
@@ -285,7 +288,9 @@ export async function decide({ r, action, reason = '', viewer, who, user }) {
     await tellFulfillers(r, who);
   } else await notifyApprovers(r, chain.filter((x) => x.order === next && x.status === 'waiting'), who);
   if (user) audit(user, 'request_approved', `${r.type} request of ${r.employee} ${done ? 'approved' : `approved at step ${r.current_step}`}: ${r.title}`);
-  return requestById(r.id);
+  const after = await requestById(r.id);
+  if (done) await onRequestSettled(after); // a type marked for payroll: the advance or the refund reaches payroll
+  return after;
 }
 
 export async function cancel({ r, viewer, who, user }) {
@@ -296,7 +301,9 @@ export async function cancel({ r, viewer, who, user }) {
   if (!saved.affectedRows) throw fail(409, 'This request changed a moment ago. Refresh to see where it stands.');
   if (viewer.employeeId !== r.employee_id) await tell(r.employee_user_id, r, L(`Your request was cancelled: ${r.type}`, `Votre demande a été annulée : ${r.type}`), L(`${r.title}. Cancelled by ${who}.`, `${r.title}. Annulée par ${who}.`));
   if (user) audit(user, 'request_cancelled', `${r.type} request of ${r.employee} cancelled: ${r.title}`);
-  return requestById(r.id);
+  const after = await requestById(r.id);
+  if (r.status === 'approved') await onRequestCancelled(after);
+  return after;
 }
 
 // The last step of some types: the storekeeper, the cashier or HR confirms the thing was given
@@ -306,7 +313,9 @@ export async function fulfil({ r, note = '', viewer, who, user }) {
   if (!saved.affectedRows) throw fail(409, 'This request changed a moment ago. Refresh to see where it stands.');
   if (viewer.employeeId !== r.employee_id) await tell(r.employee_user_id, r, L(`Your request was issued: ${r.type}`, `Votre demande a été remise : ${r.type}`), L(`${r.title}. Confirmed by ${who}.`, `${r.title}. Confirmée par ${who}.`));
   if (user) audit(user, 'request_issued', `${r.type} request of ${r.employee} marked as issued: ${r.title}`);
-  return requestById(r.id);
+  const after = await requestById(r.id);
+  await onRequestSettled(after);
+  return after;
 }
 
 // Requests already waiting on someone whose leave has started: run every hour (index.js), and from Settings by HR.

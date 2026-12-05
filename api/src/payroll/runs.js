@@ -7,6 +7,7 @@ import { normalizePerms } from '../auth.js';
 import { json } from '../people/core.js';
 import { compute, cleanRules, CONTRIBUTIONS } from './engine.js';
 import { ruleSets, setOn, payRows, payOn } from './store.js';
+import { plannedFor, asItems, syncLine } from './dues.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 // the people a run pays unless told otherwise: on record as active, or not signed in yet
@@ -48,8 +49,11 @@ const person = (e) => {
   return { employee_no: e.employee_no || null, name: e.name, job_title: e.job_title || null, department: e.department || null,
     info: { status: e.status, rssb_number: personal.rssb_number || null, payment_method: payment.payment_method || null, bank_name: payment.bank_name || null, account_name: payment.account_name || null, account_number: payment.account_number || null, mobile_money_number: payment.mobile_money_number || null } };
 };
-const SHAPE = "SELECT l.id, l.run_id, l.employee_id, l.employee_no, l.name, l.job_title, l.department, l.info, l.base_salary, l.items, l.calc, l.included, l.adjusted, l.note FROM payroll_run_lines l";
-const shapeLine = (l) => ({ ...l, info: json(l.info), base_salary: Number(l.base_salary), items: Array.isArray(json(l.items)) ? json(l.items) : [], calc: json(l.calc), included: !!l.included, adjusted: !!l.adjusted });
+const SHAPE = "SELECT l.id, l.run_id, l.employee_id, l.employee_no, l.name, l.job_title, l.department, l.info, l.base_salary, l.items, l.dues, l.calc, l.included, l.adjusted, l.note FROM payroll_run_lines l";
+const list = (v) => { const a = json(v); return Array.isArray(a) ? a : []; };
+const shapeLine = (l) => ({ ...l, info: json(l.info), base_salary: Number(l.base_salary), items: list(l.items), dues: list(l.dues), calc: json(l.calc), included: !!l.included, adjusted: !!l.adjusted });
+// what a line comes to: the pay of the month, plus the advances taken back and the reimbursements paid with it
+const calcOf = (pay, dues, rules) => compute({ base_salary: pay.base_salary, items: [...pay.items, ...asItems(dues)] }, rules);
 export async function linesOf(runId) {
   const [rows] = await pool.query(`${SHAPE} WHERE l.run_id = ? ORDER BY l.name, l.id`, [runId]);
   return rows.map(shapeLine);
@@ -95,11 +99,12 @@ export async function loadRun(companyId, id) {
   return r ? shapeRun(r) : null;
 }
 
-const insertLine = (run, e, pay, included) => {
+const insertLine = async (run, e, pay, included, dues = []) => {
   const p = person(e);
-  const calc = compute(pay, run.rules);
-  return pool.query('INSERT INTO payroll_run_lines (run_id, company_id, employee_id, employee_no, name, job_title, department, info, base_salary, items, calc, net_pay, included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [run.id, run.company_id, e.id, p.employee_no, p.name, p.job_title, p.department, JSON.stringify(p.info), pay.base_salary, JSON.stringify(pay.items), JSON.stringify(calc), calc.net_pay, included ? 1 : 0]);
+  const calc = calcOf(pay, dues, run.rules);
+  await pool.query('INSERT INTO payroll_run_lines (run_id, company_id, employee_id, employee_no, name, job_title, department, info, base_salary, items, dues, calc, net_pay, included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [run.id, run.company_id, e.id, p.employee_no, p.name, p.job_title, p.department, JSON.stringify(p.info), pay.base_salary, JSON.stringify(pay.items), JSON.stringify(dues), JSON.stringify(calc), calc.net_pay, included ? 1 : 0]);
+  await syncLine(run.id, { included, dues });
 };
 
 // Start the month: everyone who has a pay on its last day, under the rules in force on its first.
@@ -118,7 +123,8 @@ export async function createRun(user, period, payDate) {
     throw e;
   }
   const run = { id, company_id: companyId, rules: set.rules };
-  for (const { e, pay } of src) await insertLine(run, e, pay, PAYABLE.includes(e.status));
+  const planned = await plannedFor(companyId, id, period);
+  for (const { e, pay } of src) await insertLine(run, e, pay, PAYABLE.includes(e.status), planned.get(e.id) || []);
   await retotal(id);
   return id;
 }
@@ -130,18 +136,25 @@ export async function refreshRun(run) {
   await pool.query('UPDATE payroll_runs SET rules_from = ?, rules = ? WHERE id = ?', [set.effective_from, JSON.stringify(set.rules), run.id]);
   const fresh = { ...run, rules: set.rules };
   const have = new Map((await linesOf(run.id)).map((l) => [l.employee_id, l]));
+  const planned = await plannedFor(run.company_id, run.id, run.period);
   for (const { e, pay } of await sources(run.company_id, run.period)) {
     const cur = have.get(e.id);
     if (!pay) continue; // their line, if any, goes below
     have.delete(e.id);
-    if (!cur) { await insertLine(fresh, e, pay, PAYABLE.includes(e.status)); continue; }
+    const plan = planned.get(e.id) || [];
+    if (!cur) { await insertLine(fresh, e, pay, PAYABLE.includes(e.status), plan); continue; }
     const p = person(e);
     const use = cur.adjusted ? { base_salary: cur.base_salary, items: cur.items } : pay;
-    const calc = compute(use, set.rules);
-    await pool.query('UPDATE payroll_run_lines SET employee_no = ?, name = ?, job_title = ?, department = ?, info = ?, base_salary = ?, items = ?, calc = ?, net_pay = ? WHERE id = ?',
-      [p.employee_no, p.name, p.job_title, p.department, JSON.stringify(p.info), use.base_salary, JSON.stringify(use.items), JSON.stringify(calc), calc.net_pay, cur.id]);
+    // an adjusted line keeps the amount chosen for each advance or refund, within what is still left of it
+    const dues = cur.adjusted ? plan.map((d) => { const was = cur.dues.find((x) => x.due_id === d.due_id); return was ? { ...d, amount: Math.min(was.amount, d.left) } : d; }) : plan;
+    const calc = calcOf(use, dues, set.rules);
+    await pool.query('UPDATE payroll_run_lines SET employee_no = ?, name = ?, job_title = ?, department = ?, info = ?, base_salary = ?, items = ?, dues = ?, calc = ?, net_pay = ? WHERE id = ?',
+      [p.employee_no, p.name, p.job_title, p.department, JSON.stringify(p.info), use.base_salary, JSON.stringify(use.items), JSON.stringify(dues), JSON.stringify(calc), calc.net_pay, cur.id]);
+    await syncLine(run.id, { included: false, dues: cur.dues }); // drop what the line took before
+    await syncLine(run.id, { included: cur.included, dues });
   }
   // whoever is left has no pay for the month any more, or is no longer on record
+  for (const l of have.values()) await syncLine(run.id, { included: false, dues: l.dues });
   if (have.size) await pool.query('DELETE FROM payroll_run_lines WHERE id IN (?)', [[...have.values()].map((l) => l.id)]);
   await retotal(run.id);
 }
@@ -150,12 +163,19 @@ export async function refreshRun(run) {
 export async function recordedPay(run, employeeId) {
   return payOn(await payRows(run.company_id, [employeeId]), lastDay(run.period));
 }
-export async function saveLine(run, line, { pay, adjusted, included, note }) {
+export async function saveLine(run, line, { pay, dues, adjusted, included, note }) {
   const use = pay || { base_salary: line.base_salary, items: line.items };
-  const calc = compute(use, run.rules);
-  await pool.query('UPDATE payroll_run_lines SET base_salary = ?, items = ?, calc = ?, net_pay = ?, adjusted = ?, included = ?, note = ? WHERE id = ?',
-    [use.base_salary, JSON.stringify(use.items), JSON.stringify(calc), calc.net_pay, adjusted ? 1 : 0, included ? 1 : 0, note || null, line.id]);
+  const due = dues || line.dues;
+  const calc = calcOf(use, due, run.rules);
+  await pool.query('UPDATE payroll_run_lines SET base_salary = ?, items = ?, dues = ?, calc = ?, net_pay = ?, adjusted = ?, included = ?, note = ? WHERE id = ?',
+    [use.base_salary, JSON.stringify(use.items), JSON.stringify(due), JSON.stringify(calc), calc.net_pay, adjusted ? 1 : 0, included ? 1 : 0, note || null, line.id]);
+  await syncLine(run.id, { included: false, dues: line.dues });
+  await syncLine(run.id, { included, dues: due });
   await retotal(run.id);
+}
+// what the month would take from this person's advances and refunds if nobody adjusted it
+export async function plannedDues(run, employeeId) {
+  return (await plannedFor(run.company_id, run.id, run.period)).get(employeeId) || [];
 }
 
 // The people a draft does not cover: payable, but with no pay for the month

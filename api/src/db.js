@@ -1584,6 +1584,27 @@ export async function initSchema() {
     )`,
     // who approves a payroll before it is locked, in order (user ids)
     'ALTER TABLE companies ADD COLUMN payroll_approvers JSON NULL',
+    // ---- Payroll, step 3: money that payroll settles over one or more months. An advance (or a loan) is taken
+    // back from the net pay by instalments; a reimbursement is paid with the salary, once. One comes from an
+    // approved request of a type marked for payroll, or is entered by hand.
+    `CREATE TABLE IF NOT EXISTS payroll_dues (
+      id INT AUTO_INCREMENT PRIMARY KEY, company_id INT NOT NULL, employee_id INT NOT NULL, kind VARCHAR(14) NOT NULL, label VARCHAR(80) NOT NULL,
+      total DECIMAL(14,2) NOT NULL, months INT NOT NULL DEFAULT 1, start_period CHAR(7) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'open',
+      request_id INT NULL, note VARCHAR(300) NULL, created_by_name VARCHAR(190) NULL, closed_by_name VARCHAR(190) NULL, closed_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_payroll_due_request (request_id), INDEX idx_payroll_due_employee (company_id, employee_id),
+      FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+    )`,
+    // what each month of pay took from (or paid toward) one of them; a draft that is deleted takes its rows with it
+    `CREATE TABLE IF NOT EXISTS payroll_due_lines (
+      id INT AUTO_INCREMENT PRIMARY KEY, due_id INT NOT NULL, run_id INT NOT NULL, amount DECIMAL(14,2) NOT NULL,
+      UNIQUE KEY uq_payroll_due_line (due_id, run_id),
+      FOREIGN KEY (due_id) REFERENCES payroll_dues(id) ON DELETE CASCADE,
+      FOREIGN KEY (run_id) REFERENCES payroll_runs(id) ON DELETE CASCADE
+    )`,
+    'ALTER TABLE payroll_run_lines ADD COLUMN dues JSON NULL',
+    // a request type can feed payroll: none, advance (taken back from the salary) or reimbursement (paid with it)
+    "ALTER TABLE request_types ADD COLUMN payroll_kind VARCHAR(14) NOT NULL DEFAULT 'none'",
   ];
   for (const sql of migrations) {
     try { await pool.query(sql); } catch (e) {

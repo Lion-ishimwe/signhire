@@ -64,6 +64,7 @@ export default function PayrollRun() {
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className="btn ghost sm" disabled={busy} onClick={() => file('export', `payroll-${run.period}.xlsx`)}><Icon name="download" size={14} /> {t('pr_export')}</button>
+          <button className="btn ghost sm" disabled={busy} onClick={() => file('payments', `payments-${run.period}.xlsx`)}><Icon name="download" size={14} /> {t('pr_payments')}</button>
           {run.status === 'approved' && <button className="btn sm" disabled={busy} onClick={() => file('payslips', `payslips-${run.period}.zip`)}><Icon name="download" size={14} /> {t('pr_all_payslips')}</button>}
           {draft && <button className="btn ghost sm" disabled={busy} title={t('pr_refresh_d')} onClick={() => post('refresh')}>{t('pr_refresh')}</button>}
           {draft && <button className="btn ghost sm" disabled={busy} onClick={remove}>{t('pr_delete')}</button>}
@@ -181,18 +182,19 @@ export default function PayrollRun() {
 // One person in a month: what they are paid, and in a draft the form that changes it for this month only.
 function LineModal({ run, line, components, editable, onClose, onSave }) {
   const { t } = useI18n()
-  const [form, setForm] = useState(() => ({ base_salary: String(line.base_salary), note: line.note || '', amounts: Object.fromEntries(line.items.map((i) => [i.component_id, String(i.amount)])) }))
+  const money = useMoney()
+  const [form, setForm] = useState(() => ({ base_salary: String(line.base_salary), note: line.note || '', amounts: Object.fromEntries(line.items.map((i) => [i.component_id, String(i.amount)])), dues: Object.fromEntries((line.dues || []).map((x) => [x.due_id, String(x.amount)])) }))
   const [preview, setPreview] = useState(line.calc)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const body = (f) => ({ base_salary: f.base_salary, note: f.note, items: Object.entries(f.amounts).map(([id, amount]) => ({ component_id: Number(id), amount })) })
+  const body = (f) => ({ base_salary: f.base_salary, note: f.note, items: Object.entries(f.amounts).map(([id, amount]) => ({ component_id: Number(id), amount })), dues: (line.dues || []).map((x) => ({ due_id: x.due_id, amount: f.dues[x.due_id] })) })
   const timer = useRef(null), first = useRef(true)
   useEffect(() => {
     if (!editable) return undefined
     if (first.current) { first.current = false; return undefined } // the stored result is shown until something is typed
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
-      api('/people/payroll/preview', { method: 'POST', body: JSON.stringify({ ...body(form), effective_from: `${run.period}-01` }), quiet: true }).then((r) => setPreview(r.calc)).catch(() => {})
+      api('/people/payroll/preview', { method: 'POST', body: JSON.stringify({ ...body(form), dues: undefined, effective_from: `${run.period}-01`, extra: (line.dues || []).map((x) => ({ name: x.label, kind: x.kind === 'advance' ? 'deduction' : 'reimbursement', amount: form.dues[x.due_id] })) }), quiet: true }).then((r) => setPreview(r.calc)).catch(() => {})
     }, 350)
     return () => clearTimeout(timer.current)
   }, [form]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -220,6 +222,18 @@ function LineModal({ run, line, components, editable, onClose, onSave }) {
                   </div>
                 </div>
               ))}
+              {(line.dues || []).length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <div className="stat-label" style={{ marginBottom: 6 }}>{t('pd_title')}</div>
+                  <div className="pp-form">
+                    {line.dues.map((x) => (
+                      <div className="field" key={x.due_id}><label>{x.label} · {t(`pd_kind_${x.kind}`)}</label>
+                        <input inputMode="numeric" value={form.dues[x.due_id] ?? ''} placeholder="0" onChange={(e) => setForm({ ...form, dues: { ...form.dues, [x.due_id]: e.target.value } })} />
+                        <div className="small dim" style={{ marginTop: 3 }}>{t('pd_left_n').replace('{n}', money(x.left))}</div></div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="field"><label>{t('py_note')}</label><input value={form.note} maxLength={300} placeholder={t('pr_note_ph')} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
             </div>
           )}
