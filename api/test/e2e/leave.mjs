@@ -432,6 +432,30 @@ await j(`${L}/approvers/${ruleGone.id}`, { method: 'DELETE' }, A);
   ok('an employee reads their own history: every request of the year, whatever became of it, with the days taken', own.status === 200 && own.d.employee.name === 'Emma Leave' && own.d.year === Y && own.d.requests.length === count.n && count.n > 0
     && own.d.requests.some((r) => r.status === 'cancelled') && Number(own.d.totals.taken) === Number(count.taken) && own.d.years.includes(Y) && own.d.balances.some((b) => b.type === 'Annual leave'), { n: own.d.requests?.length, count, totals: own.d.totals });
   ok('the history is read-only and carries no private link', own.d.requests.every((r) => !('can_decide' in r) && !('chain' in r)));
+  // the statement: what the year started with, then month by month what was added, taken and left
+  {
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const st = own.d.statement || [];
+    const chain = (t) => t.months.reduce((a, m) => ({ ok: a.ok && r2(a.prev + m.added - m.taken) === m.balance, prev: m.balance }), { ok: true, prev: t.opening }).ok;
+    ok('the history carries a statement per leave type: twelve months that follow from the opening balance', st.length === own.d.balances.length && st.length > 0 && st.every((t) => t.months.length === 12 && chain(t) && t.closing === t.months[11].balance), st.map((t) => [t.type, t.opening, t.closing]));
+    ok('what the months say was taken and is pending is what the year\'s balances say', st.every((t) => { const b = own.d.balances.find((x) => x.type_id === t.type_id);
+      return b && r2(t.months.reduce((a, m) => a + m.taken, 0)) === b.used && r2(t.months.reduce((a, m) => a + m.pending, 0)) === b.pending; }), st.map((t) => [t.type, t.taken, t.pending]));
+    const ann = st.find((t) => t.type === 'Annual leave'), annB = own.d.balances.find((b) => b.type === 'Annual leave');
+    ok('a leave counts in the month it starts', count.taken === 0 || st.some((t) => t.months.some((m) => m.taken > 0 && m.requests > 0)), ann?.months);
+    ok('a yearly allowance is there from January; days earned as the year goes are not', st.filter((t) => t.accrual === 'constant').every((t) => t.opening >= t.days) && st.filter((t) => t.accrual === 'accrued').every((t) => r2(t.months[0].added) >= t.days || t.months.every((m) => m.added === 0)) && !!ann && !!annB, st.map((t) => [t.type, t.accrual, t.opening, t.months[0].added]));
+    // this year's statement and the calculator agree with the balances
+    const cur = (await j(`${H}/${emp.id}?year=${NOW_Y}`, {}, emp.token)).d;
+    ok('for this year the statement says what is available now', cur.today.slice(0, 4) === String(NOW_Y) && cur.statement.every((t) => t.remaining === cur.balances.find((b) => b.type_id === t.type_id)?.remaining
+      && t.months.filter((m) => m.state === 'current').length === 1 && t.months.every((m) => (m.month < Number(cur.today.slice(5, 7))) === (m.state === 'past'))), cur.statement.map((t) => [t.type, t.remaining]));
+    const F = (date, token = emp.token) => j(`${H}/${emp.id}/forecast?date=${date}`, {}, token);
+    const now = await F(cur.today), dec = await F(`${NOW_Y}-12-31`), next = await F(`${NOW_Y + 1}-06-30`);
+    ok('the calculator for today gives the balances of today', now.status === 200 && now.d.estimate === false && now.d.types.length === cur.balances.length
+      && now.d.types.every((x) => { const b = cur.balances.find((y) => y.type_id === x.type_id); return b && x.available === b.remaining && x.pending === b.pending && x.if_pending === r2(b.remaining - b.pending); }), now.d);
+    ok('for 31 December it gives what the statement expects the year to leave', dec.status === 200 && dec.d.types.every((x) => x.available === cur.statement.find((t) => t.type_id === x.type_id)?.closing), { dec: dec.d.types?.map((x) => [x.type, x.available]), st: cur.statement.map((t) => [t.type, t.closing]) });
+    ok('for next year it is an estimate that says what is carried over', next.status === 200 && next.d.estimate === true && next.d.types.length > 0 && next.d.types.every((x) => typeof x.available === 'number' && x.carried_in >= 0 && x.carried === Math.min(x.carried, x.carried_in)), next.d);
+    ok('the calculator takes a day from today to the end of next year, and only from those who may read the history', (await F('2020-01-01')).status === 400 && (await F(`${NOW_Y + 2}-01-01`)).status === 400 && (await F('soon')).status === 400
+      && (await F(cur.today, hana.token)).status === 404 && (await F(cur.today, boss.token)).status === 200 && (await F(cur.today, A)).status === 200);
+  }
   ok('HR and the supervisor read it, a colleague does not', (await j(`${H}/${emp.id}`, {}, A)).status === 200 && (await j(`${H}/${emp.id}`, {}, boss.token)).status === 200 && (await j(`${H}/${emp.id}`, {}, hana.token)).status === 404
     && (await j(`${H}/${boss.id}`, {}, emp.token)).status === 404);
   const bossList = (await j(`${H}/people`, {}, boss.token)).d.people, hanaList = (await j(`${H}/people`, {}, hana.token)).d.people;

@@ -5,6 +5,101 @@ import { when } from './common.jsx'
 import { REQ_STATUS, statusLabel } from './leaveCommon.jsx'
 
 const n = (v) => (Number.isInteger(v) ? v : Number(v).toFixed(1))
+const signed = (v) => (v > 0 ? `+${n(v)}` : v < 0 ? `−${n(-v)}` : '—')
+
+// One leave type's year: what it started with, then every month what was added,
+// what was taken and what was left. Months still to come are what is already known.
+function Statement({ d }) {
+  const { t, lang } = useI18n()
+  const [typeId, setTypeId] = useState(null)
+  const list = d.statement || []
+  if (list.length === 0) return null
+  const s = list.find((x) => x.type_id === typeId) || list.find((x) => /annual|annuel/i.test(x.type)) || list[0]
+  const thisYear = d.year === Number(d.today.slice(0, 4))
+  const done = s.months.filter((m) => m.state !== 'expected')
+  const added = Math.round(done.reduce((a, m) => a + m.added, 0) * 100) / 100
+  const month = (m) => new Date(2024, m - 1, 1).toLocaleDateString(lang, { month: 'long' })
+  return (
+    <div className="lh-st">
+      <div className="row" style={{ justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div><strong>{t('lh_statement')}</strong><div className="small dim">{t('lh_statement_d')}</div></div>
+        <label className="lh-year"><span className="small dim">{t('lv_leave_type')}</span>
+          <select value={s.type_id} onChange={(e) => setTypeId(Number(e.target.value))} style={{ width: 'auto' }}>{list.map((x) => <option key={x.type_id} value={x.type_id}>{x.type}</option>)}</select>
+        </label>
+      </div>
+      <div className="lh-totals">
+        <div><span>{t('lh_opening')}</span><strong>{n(s.opening)}</strong></div>
+        <div><span>{thisYear ? t('lh_added') : t('lh_added_year')}</span><strong>{n(added)}</strong></div>
+        <div><span>{t('lh_days_taken')}</span><strong>{n(s.taken)}</strong></div>
+        <div><span>{t('lh_days_pending')}</span><strong>{n(s.pending)}</strong></div>
+        <div className="lh-now"><span>{thisYear ? t('lh_now') : t('lh_closing')}</span><strong>{n(thisYear ? s.remaining : s.closing)}</strong></div>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="table lv-table lh-months">
+          <thead><tr><th>{t('lh_month')}</th><th className="num">{t('lh_col_added')}</th><th className="num">{t('lh_col_taken')}</th><th className="num">{t('lh_col_pending')}</th><th className="num">{t('lh_col_balance')}</th></tr></thead>
+          <tbody>
+            <tr className="lh-open"><td>{t('lh_opening')}</td><td className="num" /><td className="num" /><td className="num" /><td className="num">{n(s.opening)}</td></tr>
+            {s.months.map((m) => (
+              <tr key={m.month} className={m.state === 'expected' ? 'lh-exp' : m.state === 'current' ? 'lh-cur' : ''}>
+                <td style={{ textTransform: 'capitalize' }}>{month(m.month)}{m.state === 'current' && <span className="badge blue" style={{ marginLeft: 8, textTransform: 'none' }}>{t('lh_this_month')}</span>}{m.state === 'expected' && <span className="badge gray" style={{ marginLeft: 8, textTransform: 'none' }}>{t('lh_expected')}</span>}</td>
+                <td className="num">{signed(m.added)}</td>
+                <td className="num">{m.taken ? n(m.taken) : '—'}</td>
+                <td className="num">{m.pending ? n(m.pending) : '—'}</td>
+                <td className="num"><strong>{n(m.balance)}</strong></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// What the balances would be on a later day, up to the end of next year
+function Forecast({ employeeId, today }) {
+  const { t } = useI18n()
+  const [date, setDate] = useState('')
+  const [f, setF] = useState(null)
+  const [err, setErr] = useState('')
+  const max = `${Number(today.slice(0, 4)) + 1}-12-31`
+  useEffect(() => {
+    setF(null); setErr('')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today || date > max) return undefined
+    let on = true
+    api(`/people/leave/history/${employeeId}/forecast?date=${date}`).then((x) => { if (on) setF(x) }).catch((e) => { if (on) setErr(e.message) })
+    return () => { on = false }
+  }, [employeeId, date]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="lh-calc">
+      <strong>{t('lh_calc')}</strong>
+      <div className="small dim" style={{ marginBottom: 8 }}>{t('lh_calc_d')}</div>
+      <label className="lh-year"><span className="small dim">{t('lh_calc_date')}</span>
+        <input type="date" value={date} min={today} max={max} onChange={(e) => setDate(e.target.value)} style={{ width: 'auto' }} />
+      </label>
+      {err && <div className="error-text" style={{ marginTop: 8 }}>{err}</div>}
+      {f && (
+        <>
+          <div style={{ overflowX: 'auto', marginTop: 10 }}>
+            <table className="table lv-table lh-months">
+              <thead><tr><th>{t('lv_leave_type')}</th><th className="num">{t('lh_calc_avail').replace('{date}', when(f.date))}</th><th className="num">{t('lh_col_pending')}</th><th className="num">{t('lh_calc_if')}</th></tr></thead>
+              <tbody>
+                {f.types.map((x) => (
+                  <tr key={x.type_id}>
+                    <td>{x.type}{x.carried_in > 0 && <small>{t('lh_calc_carried').replace('{n}', n(x.carried_in))}{x.carry_expires ? ` · ${t('lh_calc_expires').replace('{date}', when(x.carry_expires))}` : ''}</small>}</td>
+                    <td className="num"><strong>{n(x.available)}</strong></td>
+                    <td className="num">{x.pending ? n(x.pending) : '—'}</td>
+                    <td className="num">{x.pending ? n(x.if_pending) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="small dim" style={{ marginTop: 6 }}>{f.estimate ? t('lh_calc_est') : t('lh_calc_note')}</div>
+        </>
+      )}
+    </div>
+  )
+}
 
 // The leave history of one employee: every leave of a year, whatever became of
 // it, with what was taken per leave type. Read-only. Who may open someone
@@ -39,6 +134,9 @@ export default function LeaveHistory({ employeeId, showName = false, refresh = 0
         <div><span>{t('lh_days_pending')}</span><strong>{n(d.totals.pending)}</strong></div>
         {used.map((b) => <div key={b.type_id}><span>{b.type}</span><strong>{n(b.used)}<small> / {n(b.entitlement + b.carried + b.adjustments)}</small></strong></div>)}
       </div>
+      <Statement d={d} />
+      {d.year === Number(d.today.slice(0, 4)) && (d.statement || []).length > 0 && <Forecast employeeId={employeeId} today={d.today} />}
+      <div style={{ margin: '16px 0 8px' }}><strong>{t('lh_list')}</strong></div>
       {d.requests.length === 0 ? <div className="small dim" style={{ padding: '10px 2px' }}>{t('lh_none').replace('{year}', d.year)}</div> : (
         <div style={{ overflowX: 'auto' }}>
           <table className="table lv-table lv-req-table">

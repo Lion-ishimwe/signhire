@@ -163,6 +163,32 @@ const empRows = async (companyId, ids) => {
 };
 export const employeesFor = empRows;
 
+// One employee's position on one policy in a year, as of a date, from the dated entries.
+// `mine`: the entries counted (carried days and adjustments); `taken`: the requests counted.
+// null when the policy is not for this employee.
+function position(t, p, year, custom, mine, taken, asOf) {
+  const base = entitlement(t, p, year, asOf);
+  if (base == null) return null;
+  const cut = asOf < `${year}-12-31` ? asOf : `${year}-12-31`;
+  const loyalty = loyaltyDays(t, p, year, custom);
+  const ent = round(base + loyalty);
+  const used = round(taken.filter((x) => x.status === 'approved').reduce((a, x) => a + Number(x.days), 0));
+  const pending = round(taken.filter((x) => x.status === 'pending').reduce((a, x) => a + Number(x.days), 0));
+  // an adjustment applies once, or every month from the month it was made
+  const adjustments = round(mine.filter((x) => x.kind !== 'carried').reduce((a, x) => {
+    const times = x.recurring ? Math.max(1, D(cut).getUTCMonth() - D(x.created_on < `${year}-01-01` ? `${year}-01-01` : x.created_on).getUTCMonth() + 1) : 1;
+    return a + (x.kind === 'deduct' ? -1 : 1) * Number(x.days) * times;
+  }, 0));
+  // carried days that expired only count for what was taken before they expired
+  const carried = round(mine.filter((x) => x.kind === 'carried').reduce((a, x) => {
+    const n = Number(x.days);
+    if (!x.expires_on || x.expires_on >= asOf) return a + n;
+    const before = taken.filter((r) => r.status === 'approved' && r.start_date <= x.expires_on).reduce((s, r) => s + Number(r.days), 0);
+    return a + Math.min(n, before);
+  }, 0));
+  return { loyalty, entitlement: ent, carried, adjustments, used, pending, remaining: round(ent + carried + adjustments - used) };
+}
+
 // Balances of the given employees for a year: Map(employeeId -> [{ type..., entitlement, carried, adjustments, used, pending, remaining }])
 export async function balancesFor(companyId, employeeIds, year, asOf = today()) {
   const out = new Map();
@@ -176,33 +202,98 @@ export async function balancesFor(companyId, employeeIds, year, asOf = today()) 
     "SELECT employee_id, type_id, kind, days, recurring, DATE_FORMAT(expires_on, '%Y-%m-%d') AS expires_on, DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM leave_entries WHERE company_id = ? AND year = ? AND employee_id IN (?)", [companyId, year, ids]);
   const [reqs] = await pool.query(
     "SELECT employee_id, type_id, status, days, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date FROM leave_requests WHERE company_id = ? AND YEAR(start_date) = ? AND employee_id IN (?) AND status IN ('approved','pending')", [companyId, year, ids]);
-  const cut = asOf < `${year}-12-31` ? asOf : `${year}-12-31`;
   for (const p of people) {
     const list = [];
     for (const t of types) {
-      const base = entitlement(t, p, year, asOf);
-      if (base == null) continue;
-      const loyalty = loyaltyDays(t, p, year, custom);
-      const ent = round(base + loyalty);
       const mine = entries.filter((x) => x.employee_id === p.id && x.type_id === t.id);
       const taken = reqs.filter((x) => x.employee_id === p.id && x.type_id === t.id);
-      const used = round(taken.filter((x) => x.status === 'approved').reduce((a, x) => a + Number(x.days), 0));
-      const pending = round(taken.filter((x) => x.status === 'pending').reduce((a, x) => a + Number(x.days), 0));
-      // an adjustment applies once, or every month from the month it was made
-      const adjustments = round(mine.filter((x) => x.kind !== 'carried').reduce((a, x) => {
-        const times = x.recurring ? Math.max(1, D(cut).getUTCMonth() - D(x.created_on < `${year}-01-01` ? `${year}-01-01` : x.created_on).getUTCMonth() + 1) : 1;
-        return a + (x.kind === 'deduct' ? -1 : 1) * Number(x.days) * times;
-      }, 0));
-      // carried days that expired only count for what was taken before they expired
-      const carried = round(mine.filter((x) => x.kind === 'carried').reduce((a, x) => {
-        const n = Number(x.days);
-        if (!x.expires_on || x.expires_on >= asOf) return a + n;
-        const before = taken.filter((r) => r.status === 'approved' && r.start_date <= x.expires_on).reduce((s, r) => s + Number(r.days), 0);
-        return a + Math.min(n, before);
-      }, 0));
-      list.push({ type_id: t.id, type: t.name, accrual: t.accrual, needs_attachment: t.needs_attachment, color: t.color, icon: t.icon, loyalty, entitlement: ent, carried, adjustments, used, pending, remaining: round(ent + carried + adjustments - used) });
+      const pos = position(t, p, year, custom, mine, taken, asOf);
+      if (!pos) continue;
+      list.push({ type_id: t.id, type: t.name, accrual: t.accrual, needs_attachment: t.needs_attachment, color: t.color, icon: t.icon, ...pos });
     }
     out.set(p.id, list);
+  }
+  return out;
+}
+
+// What one employee's year is made of, per policy: what they started the year with, then
+// month by month what was added, what they took and what was left at the end of the month.
+// A leave counts in the month it starts (as it counts in the year it starts). Months still
+// to come show what is already known: days still to be earned and leave already approved.
+const ENTRIES = "SELECT employee_id, type_id, kind, days, recurring, DATE_FORMAT(expires_on, '%Y-%m-%d') AS expires_on, DATE_FORMAT(created_at, '%Y-%m-%d') AS created_on FROM leave_entries WHERE company_id = ? AND year = ? AND employee_id = ?";
+const TAKEN = "SELECT employee_id, type_id, status, days, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date FROM leave_requests WHERE company_id = ? AND YEAR(start_date) = ? AND employee_id = ? AND status IN ('approved','pending')";
+const monthEnd = (year, m) => iso(new Date(Date.UTC(year, m, 0)));
+export async function statementFor(companyId, employeeId, year, asOf = today()) {
+  const [p] = await empRows(companyId, [employeeId]);
+  if (!p) return [];
+  const types = (await listTypes(companyId)).filter((t) => t.active);
+  const { custom } = await getSettings(companyId);
+  const [entries] = await pool.query(ENTRIES, [companyId, year, p.id]);
+  const [reqs] = await pool.query(TAKEN, [companyId, year, p.id]);
+  const first = `${year}-01-01`, last = `${year}-12-31`;
+  const out = [];
+  for (const t of types) {
+    const mine = entries.filter((x) => x.type_id === t.id);
+    const taken = reqs.filter((x) => x.type_id === t.id);
+    const now = position(t, p, year, custom, mine, taken, asOf);
+    if (!now) continue;
+    // an adjustment counts from the month it was made; one written after the year closed counts from January
+    const known = (end) => mine.filter((x) => x.kind === 'carried' || x.created_on <= end || x.created_on > last);
+    const approved = taken.filter((x) => x.status === 'approved');
+    const start = position(t, p, year, custom, known(first), [], first);
+    // days earned per month or week are earned as the year goes: none of them is there on 1 January
+    const opening = round(start.remaining - (t.accrual === 'accrued' ? entitlement(t, p, year, first) : 0));
+    let prev = opening;
+    const months = [];
+    for (let m = 1; m <= 12; m++) {
+      const end = monthEnd(year, m), key = `${year}-${String(m).padStart(2, '0')}`;
+      const pos = position(t, p, year, custom, known(end), approved.filter((x) => x.start_date <= end), end);
+      const inMonth = (x) => x.start_date.slice(0, 7) === key;
+      const took = round(approved.filter(inMonth).reduce((a, x) => a + Number(x.days), 0));
+      months.push({ month: m, added: round(pos.remaining - prev + took), taken: took,
+        pending: round(taken.filter((x) => x.status === 'pending' && inMonth(x)).reduce((a, x) => a + Number(x.days), 0)),
+        requests: taken.filter(inMonth).length, balance: pos.remaining, state: end < asOf ? 'past' : key === asOf.slice(0, 7) ? 'current' : key < asOf.slice(0, 7) ? 'past' : 'expected' });
+      prev = pos.remaining;
+    }
+    out.push({ type_id: t.id, type: t.name, accrual: t.accrual, frequency: t.frequency, days: t.days, color: t.color, icon: t.icon, opening, months,
+      taken: now.used, pending: now.pending, remaining: now.remaining, closing: months[11].balance });
+  }
+  return out;
+}
+
+// What the balance would be on a later day, this year or next. This year: what is earned by
+// then, less every leave already approved for the year. Next year is an estimate: what this
+// year is expected to leave is carried by the organisation's rules, next year's days are added
+// as they are earned, and leave already approved for next year is taken off.
+export async function forecastFor(companyId, employeeId, date) {
+  const [p] = await empRows(companyId, [employeeId]);
+  if (!p) return [];
+  const settings = await getSettings(companyId);
+  const types = (await listTypes(companyId)).filter((t) => t.active);
+  const nowYear = Number(today().slice(0, 4)), year = Number(date.slice(0, 4));
+  const [entries] = await pool.query(ENTRIES, [companyId, nowYear, p.id]);
+  const [reqs] = await pool.query(TAKEN, [companyId, nowYear, p.id]);
+  const [nextEntries] = year > nowYear ? await pool.query(ENTRIES, [companyId, year, p.id]) : [[]];
+  const [nextReqs] = year > nowYear ? await pool.query(TAKEN, [companyId, year, p.id]) : [[]];
+  const c = settings.carry;
+  const deadline = c.type === 'no_expire' ? null : c.frequency === 'yearly' ? `${year - 1 + c.years}-12-31` : iso(new Date(Date.UTC(year, c.month - 1, Math.min(c.day, new Date(Date.UTC(year, c.month, 0)).getUTCDate()))));
+  const out = [];
+  for (const t of types) {
+    const mine = entries.filter((x) => x.type_id === t.id), taken = reqs.filter((x) => x.type_id === t.id);
+    let pos, carriedIn = null;
+    if (year === nowYear) pos = position(t, p, year, settings.custom, mine, taken, date);
+    else {
+      const close = position(t, p, nowYear, settings.custom, mine, taken, `${nowYear}-12-31`);
+      if (!close) continue;
+      carriedIn = t.carry_over && c.type !== 'none' ? Math.max(0, close.remaining) : 0;
+      if (c.max_days != null) carriedIn = Math.min(carriedIn, c.max_days);
+      carriedIn = round(carriedIn);
+      const next = nextEntries.filter((x) => x.type_id === t.id && x.kind !== 'carried');
+      pos = position(t, p, year, settings.custom, [...next, { kind: 'carried', days: carriedIn, expires_on: deadline }], nextReqs.filter((x) => x.type_id === t.id), date);
+    }
+    if (!pos) continue;
+    out.push({ type_id: t.id, type: t.name, available: pos.remaining, pending: pos.pending, if_pending: round(pos.remaining - pos.pending),
+      entitlement: pos.entitlement, carried: pos.carried, adjustments: pos.adjustments, taken: pos.used, carried_in: carriedIn, carry_expires: carriedIn ? deadline : null });
   }
   return out;
 }

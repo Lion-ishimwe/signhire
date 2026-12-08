@@ -12,7 +12,7 @@ import { decodeFile, sniffDoc, saveUpload, uploadPath, MIME, MAX_CV_BYTES } from
 import { moduleEnabled, canManage, employeeOfUser, str } from '../people/core.js';
 import {
   fail, today, getSettings, saveSettings, listTypes, cleanType, holidaySet, countDays, balancesFor, ensureCarried,
-  listApprovers, chainFor, parseChain, employeesFor, cleanDay, resetCarried,
+  listApprovers, chainFor, parseChain, employeesFor, cleanDay, resetCarried, statementFor, forecastFor,
 } from '../people/leave.js';
 
 const router = Router();
@@ -317,7 +317,8 @@ router.get('/history/people', wrap(async (req, res) => {
   const people = (await employeesFor(req.user.company_id)).filter((p) => p.id !== req.me?.id && can(p.id));
   res.json({ people: people.map((p) => ({ id: p.id, name: p.name, employee_no: p.employee_no || null, department: p.department || null })) });
 }));
-router.get('/history/:employeeId', wrap(async (req, res) => {
+// The employee whose history is asked for, when this person may read it
+async function historyOf(req) {
   const cid = req.user.company_id;
   const id = Number(req.params.employeeId);
   const rule = (await getSettings(cid)).custom.history;
@@ -327,6 +328,19 @@ router.get('/history/:employeeId', wrap(async (req, res) => {
      FROM employees e LEFT JOIN departments d ON d.id = e.department_id WHERE e.id = ? AND e.company_id = ? AND e.deleted_at IS NULL`, [id, cid]) : [[]];
   // someone who may not look is told the same as for a person who does not exist
   if (!e || !can(e.id)) throw fail(404, 'Leave history not found');
+  return e;
+}
+// What the balances would be on a later day, up to the end of next year
+router.get('/history/:employeeId/forecast', wrap(async (req, res) => {
+  const e = await historyOf(req);
+  const date = cleanDay(req.query.date);
+  if (!date || date < today() || date > `${thisYear() + 1}-12-31`) throw fail(400, `Choose a day between today and 31 December ${thisYear() + 1}`);
+  await ensureCarried(req.user.company_id, [e.id], thisYear());
+  res.json({ date, estimate: Number(date.slice(0, 4)) > thisYear(), types: await forecastFor(req.user.company_id, e.id, date) });
+}));
+router.get('/history/:employeeId', wrap(async (req, res) => {
+  const cid = req.user.company_id;
+  const e = await historyOf(req);
   const [yrs] = await pool.query('SELECT DISTINCT YEAR(start_date) AS y FROM leave_requests WHERE company_id = ? AND employee_id = ? ORDER BY y DESC', [cid, e.id]);
   const years = [...new Set([thisYear(), ...yrs.map((r) => r.y)])].sort((a, b) => b - a);
   const year = years.includes(Number(req.query.year)) ? Number(req.query.year) : thisYear();
@@ -336,7 +350,7 @@ router.get('/history/:employeeId', wrap(async (req, res) => {
   const requests = rows.map((r) => ({ id: r.id, type: r.type, start_date: r.start_date, end_date: r.end_date, days: Number(r.days), status: r.status, reason: r.reason, source: r.source,
     requested_by_name: r.requested_by_name, decided_by_name: r.decided_by_name, decided_at: r.decided_at, decline_reason: r.decline_reason }));
   const sum = (status) => Math.round(requests.filter((r) => r.status === status).reduce((a, r) => a + r.days, 0) * 100) / 100;
-  res.json({ employee: e, year, years, balances, requests, totals: { taken: sum('approved'), pending: sum('pending') } });
+  res.json({ employee: e, year, years, balances, requests, totals: { taken: sum('approved'), pending: sum('pending') }, statement: await statementFor(cid, e.id, year), today: today() });
 }));
 
 // ================= HR =================
